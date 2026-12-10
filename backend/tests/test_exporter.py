@@ -112,6 +112,8 @@ def test_render_clean_html_preserves_semantics_escapes_html_and_strips_residuals
 
 
 def test_safe_url_fetcher_blocks_remote_schemes(tmp_path: Path) -> None:
+    allowed_css = tmp_path / "styles.css"
+    allowed_css.write_text("body {}", encoding="utf-8")
     fetcher = safe_url_fetcher(tmp_path)
     with pytest.raises(ValueError):
         fetcher("https://example.com/evil.css")
@@ -119,3 +121,78 @@ def test_safe_url_fetcher_blocks_remote_schemes(tmp_path: Path) -> None:
         fetcher("http://169.254.169.254/latest/meta-data/")
     with pytest.raises(ValueError):
         fetcher("file:///etc/passwd")
+    with pytest.raises(ValueError):
+        fetcher(f"file://attacker.example{allowed_css}")
+
+
+def test_export_pdf_preserves_code_symbols_and_blockquotes_without_double_escaping(
+    tmp_path: Path,
+) -> None:
+    content = (
+        "> Quoted **guidance** & note\n\n"
+        "Use `Promise<User>` and `GROQ_API_KEY=<key>`.\n\n"
+        "```bash\nuv sync && pytest\n```\n\n"
+        "<script>alert('xss')</script>"
+    )
+    rendered = render_clean_html(content)
+    assert "<blockquote>" in rendered
+    assert "<strong>guidance</strong>" in rendered
+    assert "<code>Promise&lt;User&gt;</code>" in rendered
+    assert "<code>GROQ_API_KEY=&lt;key&gt;</code>" in rendered
+    assert "uv sync &amp;&amp; pytest" in rendered
+    assert "&amp;lt;" not in rendered
+    assert "&amp;gt;" not in rendered
+    assert "&amp;amp;" not in rendered
+    assert "<script>" not in rendered
+    assert "&lt;script&gt;alert('xss')&lt;/script&gt;" in rendered
+
+    settings = Settings(_env_file=None, export_dir=str(tmp_path / "exports"))
+    exporter = DocumentExporter(settings=settings)
+    req = ExportProjectRequest(
+        job_id="job_code_entities",
+        template_type=TemplateType.NASA_SPACE_APPS,
+        project_title="Entity Test",
+        technical_readme="# Entity Test",
+        business_sections=[
+            ExportBusinessSection(
+                section_id="sec_1",
+                title="1. Code Details",
+                content=content,
+            )
+        ],
+    )
+    artifacts = exporter.export(req)
+    pdf_text = "\n".join(page.extract_text() or "" for page in PdfReader(artifacts.pdf_path).pages)
+    assert "Promise<User>" in pdf_text
+    assert "GROQ_API_KEY=<key>" in pdf_text
+    assert "uv sync && pytest" in pdf_text
+    assert "&lt;" not in pdf_text
+    assert "&gt;" not in pdf_text
+    assert "&amp;" not in pdf_text
+
+
+def test_export_leaves_no_orphan_readme_when_pdf_compilation_fails(tmp_path: Path) -> None:
+    export_dir = tmp_path / "exports"
+    missing_templates = tmp_path / "missing_templates"
+    missing_templates.mkdir()
+    settings = Settings(_env_file=None, export_dir=str(export_dir))
+    exporter = DocumentExporter(settings=settings, templates_dir=missing_templates)
+    req = ExportProjectRequest(
+        job_id="job_fail_atomic",
+        template_type=TemplateType.GEMASTIK,
+        project_title="Atomic Fail",
+        technical_readme="# Atomic Fail",
+        business_sections=[
+            ExportBusinessSection(
+                section_id="sec_1",
+                title="Section One",
+                content="Body",
+            )
+        ],
+    )
+    with pytest.raises(AppError) as exc_info:
+        exporter.export(req)
+    assert exc_info.value.status_code == 500
+    assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
+    assert not (export_dir / "job_fail_atomic_README.md").exists()
+    assert not (export_dir / "job_fail_atomic_proposal.pdf").exists()

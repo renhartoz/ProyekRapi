@@ -1,6 +1,7 @@
 import html
 import logging
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -21,6 +22,8 @@ logger = logging.getLogger(__name__)
 JOB_ID_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 LIST_ITEM_PATTERN = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
 FENCE_PATTERN = re.compile(r"^\s*(?:```|~~~)")
+BLOCKQUOTE_PREFIX_PATTERN = re.compile(r"^([ ]{0,3}(?:&gt;[ ]?)+)")
+CODE_ELEMENT_PATTERN = re.compile(r"(<code\b[^>]*>)(.*?)(</code>)", re.DOTALL)
 HTML_TOKEN_PATTERN = re.compile(
     r"(<pre\b[^>]*>.*?</pre>|<code\b[^>]*>.*?</code>|<[^>]+>)",
     re.DOTALL,
@@ -57,6 +60,8 @@ class RestrictedURLFetcher(URLFetcher):
         parsed = urlsplit(url)
         if parsed.scheme.lower() != "file":
             raise ValueError(f"Blocked URL scheme: {parsed.scheme}")
+        if parsed.netloc != "":
+            raise ValueError(f"Blocked file URL with non-empty host: {parsed.netloc}")
         local_path = Path(unquote(parsed.path)).resolve()
         if not local_path.is_relative_to(self._allowed_dir):
             raise ValueError(f"Blocked local file access outside allowed directory: {local_path}")
@@ -89,6 +94,31 @@ def _normalize_markdown_lists(text: str) -> str:
     return "\n".join(normalized)
 
 
+def _restore_blockquote_markers(escaped_text: str) -> str:
+    lines = escaped_text.splitlines()
+    restored: list[str] = []
+    in_fence = False
+    for line in lines:
+        if FENCE_PATTERN.match(line):
+            in_fence = not in_fence
+            restored.append(line)
+            continue
+        if not in_fence:
+            line = BLOCKQUOTE_PREFIX_PATTERN.sub(
+                lambda match: match.group(1).replace("&gt;", ">"),
+                line,
+            )
+        restored.append(line)
+    return "\n".join(restored)
+
+
+def _unescape_code_elements(rendered_html: str) -> str:
+    return CODE_ELEMENT_PATTERN.sub(
+        lambda match: f"{match.group(1)}{html.unescape(match.group(2))}{match.group(3)}",
+        rendered_html,
+    )
+
+
 def _strip_residual_markdown_markers(rendered_html: str) -> str:
     parts = HTML_TOKEN_PATTERN.split(rendered_html)
     cleaned: list[str] = []
@@ -105,10 +135,32 @@ def _strip_residual_markdown_markers(rendered_html: str) -> str:
 
 def render_clean_html(text: str) -> str:
     normalized = _normalize_markdown_lists(text)
-    escaped = html.escape(normalized, quote=False)
+    escaped = _restore_blockquote_markers(html.escape(normalized, quote=False))
     rendered = markdown.markdown(escaped, extensions=["extra", "sane_lists"])
-    sanitized_links = UNSAFE_HREF_PATTERN.sub('href="#"', rendered)
+    unescaped_code = _unescape_code_elements(rendered)
+    sanitized_links = UNSAFE_HREF_PATTERN.sub('href="#"', unescaped_code)
     return _strip_residual_markdown_markers(sanitized_links)
+
+
+def _write_staged_files(file_payloads: list[tuple[Path, bytes]]) -> None:
+    staged: list[tuple[Path, Path]] = []
+    try:
+        for target, payload in file_payloads:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=target.parent,
+                prefix=f".{target.name}.",
+                delete=False,
+            ) as handle:
+                temp_path = Path(handle.name)
+                handle.write(payload)
+            staged.append((temp_path, target))
+        for temp_path, target in staged:
+            temp_path.replace(target)
+    except Exception:
+        for temp_path, _ in staged:
+            temp_path.unlink(missing_ok=True)
+        raise
 
 
 class DocumentExporter:
@@ -161,8 +213,6 @@ class DocumentExporter:
         self._validate_job_id(request.job_id)
 
         export_dir = Path(self._settings.export_dir).resolve()
-        export_dir.mkdir(parents=True, exist_ok=True)
-
         readme_filename = f"{request.job_id}_README.md"
         pdf_filename = f"{request.job_id}_proposal.pdf"
         readme_path = self._resolve_output_path(export_dir, readme_filename)
@@ -173,7 +223,6 @@ class DocumentExporter:
             if request.technical_readme.endswith("\n")
             else f"{request.technical_readme}\n"
         )
-        readme_path.write_text(readme_text, encoding="utf-8")
 
         spec = get_template_spec(request.template_type)
         rendered_sections = [
@@ -194,11 +243,24 @@ class DocumentExporter:
                 sections=rendered_sections,
                 stylesheet=stylesheet,
             )
-            weasyprint.HTML(
+            pdf_bytes = weasyprint.HTML(
                 string=rendered_html,
                 base_url=str(self._templates_dir),
                 url_fetcher=safe_url_fetcher(self._templates_dir),
-            ).write_pdf(pdf_path)
+            ).write_pdf()
+            if pdf_bytes is None:
+                raise AppError(
+                    status_code=500,
+                    error_code=ErrorCode.INTERNAL_SERVER_ERROR,
+                    message="Failed to compile export PDF",
+                )
+            export_dir.mkdir(parents=True, exist_ok=True)
+            _write_staged_files(
+                [
+                    (pdf_path, pdf_bytes),
+                    (readme_path, readme_text.encode("utf-8")),
+                ]
+            )
         except AppError:
             raise
         except (TemplateError, OSError, ValueError) as exc:
