@@ -19,16 +19,19 @@
   - `LLMOrchestrator` using GroqCloud `qwen/qwen3.8-27b` (fallback `openai/gpt-oss-120b`) and `openai/gpt-oss-20b` guardrail scorer with `<think>` stripping and deterministic Hybrid Guardrails (`> 90.0` `AUTOMATE`, `70.0–90.0` `AUGMENT`, `< 70.0` `NEEDS_INPUT`).
 - **Document Exporter (`backend/app/services/exporter.py`, `backend/templates/`):**
   - Deterministic `README.md` and WeasyPrint A4 PDF generation for `GEMASTIK` (6 Indonesian chapters), `NASA_SPACE_APPS` (5 English chapters), and `CLIENT_HANDOVER` (5 Indonesian chapters) with HTML escaping, SSRF-blocking `RestrictedURLFetcher`, clean Markdown rendering, and atomic staged writes.
-- **Verification & Smoke Test (`backend/tests/`, `backend/scripts/smoke_test.py`):**
-  - 74 unit & integration tests passing, `ruff check .` & `ruff format --check .` clean, `uv lock --check` clean, 0 comments/docstrings/`print()` across all 32 Python files, and whole-branch + fix-wave reviews clean.
+- **Verification & Live Smoke Tests (`backend/tests/`, `backend/scripts/smoke_test.py`):**
+  - **77 unit & integration tests passing**, `ruff check .` & `ruff format --check .` clean, `uv lock --check` clean, 0 comments/docstrings/`print()` across all 32 Python files.
+  - **Live end-to-end smoke test #1 (`octocat/Hello-World`, `GEMASTIK`):** `200 OK` in **10.39s** (`nfr_under_45s=True`), `overall_confidence=86.5`, `autonomy_mode=AUGMENT`, 5-page PDF (`33,480` bytes) + `README.md` (`3,314` bytes), zero raw Markdown or `<think>` leaks.
+  - **Live end-to-end smoke test #2 (`fastapi/fastapi-cli`, 60 files, `NASA_SPACE_APPS`):** `200 OK` in **14.56s** (`nfr_under_45s=True`), `scanned_files_count=60`, `blocked_sensitive_files=['.gitignore']`, `overall_confidence=82.0`, `autonomy_mode=AUGMENT`, 2-page PDF (`17,383` bytes) + `README.md` (`3,910` bytes), grounded in real repo tech (`Typer`, `Uvicorn`, `src/fastapi_cli/`), zero duplicate headings or raw Markdown leaks.
+  - Added bounded deduplicated prompt evidence budgets and primary-to-fallback `RateLimitError` failover (`qwen/qwen3.8-27b` -> `openai/gpt-oss-120b`) so 60-file repos stay comfortably inside GroqCloud's 8,000 TPM per-model free-tier limit.
 
 ### Current Progress
-- Phases 1–5 complete on `feat/proyekrapi-backend` (ready to merge or open PR into `main`).
-- Local server can be started from `backend/` via `uv run uvicorn app.main:app --reload --port 8000` (after copying `.env.example` to `.env` and filling `GROQ_API_KEY`).
+- Phases 1–5 complete, merged to `main`, and verified end-to-end against live GitHub + GroqCloud APIs with local ChromaDB ONNX (`all-MiniLM-L6-v2`, zero Gemini/Ollama required).
+- Start backend locally from `backend/` via `uv run uvicorn app.main:app --reload --port 8000` (Swagger UI at `http://localhost:8000/docs`).
 
 ### Blockers
-- Live end-to-end smoke execution against GroqCloud (`scripts/smoke_test.py`) has not been run yet because `backend/.env` (`GROQ_API_KEY`) is not provisioned in this workspace.
+- None.
 
 ### Next Steps
-1. Provision `backend/.env` with `GROQ_API_KEY` (and optional `GITHUB_TOKEN`) and run `.venv/bin/python scripts/smoke_test.py --repo-url https://github.com/octocat/Hello-World --template GEMASTIK` from `backend/` to verify live Groq latency (`< 45s`) and PDF output.
-2. Role 3 (Frontend) can connect directly to `http://localhost:8000/api/v1` and inspect schemas at `http://localhost:8000/docs`.
+1. Role 3 (Frontend) can connect directly to `http://localhost:8000/api/v1` (`/projects/generate`, `/projects/export`, `/downloads/{filename}`) and inspect live OpenAPI schemas at `http://localhost:8000/docs`.
+2. Push `main` to `origin` when ready (`git push -u origin main`).

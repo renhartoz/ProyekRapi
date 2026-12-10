@@ -136,6 +136,25 @@ def _strip_residual_markdown_markers(rendered_html: str) -> str:
     return "".join(cleaned)
 
 
+def _strip_duplicate_section_title(title: str, content: str) -> str:
+    normalized_title = title.strip().casefold()
+    if not normalized_title:
+        return content
+    lines = content.splitlines()
+    first_non_empty = 0
+    while first_non_empty < len(lines) and not lines[first_non_empty].strip():
+        first_non_empty += 1
+    if first_non_empty >= len(lines):
+        return content
+    candidate = lines[first_non_empty].strip().lstrip("#").strip("*_ ").strip()
+    if candidate.casefold() != normalized_title:
+        return content
+    remainder = lines[first_non_empty + 1 :]
+    while remainder and not remainder[0].strip():
+        remainder.pop(0)
+    return "\n".join(remainder)
+
+
 def render_clean_html(text: str) -> str:
     normalized = _normalize_markdown_lists(text)
     escaped = _restore_blockquote_markers(html.escape(normalized, quote=False))
@@ -232,7 +251,11 @@ class DocumentExporter:
             RenderedSection(
                 section_id=section.section_id,
                 title=section.title,
-                html_content=Markup(render_clean_html(section.content)),
+                html_content=Markup(
+                    render_clean_html(
+                        _strip_duplicate_section_title(section.title, section.content)
+                    )
+                ),
             )
             for section in request.business_sections
         ]

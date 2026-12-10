@@ -489,3 +489,122 @@ async def test_orchestrator_fails_fast_when_groq_api_key_missing() -> None:
         )
     assert exc_info.value.status_code == 500
     assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_deduplicates_and_bounds_prompt_size_for_groq_limits() -> None:
+    prompt_lengths: list[int] = []
+
+    async def capture_create(**kwargs: object) -> object:
+        messages = kwargs["messages"]
+        assert isinstance(messages, list)
+        total_chars = sum(len(str(msg.get("content", ""))) for msg in messages)
+        prompt_lengths.append(total_chars)
+        user_msg = str(messages[-1]["content"])
+        if "README.md" in user_msg:
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="# Bounded README"))]
+            )
+        if "confidence_score" in user_msg:
+            scores = {
+                "evaluations": [
+                    {"section_id": f"sec_{i}", "confidence_score": 92.0, "review_note": None}
+                    for i in range(1, 6)
+                ]
+            }
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(scores)))]
+            )
+        draft = {
+            "sections": [
+                {"section_id": f"sec_{i}", "content": f"Grounded chapter {i}."} for i in range(1, 6)
+            ]
+        }
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(draft)))]
+        )
+
+    huge_chunks = [
+        RetrievedChunk(f"src/module_{i}.py", "code", f"def fn_{i}():\n" + ("x" * 2900), 0.1 * i)
+        for i in range(12)
+    ]
+    section_chunks = {f"sec_{s}": huge_chunks[:6] for s in range(1, 6)}
+
+    orchestrator = LLMOrchestrator(
+        settings=Settings(_env_file=None, groq_api_key="gsk_test"),
+        client=SimpleNamespace(
+            chat=SimpleNamespace(
+                completions=SimpleNamespace(create=AsyncMock(side_effect=capture_create))
+            )
+        ),
+    )
+    outputs, overall, mode = await orchestrator.generate_outputs(
+        template_type=TemplateType.NASA_SPACE_APPS,
+        repo_summary="Repo summary " + ("s" * 4000),
+        business_context="Business context " + ("b" * 4000),
+        readme_chunks=huge_chunks,
+        section_chunks=section_chunks,
+    )
+    assert outputs.technical_readme == "# Bounded README"
+    assert overall == 92.0
+    assert mode == AutonomyMode.AUTOMATE
+    assert len(prompt_lengths) == 3
+    assert all(length <= 14_000 for length in prompt_lengths)
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_fails_over_to_fallback_on_primary_rate_limit() -> None:
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    rate_resp = httpx.Response(429, request=req)
+    called_models: list[str] = []
+
+    async def rate_limit_primary_once(**kwargs: object) -> object:
+        model = str(kwargs["model"])
+        called_models.append(model)
+        messages = kwargs["messages"]
+        assert isinstance(messages, list)
+        user_msg = str(messages[-1]["content"])
+        if model == "qwen/qwen3.8-27b" and "README.md" in user_msg:
+            raise RateLimitError("primary tpm reached", response=rate_resp, body=None)
+        if "README.md" in user_msg:
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content="# Fallback README"))]
+            )
+        if "confidence_score" in user_msg:
+            scores = {
+                "evaluations": [
+                    {"section_id": f"sec_{i}", "confidence_score": 91.0, "review_note": None}
+                    for i in range(1, 6)
+                ]
+            }
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(scores)))]
+            )
+        draft = {
+            "sections": [
+                {"section_id": f"sec_{i}", "content": f"Chapter {i} body."} for i in range(1, 6)
+            ]
+        }
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(draft)))]
+        )
+
+    orchestrator = LLMOrchestrator(
+        settings=Settings(_env_file=None, groq_api_key="gsk_test"),
+        client=SimpleNamespace(
+            chat=SimpleNamespace(
+                completions=SimpleNamespace(create=AsyncMock(side_effect=rate_limit_primary_once))
+            )
+        ),
+    )
+    outputs, overall, mode = await orchestrator.generate_outputs(
+        template_type=TemplateType.NASA_SPACE_APPS,
+        repo_summary="FastAPI CLI",
+        business_context="CLI tool",
+        readme_chunks=[],
+        section_chunks={},
+    )
+    assert outputs.technical_readme == "# Fallback README"
+    assert overall == 91.0
+    assert mode == AutonomyMode.AUTOMATE
+    assert "openai/gpt-oss-120b" in called_models

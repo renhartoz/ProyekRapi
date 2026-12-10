@@ -35,6 +35,15 @@ _README_FENCE_PATTERN: re.Pattern[str] = re.compile(
     flags=re.DOTALL | re.IGNORECASE,
 )
 
+_MAX_REPO_SUMMARY_CHARS: int = 2_000
+_MAX_BUSINESS_CONTEXT_CHARS: int = 2_000
+_MAX_README_EVIDENCE_CHARS: int = 6_000
+_MAX_BUSINESS_EVIDENCE_CHARS: int = 6_500
+_MAX_GUARDRAIL_EVIDENCE_CHARS: int = 4_000
+_MAX_CHUNK_CHARS: int = 1_200
+_MAX_GUARDRAIL_CHUNK_CHARS: int = 800
+_MAX_GUARDRAIL_DRAFT_CHARS: int = 1_200
+
 
 class _ChatMessage(Protocol):
     content: str | None
@@ -217,13 +226,63 @@ def apply_hybrid_guardrails(
     return outputs, overall_confidence, aggregate_mode
 
 
-def _format_chunks(chunks: Sequence[RetrievedChunk], empty_label: str) -> str:
+def _truncate_text(text: str, max_chars: int) -> str:
+    cleaned = text.strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    return f"{cleaned[: max_chars - 3].rstrip()}..."
+
+
+def _format_chunks(
+    chunks: Sequence[RetrievedChunk],
+    empty_label: str,
+    max_total_chars: int,
+    max_chunk_chars: int,
+) -> str:
     if not chunks:
         return empty_label
+    seen: set[tuple[str, str]] = set()
     formatted: list[str] = []
+    remaining = max_total_chars
     for chunk in chunks:
-        formatted.append(f"[{chunk.kind} | {chunk.source}]\n{chunk.content}")
+        key = (chunk.source, chunk.content)
+        if key in seen:
+            continue
+        seen.add(key)
+        header = f"[{chunk.kind} | {chunk.source}]\n"
+        budget = min(max_chunk_chars, remaining - len(header))
+        if budget < 120:
+            break
+        snippet = _truncate_text(chunk.content, budget)
+        entry = f"{header}{snippet}"
+        formatted.append(entry)
+        remaining -= len(entry) + 2
+        if remaining <= 0:
+            break
+    if not formatted:
+        return empty_label
     return "\n\n".join(formatted)
+
+
+def _collect_shared_section_chunks(
+    sections: tuple[SectionSpec, ...],
+    section_chunks: dict[str, list[RetrievedChunk]],
+) -> list[RetrievedChunk]:
+    ordered: list[RetrievedChunk] = []
+    seen: set[tuple[str, str]] = set()
+    per_section = [section_chunks.get(section.section_id, []) for section in sections]
+    max_depth = max((len(items) for items in per_section), default=0)
+    for depth in range(max_depth):
+        for items in per_section:
+            if depth >= len(items):
+                continue
+            chunk = items[depth]
+            key = (chunk.source, chunk.content)
+            if key in seen:
+                continue
+            seen.add(key)
+            ordered.append(chunk)
+    return ordered
 
 
 def _build_readme_messages(
@@ -238,15 +297,19 @@ def _build_readme_messages(
         "and business context. Never invent endpoints, packages, commands, or credentials. "
         "Output clean Markdown only without reasoning tags."
     )
+    bounded_summary = _truncate_text(repo_summary, _MAX_REPO_SUMMARY_CHARS)
+    bounded_context = _truncate_text(business_context, _MAX_BUSINESS_CONTEXT_CHARS)
     evidence = _format_chunks(
         readme_chunks,
         "(No code chunks retrieved; rely strictly on repository summary and business context.)",
+        max_total_chars=_MAX_README_EVIDENCE_CHARS,
+        max_chunk_chars=_MAX_CHUNK_CHARS,
     )
     user_prompt = (
         f"Generate a complete, accurate technical README.md for this repository.\n\n"
         f"Target Project Template: {spec.display_name} ({spec.language})\n\n"
-        f"Repository Summary:\n{repo_summary}\n\n"
-        f"Business Context:\n{business_context}\n\n"
+        f"Repository Summary:\n{bounded_summary}\n\n"
+        f"Business Context:\n{bounded_context}\n\n"
         f"Retrieved Repository Evidence:\n{evidence}\n\n"
         "Include clear sections for Overview, Architecture & Tech Stack, Repository Structure, "
         "Environment & Setup (placeholder variable names only, never secrets), and Key Features."
@@ -263,17 +326,17 @@ def _format_section_briefs(
 ) -> str:
     blocks: list[str] = []
     for section in sections:
-        evidence = _format_chunks(
-            section_chunks.get(section.section_id, []),
-            "(No dedicated chunks retrieved for this chapter; use summary and context only.)",
+        sources = list(
+            dict.fromkeys(chunk.source for chunk in section_chunks.get(section.section_id, []))
         )
+        source_list = ", ".join(sources[:6]) if sources else "repository summary and context"
         blocks.append(
             f"- section_id: {section.section_id}\n"
             f"  title: {section.title}\n"
             f"  guidance: {section.guidance}\n"
-            f"  evidence:\n{evidence}"
+            f"  relevant_sources: {source_list}"
         )
-    return "\n\n".join(blocks)
+    return "\n".join(blocks)
 
 
 def _build_business_messages(
@@ -286,17 +349,29 @@ def _build_business_messages(
         f"You are an expert technical writer producing a {spec.display_name}. "
         f"Write every chapter strictly in {spec.language} with the tone: {spec.tone}. "
         "Ground all technical claims strictly in the repository summary, business context, "
-        "and retrieved chapter evidence. Do not fabricate metrics, libraries, or infrastructure. "
+        "and retrieved evidence. Do not fabricate metrics, libraries, or infrastructure. "
+        "Do not repeat the chapter title as a heading inside content; "
+        "start directly with body text. "
         "Respond with a single valid JSON object only."
     )
+    bounded_summary = _truncate_text(repo_summary, _MAX_REPO_SUMMARY_CHARS)
+    bounded_context = _truncate_text(business_context, _MAX_BUSINESS_CONTEXT_CHARS)
     chapters_block = _format_section_briefs(spec.sections, section_chunks)
+    shared_chunks = _collect_shared_section_chunks(spec.sections, section_chunks)
+    shared_evidence = _format_chunks(
+        shared_chunks,
+        "(No dedicated code chunks retrieved; use summary and context only.)",
+        max_total_chars=_MAX_BUSINESS_EVIDENCE_CHARS,
+        max_chunk_chars=_MAX_CHUNK_CHARS,
+    )
     user_prompt = (
         f"Draft all required chapters for template '{spec.display_name}'.\n"
         f"Output Language: {spec.language}\n"
         f"Tone: {spec.tone}\n\n"
-        f"Repository Summary:\n{repo_summary}\n\n"
-        f"Business Context:\n{business_context}\n\n"
-        f"Required Chapters & Evidence:\n{chapters_block}\n\n"
+        f"Repository Summary:\n{bounded_summary}\n\n"
+        f"Business Context:\n{bounded_context}\n\n"
+        f"Required Chapters:\n{chapters_block}\n\n"
+        f"Shared Retrieved Evidence:\n{shared_evidence}\n\n"
         "Return a single JSON object with key 'sections' containing one entry per section_id:\n"
         '{"sections": [{"section_id": "sec_1", "content": "..."}]}\n'
         "Include every section_id listed above without renaming or omitting any."
@@ -325,25 +400,33 @@ def _build_guardrail_messages(
         "Set review_note to null when confidence_score is greater than 90.0. "
         "Return strictly valid JSON."
     )
+    bounded_summary = _truncate_text(repo_summary, _MAX_REPO_SUMMARY_CHARS)
+    bounded_context = _truncate_text(business_context, _MAX_BUSINESS_CONTEXT_CHARS)
     draft_blocks: list[str] = []
     for section in spec.sections:
         content = drafted_contents.get(section.section_id, "")
-        evidence = _format_chunks(
-            section_chunks.get(section.section_id, []),
-            "(No dedicated chunks retrieved for this chapter.)",
+        bounded_draft = (
+            _truncate_text(content, _MAX_GUARDRAIL_DRAFT_CHARS) if content else "(EMPTY)"
         )
         draft_blocks.append(
             f"- section_id: {section.section_id}\n"
             f"  title: {section.title}\n"
-            f"  draft_content:\n{content or '(EMPTY)'}\n"
-            f"  evidence:\n{evidence}"
+            f"  draft_content:\n{bounded_draft}"
         )
     joined_drafts = "\n\n".join(draft_blocks)
+    shared_chunks = _collect_shared_section_chunks(spec.sections, section_chunks)
+    shared_evidence = _format_chunks(
+        shared_chunks,
+        "(No dedicated chunks retrieved.)",
+        max_total_chars=_MAX_GUARDRAIL_EVIDENCE_CHARS,
+        max_chunk_chars=_MAX_GUARDRAIL_CHUNK_CHARS,
+    )
     user_prompt = (
         f"Audit each drafted chapter for template '{spec.display_name}'.\n"
         f"Language for review_note: {spec.language}\n\n"
-        f"Repository Summary:\n{repo_summary}\n\n"
-        f"Business Context:\n{business_context}\n\n"
+        f"Repository Summary:\n{bounded_summary}\n\n"
+        f"Business Context:\n{bounded_context}\n\n"
+        f"Shared Retrieved Evidence:\n{shared_evidence}\n\n"
         f"Drafted Chapters:\n{joined_drafts}\n\n"
         "Return a JSON object with key 'evaluations' where each object contains "
         "'section_id', 'confidence_score' (number 0-100), and 'review_note' "
@@ -417,6 +500,35 @@ class LLMOrchestrator:
             )
         return content
 
+    async def _invoke_fallback(
+        self,
+        client: AsyncGroq | LLMClientProtocol,
+        fallback_model: str,
+        messages: list[ChatCompletionMessageParam],
+        json_mode: bool,
+        temperature: float,
+    ) -> str:
+        try:
+            return await self._invoke_model(
+                client=client,
+                model=fallback_model,
+                messages=messages,
+                json_mode=json_mode,
+                temperature=temperature,
+            )
+        except RateLimitError as fallback_rate_exc:
+            raise AppError(
+                429,
+                ErrorCode.RATE_LIMIT_EXCEEDED,
+                "LLM rate limit exceeded. Please try again later.",
+            ) from fallback_rate_exc
+        except APIError as fallback_exc:
+            raise AppError(
+                500,
+                ErrorCode.INTERNAL_SERVER_ERROR,
+                "LLM provider request failed.",
+            ) from fallback_exc
+
     async def _complete(
         self,
         messages: list[ChatCompletionMessageParam],
@@ -426,6 +538,7 @@ class LLMOrchestrator:
         temperature: float = 0.2,
     ) -> str:
         client = self._get_client()
+        has_fallback = fallback_model.strip() != "" and fallback_model != primary_model
         try:
             return await self._invoke_model(
                 client=client,
@@ -435,13 +548,26 @@ class LLMOrchestrator:
                 temperature=temperature,
             )
         except RateLimitError as exc:
-            raise AppError(
-                429,
-                ErrorCode.RATE_LIMIT_EXCEEDED,
-                "LLM rate limit exceeded. Please try again later.",
-            ) from exc
+            if not has_fallback:
+                raise AppError(
+                    429,
+                    ErrorCode.RATE_LIMIT_EXCEEDED,
+                    "LLM rate limit exceeded. Please try again later.",
+                ) from exc
+            logger.warning(
+                "Primary model %s rate limited; retrying with fallback model %s",
+                primary_model,
+                fallback_model,
+            )
+            return await self._invoke_fallback(
+                client=client,
+                fallback_model=fallback_model,
+                messages=messages,
+                json_mode=json_mode,
+                temperature=temperature,
+            )
         except (APIStatusError, APIConnectionError) as exc:
-            if fallback_model.strip() == "" or fallback_model == primary_model:
+            if not has_fallback:
                 raise AppError(
                     500,
                     ErrorCode.INTERNAL_SERVER_ERROR,
@@ -452,26 +578,13 @@ class LLMOrchestrator:
                 primary_model,
                 fallback_model,
             )
-            try:
-                return await self._invoke_model(
-                    client=client,
-                    model=fallback_model,
-                    messages=messages,
-                    json_mode=json_mode,
-                    temperature=temperature,
-                )
-            except RateLimitError as fallback_rate_exc:
-                raise AppError(
-                    429,
-                    ErrorCode.RATE_LIMIT_EXCEEDED,
-                    "LLM rate limit exceeded. Please try again later.",
-                ) from fallback_rate_exc
-            except APIError as fallback_exc:
-                raise AppError(
-                    500,
-                    ErrorCode.INTERNAL_SERVER_ERROR,
-                    "LLM provider request failed.",
-                ) from fallback_exc
+            return await self._invoke_fallback(
+                client=client,
+                fallback_model=fallback_model,
+                messages=messages,
+                json_mode=json_mode,
+                temperature=temperature,
+            )
         except APIError as exc:
             raise AppError(
                 500,

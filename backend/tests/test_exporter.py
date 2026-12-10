@@ -263,3 +263,26 @@ def test_write_staged_files_unlinks_temp_file_when_write_fails(tmp_path: Path) -
 
     assert not temp_candidate.exists()
     assert not target.exists()
+
+
+def test_export_pdf_strips_duplicate_leading_section_title(tmp_path: Path) -> None:
+    settings = Settings(_env_file=None, export_dir=str(tmp_path / "exports"))
+    exporter = DocumentExporter(settings=settings)
+    title = "Bab 1: Judul & Ringkasan Eksekutif"
+    req = ExportProjectRequest(
+        job_id="job_dedup_title",
+        template_type=TemplateType.GEMASTIK,
+        project_title="ProyekRapi AI",
+        technical_readme="# ProyekRapi AI",
+        business_sections=[
+            ExportBusinessSection(
+                section_id="sec_1",
+                title=title,
+                content=f"## {title}\n\nIsi paragraf pertama yang rapi.",
+            )
+        ],
+    )
+    artifacts = exporter.export(req)
+    pdf_text = "\n".join(page.extract_text() or "" for page in PdfReader(artifacts.pdf_path).pages)
+    assert pdf_text.count(title) == 1
+    assert "Isi paragraf pertama yang rapi." in pdf_text
