@@ -1,0 +1,146 @@
+# Technical Integration & Collaboration Guide
+
+**Tujuan:** Menjadi kontrak kerja tunggal antara **Role 1 & 2 (Backend/AI)** dan **Role 3 (Frontend)** agar pengembangan berjalan paralel tanpa menunggu satu sama lain (*zero-blocking*).
+
+## 1. Aturan Dasar Kolaborasi
+
+* **Base URL Lokal (Backend):** `http://localhost:8000/api/v1`
+
+* **Base URL Lokal (Frontend):** `http://localhost:3000`
+
+* **CORS Policy:** Backend wajib mengizinkan origin `http://localhost:3000` dan seluruh metode (`GET`, `POST`, `OPTIONS`).
+
+* **Format Data:** Gunakan `multipart/form-data` untuk endpoint yang menerima file audio, dan `application/json` untuk seluruh respons serta endpoint ekspor.
+
+* **Strategi Paralel (Mocking):** Selama Backend masih menyelesaikan pipeline MCP/RAG, Frontend **wajib** membangun UI menggunakan contoh JSON respons di Bagian 2 dokumen ini sebagai *mock data*.
+
+## 2. Kontrak API (API Contract)
+
+### Endpoint 1: Generate Dokumen Ganda
+
+Memulai pemindaian repositori, transkripsi audio, dan generasi draf awal.
+
+* **Method & URL:** `POST /api/v1/projects/generate`
+
+* **Content-Type:** `multipart/form-data`
+
+**Request Payload (Form Fields):**
+
+| Field | Tipe | Wajib | Keterangan | 
+| ----- | ----- | ----- | ----- | 
+| `repo_url` | `string` | Ya | URL repositori GitHub (misal: `https://github.com/user/repo`) | 
+| `template_type` | `string` | Ya | Pilihan enum: `GEMASTIK`, `NASA_SPACE_APPS`, `CLIENT_HANDOVER` | 
+| `audio_file` | `file` | Opsional\* | File audio `.mp3`, `.wav`, atau `.m4a` (maks. 25MB) | 
+| `text_notes` | `string` | Opsional\* | Catatan teks manual (*wajib isi salah satu: audio atau teks*) | 
+| `allowed_folders` | `string` | Opsional | Daftar folder dipisah koma (misal: `src,app`) untuk isolasi izin | 
+
+**Response Sukses (`200 OK`):**
+
+```
+{
+  "job_id": "job_98765abc",
+  "status": "COMPLETED",
+  "overall_confidence": 88.5,
+  "autonomy_mode": "AUGMENT",
+  "security_report": {
+    "scanned_files_count": 24,
+    "blocked_sensitive_files": [".env", ".env.local", "config/secret_key.pem"]
+  },
+  "audio_transcript": "Aplikasi ini membantu mahasiswa IT mengubah kode GitHub menjadi proposal lomba secara otomatis...",
+  "outputs": {
+    "technical_readme": "# ProyekRapi AI\n\n## Tech Stack\n- FastAPI\n- Next.js...",
+    "business_sections": [
+      {
+        "section_id": "sec_1",
+        "title": "Bab 1: Latar Belakang & Identifikasi Masalah",
+        "content": "Pengembang perangkat lunak sering mengalami fragmentasi fokus...",
+        "confidence_score": 95.0,
+        "mode": "AUTOMATE",
+        "review_note": null
+      },
+      {
+        "section_id": "sec_2",
+        "title": "Bab 2: Arsitektur Sistem & Inovasi",
+        "content": "Sistem menggunakan protokol MCP untuk menarik dependensi...",
+        "confidence_score": 82.0,
+        "mode": "AUGMENT",
+        "review_note": "Periksa kembali nama library deployment karena tidak ditemukan file konfigurasi Vercel."
+      }
+    ]
+  }
+}
+
+```
+
+### Endpoint 2: Export Dokumen Final (PDF & Markdown)
+
+Mengirimkan draf yang sudah ditinjau/disunting pengguna di Frontend untuk dikompilasi menjadi berkas siap unduh.
+
+* **Method & URL:** `POST /api/v1/projects/export`
+
+* **Content-Type:** `application/json`
+
+**Request Body:**
+
+```
+{
+  "job_id": "job_98765abc",
+  "template_type": "GEMASTIK",
+  "project_title": "ProyekRapi AI",
+  "technical_readme": "# ProyekRapi AI\n...",
+  "business_sections": [
+    {
+      "section_id": "sec_1",
+      "title": "Bab 1: Latar Belakang & Identifikasi Masalah",
+      "content": "Teks final setelah disunting pengguna..."
+    }
+  ]
+}
+
+```
+
+**Response Sukses (`200 OK`):**
+
+```
+{
+  "download_urls": {
+    "pdf_url": "http://localhost:8000/api/v1/downloads/job_98765abc_proposal.pdf",
+    "readme_url": "http://localhost:8000/api/v1/downloads/job_98765abc_README.md"
+  }
+}
+
+```
+
+### Standar Error Response (Semua Endpoint)
+
+Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend dapat menampilkan *toast/alert* yang jelas:
+
+```
+{
+  "error_code": "INVALID_REPO_URL",
+  "message": "Repositori tidak ditemukan atau bersifat privat tanpa token akses."
+}
+
+```
+
+*Kode Error Baku:* `INVALID_REPO_URL` (400), `MISSING_CONTEXT` (400), `RATE_LIMIT_EXCEEDED` (429), `INTERNAL_SERVER_ERROR` (500).
+
+## 3. Panduan Implementasi UI Berdasarkan Guardrails (Untuk Role 3)
+
+Agar fitur **Hybrid Guardrails** terlihat menonjol saat demo:
+
+1. **Badge Keamanan (`security_report`):** Tampilkan kotak hijau/biru di panel kiri yang menuliskan: *"Aman: X berkas sensitif (`.env`, dll.) otomatis diblokir sebelum pemrosesan AI."*
+
+2. **Visualisasi Confidence Score (`business_sections`):**
+
+   * Jika `mode === "AUTOMATE"` (`> 90%`): Tampilkan badge hijau **"Terverifikasi Otomatis"**.
+
+   * Jika `mode === "AUGMENT"` (`70% - 90%`): Beri border kuning pada *textarea* bagian tersebut dan tampilkan pesan dari `review_note` sebagai panduan revisi pengguna.
+
+## 4. Checklist Integrasi (Milestone Sinkronisasi)
+
+* \[ \] **Hari 1:** Role 1 & 2 menyiapkan *mock endpoint* FastAPI yang mengembalikan JSON statis sesuai Bagian 2 agar Role 3 bisa langsung menghubungkan `fetch`/`axios`.
+
+* \[ \] **Hari 2:** Role 1 & 2 mengganti *mock endpoint* dengan pipeline nyata (MCP + Security Filter + Groq STT + RAG). Role 3 menyelesaikan *Split-Screen Editor*.
+
+* \[ \] **Hari 3:** Pengujian *end-to-end* bersama menggunakan 1 repositori GitHub nyata + 1 file audio wawancara untuk memverifikasi ekspor PDF dan `README.md`.
