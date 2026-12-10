@@ -1,0 +1,733 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from '../App'
+import { AppHeader } from '../components/AppHeader'
+import { CreateProjectView } from '../features/generator/CreateProjectView'
+import { GeneratingView } from '../features/generator/GeneratingView'
+import { PortalViews } from '../features/portal/PortalViews'
+import { WorkspaceView } from '../features/workspace/WorkspaceView'
+import type { AppNotification, HistoryItem, ProjectResult } from '../types'
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
+}
+
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+
+function createSampleProjectResult(overrides: Partial<ProjectResult> = {}): ProjectResult {
+  return {
+    job_id: 'job_test_1',
+    status: 'COMPLETED',
+    overall_confidence: 86,
+    autonomy_mode: 'NEEDS_INPUT',
+    security_report: {
+      scanned_files_count: 18,
+      safe_files: [],
+      blocked_sensitive_files: ['.env'],
+    },
+    audio_transcript: 'Ringkasan wawancara pengguna.',
+    outputs: {
+      technical_readme: '# Demo Repo',
+      business_sections: [
+        {
+          section_id: 'sec_1',
+          title: 'Bab 1: Ringkasan Eksekutif',
+          content: 'Konten otomatis terverifikasi.',
+          confidence_score: 95,
+          mode: 'AUTOMATE',
+          review_note: null,
+        },
+        {
+          section_id: 'sec_2',
+          title: '2. Arsitektur Solusi',
+          content: 'Perlu pengecekan library deployment.',
+          confidence_score: 82,
+          mode: 'AUGMENT',
+          review_note: 'Verifikasi layanan cloud yang dipakai.',
+        },
+        {
+          section_id: 'sec_3',
+          title: 'Bab 3: Target Pengguna',
+          content: 'Informasi target pengguna masih kurang.',
+          confidence_score: 60,
+          mode: 'NEEDS_INPUT',
+          review_note: 'Siapa pengguna utama sistem ini?',
+        },
+      ],
+    },
+    ...overrides,
+  }
+}
+
+let container: HTMLDivElement | null = null
+let root: Root | null = null
+
+function mount(element: React.ReactElement): HTMLDivElement {
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+  act(() => {
+    root?.render(element)
+  })
+  return container
+}
+
+function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+  const prototype =
+    input instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value')
+  descriptor?.set?.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+})
+
+afterEach(() => {
+  if (root) {
+    act(() => {
+      root?.unmount()
+    })
+    root = null
+  }
+  container?.remove()
+  container = null
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
+
+describe('WorkspaceView', () => {
+  it('renders empty safe_files gracefully and renders expandable list when populated', () => {
+    const emptyResult = createSampleProjectResult()
+    const host = mount(
+      <WorkspaceView
+        projectResult={emptyResult}
+        activeTab="business"
+        activeSection="sec_1"
+        sectionDrafts={{ sec_1: 'Konten otomatis terverifikasi.' }}
+        clarificationDrafts={{}}
+        readmeDraft="# Demo Repo"
+        showAllSafeFiles={false}
+        isExporting={false}
+        isSubmittingClarification={false}
+        downloadUrls={null}
+        notice=""
+        unreadCount={0}
+        logoSrc="/logo.png"
+        profileImageUrl=""
+        onNavigate={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onTabChange={vi.fn()}
+        onSectionSelect={vi.fn()}
+        onSectionDraftChange={vi.fn()}
+        onClarificationDraftChange={vi.fn()}
+        onReadmeChange={vi.fn()}
+        onToggleSafeFiles={vi.fn()}
+        onExport={vi.fn()}
+        onRegenerateWithClarification={vi.fn()}
+        onNoticeChange={vi.fn()}
+      />,
+    )
+
+    expect(host.textContent).toContain('18 berkas dipindai dan aman.')
+    expect(host.querySelector('.score-badge.automate')?.textContent).toContain(
+      'Terverifikasi otomatis',
+    )
+
+    const navLabels = Array.from(host.querySelectorAll('.section-nav strong')).map(
+      (node) => node.textContent,
+    )
+    expect(navLabels).toEqual(['Ringkasan Eksekutif', 'Arsitektur Solusi', 'Target Pengguna'])
+
+    const populatedResult = createSampleProjectResult({
+      security_report: {
+        scanned_files_count: 6,
+        safe_files: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'],
+        blocked_sensitive_files: ['.env'],
+      },
+    })
+    act(() => {
+      root?.render(
+        <WorkspaceView
+          projectResult={populatedResult}
+          activeTab="business"
+          activeSection="sec_2"
+          sectionDrafts={{ sec_2: 'Perlu pengecekan library deployment.' }}
+          clarificationDrafts={{}}
+          readmeDraft="# Demo Repo"
+          showAllSafeFiles={false}
+          isExporting={false}
+          isSubmittingClarification={false}
+          downloadUrls={null}
+          notice=""
+          unreadCount={0}
+          logoSrc="/logo.png"
+          profileImageUrl=""
+          onNavigate={vi.fn()}
+          onProfileImageError={vi.fn()}
+          onTabChange={vi.fn()}
+          onSectionSelect={vi.fn()}
+          onSectionDraftChange={vi.fn()}
+          onClarificationDraftChange={vi.fn()}
+          onReadmeChange={vi.fn()}
+          onToggleSafeFiles={vi.fn()}
+          onExport={vi.fn()}
+          onRegenerateWithClarification={vi.fn()}
+          onNoticeChange={vi.fn()}
+        />,
+      )
+    })
+
+    expect(host.querySelectorAll('.safe-file')).toHaveLength(4)
+    expect(host.querySelector('.safe-list-toggle')?.textContent).toContain(
+      'Tampilkan semua 5 berkas',
+    )
+    expect(host.querySelector('.review-banner')?.textContent).toContain(
+      'Verifikasi layanan cloud yang dipakai.',
+    )
+    expect(host.querySelector('textarea.augment-editor')).not.toBeNull()
+  })
+
+  it('keeps NEEDS_INPUT editor editable and triggers clarification regeneration', () => {
+    const onSectionDraftChange = vi.fn()
+    const onRegenerate = vi.fn()
+    const result = createSampleProjectResult()
+    const host = mount(
+      <WorkspaceView
+        projectResult={result}
+        activeTab="business"
+        activeSection="sec_3"
+        sectionDrafts={{ sec_3: 'Informasi target pengguna masih kurang.' }}
+        clarificationDrafts={{ sec_3: 'Mahasiswa teknik informatika.' }}
+        readmeDraft="# Demo Repo"
+        showAllSafeFiles={false}
+        isExporting={false}
+        isSubmittingClarification={false}
+        downloadUrls={null}
+        notice=""
+        unreadCount={0}
+        logoSrc="/logo.png"
+        profileImageUrl=""
+        onNavigate={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onTabChange={vi.fn()}
+        onSectionSelect={vi.fn()}
+        onSectionDraftChange={onSectionDraftChange}
+        onClarificationDraftChange={vi.fn()}
+        onReadmeChange={vi.fn()}
+        onToggleSafeFiles={vi.fn()}
+        onExport={vi.fn()}
+        onRegenerateWithClarification={onRegenerate}
+        onNoticeChange={vi.fn()}
+      />,
+    )
+
+    expect(host.querySelector('.clarification-banner')?.textContent).toContain(
+      'Siapa pengguna utama sistem ini?',
+    )
+
+    const editor = host.querySelector('textarea.augment-editor') as HTMLTextAreaElement
+    expect(editor).not.toBeNull()
+    expect(editor.readOnly).toBe(false)
+
+    act(() => {
+      setInputValue(editor, 'Target utama adalah mahasiswa informatika.')
+    })
+    expect(onSectionDraftChange).toHaveBeenCalledWith(
+      'sec_3',
+      'Target utama adalah mahasiswa informatika.',
+    )
+
+    const submitButton = host.querySelector('.clarification-submit') as HTMLButtonElement
+    expect(submitButton.textContent).toContain('Kirim klarifikasi & generate ulang')
+    act(() => {
+      submitButton.click()
+    })
+    expect(onRegenerate).toHaveBeenCalledWith('sec_3', 'Mahasiswa teknik informatika.')
+  })
+})
+
+describe('GeneratingView', () => {
+  it('advances step classes dynamically and skips step 3 when hasAudio is false', () => {
+    vi.useFakeTimers()
+    const host = mount(
+      <GeneratingView
+        hasAudio={false}
+        isGenerating={true}
+        unreadCount={0}
+        logoSrc="/logo.png"
+        profileImageUrl=""
+        onNavigate={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onSpotlight={vi.fn()}
+      />,
+    )
+
+    const steps = () => Array.from(host.querySelectorAll('.generation-step'))
+    expect(steps()[0]?.className).toContain('active')
+
+    act(() => {
+      vi.advanceTimersByTime(1_200)
+    })
+    expect(steps()[0]?.className).toContain('complete')
+    expect(steps()[1]?.className).toContain('active')
+
+    act(() => {
+      vi.advanceTimersByTime(1_200)
+    })
+    expect(steps()[1]?.className).toContain('complete')
+    expect(steps()[2]?.className).toContain('complete')
+    expect(steps()[3]?.className).toContain('active')
+  })
+})
+
+describe('CreateProjectView and AppHeader', () => {
+  it('toggles Bantuan help panel and wires avatar onError', () => {
+    const onProfileImageError = vi.fn()
+    const host = mount(
+      <CreateProjectView
+        repoUrl=""
+        allowedFolders=""
+        template="GEMASTIK"
+        audioFile={null}
+        notes=""
+        notice=""
+        isRecording={false}
+        isPreparingRecording={false}
+        isGenerating={false}
+        unreadCount={2}
+        logoSrc="/logo.png"
+        profileImageUrl="blob:broken-avatar"
+        onRepoUrlChange={vi.fn()}
+        onAllowedFoldersChange={vi.fn()}
+        onTemplateChange={vi.fn()}
+        onAudioFileSelect={vi.fn()}
+        onNotesChange={vi.fn()}
+        onStartRecording={vi.fn()}
+        onStopRecording={vi.fn()}
+        onGenerate={vi.fn()}
+        onNavigate={vi.fn()}
+        onProfileImageError={onProfileImageError}
+        onSpotlight={vi.fn()}
+      />,
+    )
+
+    expect(host.querySelector('#setup-help-panel')).toBeNull()
+    const helpButton = host.querySelector('.help-button') as HTMLButtonElement
+    act(() => {
+      helpButton.click()
+    })
+
+    const helpPanel = host.querySelector('#setup-help-panel')
+    expect(helpPanel).not.toBeNull()
+    expect(helpPanel?.textContent).toContain('https://github.com/owner/repo')
+    expect(helpPanel?.textContent).toContain('AUTOMATE')
+    expect(helpPanel?.textContent).toContain('NEEDS_INPUT')
+
+    const avatarImg = host.querySelector('.avatar-button img') as HTMLImageElement
+    act(() => {
+      avatarImg.dispatchEvent(new Event('error'))
+    })
+    expect(onProfileImageError).toHaveBeenCalledTimes(1)
+  })
+
+  it('supports AppHeader directly with avatar error callback', () => {
+    const onProfileImageError = vi.fn()
+    const host = mount(
+      <AppHeader
+        activePage="dashboard"
+        onNavigate={vi.fn()}
+        unreadCount={1}
+        logoSrc="/logo.png"
+        profileImageUrl="blob:broken"
+        onProfileImageError={onProfileImageError}
+      />,
+    )
+
+    const avatarImg = host.querySelector('.avatar-button img') as HTMLImageElement
+    act(() => {
+      avatarImg.dispatchEvent(new Event('error'))
+    })
+    expect(onProfileImageError).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('PortalViews', () => {
+  it('renders live history entries and opens clicked session', () => {
+    const onOpenHistoryItem = vi.fn()
+    const sampleItem: HistoryItem = {
+      id: 'hist-1',
+      projectTitle: 'proyek-rapi',
+      repoUrl: 'https://github.com/user/proyek-rapi',
+      templateType: 'NASA_SPACE_APPS',
+      status: 'Siap ditinjau',
+      updatedAt: '10.15',
+      result: createSampleProjectResult(),
+      downloadUrls: null,
+    }
+    const sampleNotification: AppNotification = {
+      id: 'notif-1',
+      title: 'Pemindaian selesai',
+      message: '18 berkas dipindai',
+      time: '10.15',
+      kind: 'security',
+      unread: true,
+      destination: 'workspace',
+      historyId: 'hist-1',
+    }
+
+    const host = mount(
+      <PortalViews
+        page="history"
+        theme="dark"
+        selectedPlan="project"
+        profileName="Tester"
+        profileEmail="tester@example.com"
+        profileRole=""
+        profileImageUrl=""
+        notifications={[sampleNotification]}
+        history={[sampleItem]}
+        notice=""
+        appLogo="/logo.png"
+        landingLogo="/logo.png"
+        circuitArt="/circuit.svg"
+        onNavigate={vi.fn()}
+        onThemeChange={vi.fn()}
+        onPlanSelect={vi.fn()}
+        onOpenNotification={vi.fn()}
+        onMarkAllNotificationsRead={vi.fn()}
+        onOpenHistoryItem={onOpenHistoryItem}
+        onProfileNameChange={vi.fn()}
+        onProfileEmailChange={vi.fn()}
+        onProfileRoleChange={vi.fn()}
+        onProfileImageChange={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onProfileSave={vi.fn()}
+        onNoticeChange={vi.fn()}
+        onSpotlight={vi.fn()}
+      />,
+    )
+
+    const historyRow = host.querySelector('.history-row') as HTMLButtonElement
+    expect(historyRow.textContent).toContain('proyek-rapi')
+    expect(historyRow.textContent).toContain('NASA Space Apps')
+    act(() => {
+      historyRow.click()
+    })
+    expect(onOpenHistoryItem).toHaveBeenCalledWith(sampleItem)
+  })
+})
+
+describe('App end-to-end state coordination', () => {
+  it('generates project, unlocks export after inline NEEDS_INPUT edit, isolates active job metadata, and records live history', async () => {
+    const sampleResponse = {
+      job_id: 'job_live_42',
+      status: 'COMPLETED',
+      overall_confidence: 87,
+      autonomy_mode: 'NEEDS_INPUT',
+      security_report: {
+        scanned_files_count: 14,
+        safe_files: ['src/main.py'],
+        blocked_sensitive_files: ['.env'],
+      },
+      audio_transcript: '',
+      outputs: {
+        technical_readme: '# Live Repo',
+        business_sections: [
+          {
+            section_id: 'sec_3',
+            title: '1. Project Summary',
+            content: 'Butuh detail tambahan.',
+            confidence_score: 62,
+            mode: 'NEEDS_INPUT',
+            review_note: 'Jelaskan dampak proyek.',
+          },
+        ],
+      },
+    }
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/projects/generate')) {
+        return new Response(JSON.stringify(sampleResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url.endsWith('/projects/export')) {
+        return new Response(
+          JSON.stringify({
+            download_urls: {
+              pdf_url: 'http://localhost:8000/api/v1/downloads/job_live_42_proposal.pdf',
+              readme_url: 'http://localhost:8000/api/v1/downloads/job_live_42_README.md',
+            },
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        )
+      }
+      return new Response(new Blob(['file-bytes']), { status: 200 })
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn().mockReturnValue('blob:download-item'),
+      configurable: true,
+      writable: true,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: vi.fn(),
+      configurable: true,
+      writable: true,
+    })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const host = mount(<App />)
+
+    act(() => {
+      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
+    })
+    act(() => {
+      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Buat Dokumen'),
+      ) as HTMLButtonElement
+      createBtn.click()
+    })
+
+    const repoInput = host.querySelector('#repo') as HTMLInputElement
+    const notesInput = host.querySelector('#notes') as HTMLTextAreaElement
+    const nasaCard = Array.from(host.querySelectorAll('.template-card')).find((card) =>
+      card.textContent?.includes('NASA Space Apps'),
+    ) as HTMLButtonElement
+
+    act(() => {
+      setInputValue(repoInput, 'https://github.com/user/demo-app')
+      setInputValue(notesInput, 'Catatan awal proyek')
+      nasaCard.click()
+    })
+
+    await act(async () => {
+      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
+      await Promise.resolve()
+    })
+
+    expect(host.querySelector('.workspace-page')).not.toBeNull()
+    expect(host.querySelector('.section-nav strong')?.textContent).toBe('Project Summary')
+
+    act(() => {
+      ;(host.querySelector('.export-button') as HTMLButtonElement).click()
+    })
+    expect(host.querySelector('.toast')?.textContent).toContain(
+      'Selesaikan semua klarifikasi sebelum mengekspor dokumen.',
+    )
+
+    const needsInputEditor = host.querySelector('textarea.augment-editor') as HTMLTextAreaElement
+    act(() => {
+      setInputValue(needsInputEditor, 'Dampak proyek adalah percepatan dokumentasi tim.')
+    })
+
+    act(() => {
+      const createNav = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Buat Dokumen'),
+      ) as HTMLButtonElement
+      createNav.click()
+    })
+    act(() => {
+      const nextRepoInput = host.querySelector('#repo') as HTMLInputElement
+      setInputValue(nextRepoInput, 'https://github.com/user/other-repo')
+      const clientCard = Array.from(host.querySelectorAll('.template-card')).find((card) =>
+        card.textContent?.includes('Client Handover'),
+      ) as HTMLButtonElement
+      clientCard.click()
+    })
+
+    act(() => {
+      const historyNav = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Riwayat'),
+      ) as HTMLButtonElement
+      historyNav.click()
+    })
+
+    const row = host.querySelector('.history-row') as HTMLButtonElement
+    expect(row.textContent).toContain('demo-app')
+    expect(row.textContent).toContain('NASA Space Apps')
+    expect(row.textContent).toContain('Terverifikasi')
+
+    act(() => {
+      row.click()
+    })
+
+    await act(async () => {
+      ;(host.querySelector('.export-button') as HTMLButtonElement).click()
+      await Promise.resolve()
+    })
+
+    const exportCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith('/projects/export'),
+    )
+    expect(exportCall).toBeDefined()
+    const exportPayload = JSON.parse(String(exportCall?.[1]?.body))
+    expect(exportPayload.template_type).toBe('NASA_SPACE_APPS')
+    expect(exportPayload.project_title).toBe('demo-app')
+    expect(exportPayload.business_sections[0].content).toBe(
+      'Dampak proyek adalah percepatan dokumentasi tim.',
+    )
+  })
+
+  it('regenerates NEEDS_INPUT clarification via /projects/generate preserving active job context', async () => {
+    const initialResponse = {
+      job_id: 'job_clarify_1',
+      status: 'COMPLETED',
+      overall_confidence: 70,
+      autonomy_mode: 'NEEDS_INPUT',
+      security_report: {
+        scanned_files_count: 8,
+        safe_files: [],
+        blocked_sensitive_files: [],
+      },
+      audio_transcript: '',
+      outputs: {
+        technical_readme: '# Clarify Repo',
+        business_sections: [
+          {
+            section_id: 'sec_1',
+            title: '1. Executive Summary',
+            content: 'Butuh klarifikasi target pengguna.',
+            confidence_score: 60,
+            mode: 'NEEDS_INPUT',
+            review_note: 'Tambahkan target pengguna.',
+          },
+        ],
+      },
+    }
+
+    const updatedResponse = {
+      ...initialResponse,
+      overall_confidence: 92,
+      autonomy_mode: 'AUTOMATE',
+      outputs: {
+        technical_readme: '# Clarify Repo',
+        business_sections: [
+          {
+            section_id: 'sec_1',
+            title: '1. Executive Summary',
+            content: 'Target pengguna adalah tim engineering internal.',
+            confidence_score: 94,
+            mode: 'AUTOMATE',
+            review_note: null,
+          },
+        ],
+      },
+    }
+
+    let generateCalls = 0
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      if (String(input).endsWith('/projects/generate')) {
+        generateCalls += 1
+        return new Response(
+          JSON.stringify(generateCalls === 1 ? initialResponse : updatedResponse),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        )
+      }
+      return new Response('{}', { status: 404 })
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+
+    act(() => {
+      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
+    })
+    act(() => {
+      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Buat Dokumen'),
+      ) as HTMLButtonElement
+      createBtn.click()
+    })
+
+    act(() => {
+      setInputValue(host.querySelector('#repo') as HTMLInputElement, 'https://github.com/org/app')
+      setInputValue(host.querySelector('#folders') as HTMLInputElement, 'src, app')
+      setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Konteks dasar.')
+    })
+
+    await act(async () => {
+      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
+      await Promise.resolve()
+    })
+
+    const clarificationInput = host.querySelector('#clarification-sec_1') as HTMLTextAreaElement
+    act(() => {
+      setInputValue(clarificationInput, 'Pengguna utama adalah tim engineering internal.')
+    })
+
+    await act(async () => {
+      ;(host.querySelector('.clarification-submit') as HTMLButtonElement).click()
+      await Promise.resolve()
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const secondBody = fetchMock.mock.calls[1]?.[1]?.body as FormData
+    expect(secondBody.get('repo_url')).toBe('https://github.com/org/app')
+    expect(secondBody.get('allowed_folders')).toBe('src, app')
+    expect(String(secondBody.get('text_notes'))).toContain('Konteks dasar.')
+    expect(String(secondBody.get('text_notes'))).toContain(
+      'Pengguna utama adalah tim engineering internal.',
+    )
+    expect(host.querySelector('.score-badge.automate')?.textContent).toContain(
+      'Terverifikasi otomatis',
+    )
+  })
+
+  it('shows mode-banner in CreateProjectView when VITE_API_MODE is mock', async () => {
+    vi.stubEnv('VITE_API_MODE', 'mock')
+    vi.resetModules()
+    const { CreateProjectView: MockCreateView } =
+      await import('../features/generator/CreateProjectView')
+
+    const host = mount(
+      <MockCreateView
+        repoUrl=""
+        allowedFolders=""
+        template="GEMASTIK"
+        audioFile={null}
+        notes=""
+        notice=""
+        isRecording={false}
+        isPreparingRecording={false}
+        isGenerating={false}
+        unreadCount={0}
+        logoSrc="/logo.png"
+        profileImageUrl=""
+        onRepoUrlChange={vi.fn()}
+        onAllowedFoldersChange={vi.fn()}
+        onTemplateChange={vi.fn()}
+        onAudioFileSelect={vi.fn()}
+        onNotesChange={vi.fn()}
+        onStartRecording={vi.fn()}
+        onStopRecording={vi.fn()}
+        onGenerate={vi.fn()}
+        onNavigate={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onSpotlight={vi.fn()}
+      />,
+    )
+
+    expect(host.querySelector('.mode-banner')?.textContent).toContain('Mode Demo Aktif')
+    vi.resetModules()
+  })
+})

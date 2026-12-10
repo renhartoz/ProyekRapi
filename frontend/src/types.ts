@@ -70,6 +70,32 @@ export interface ExportProjectResult {
   }
 }
 
+export type Page =
+  | 'landing'
+  | 'dashboard'
+  | 'create'
+  | 'plans'
+  | 'notifications'
+  | 'history'
+  | 'settings'
+  | 'profile'
+  | 'workspace'
+
+export type Theme = 'light' | 'dark'
+export type DocumentTab = 'technical' | 'business'
+export type Plan = 'project' | 'monthly'
+
+export interface AppNotification {
+  id: string
+  title: string
+  message: string
+  time: string
+  kind: 'review' | 'security' | 'document'
+  unread: boolean
+  destination: 'workspace' | 'history'
+  historyId?: string
+}
+
 export interface HistoryItem {
   id: string
   projectTitle: string
@@ -79,4 +105,9 @@ export interface HistoryItem {
   updatedAt: string
   result: ProjectResult
   downloadUrls?: ExportProjectResult['download_urls'] | null
+  sectionDrafts?: Record<string, string>
+  readmeDraft?: string
+  textNotes?: string
+  allowedFolders?: string
+  audioFile?: File | null
 }

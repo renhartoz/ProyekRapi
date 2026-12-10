@@ -1,6 +1,6 @@
 # ProyekRapi AI - Frontend
 
-Frontend prototype ProyekRapi AI dibuat dengan React, TypeScript, Vite, dan Tailwind CSS. Tailwind digunakan untuk reset dan pola layout bersama; `src/App.css` tetap menangani tema, animasi, dan efek visual khusus agar tampilan yang ada tetap terjaga. Saat backend belum tersedia, aplikasi memakai data mock dari `src/mocks/projectResult.ts`.
+Frontend ProyekRapi AI dibangun dengan React 19, TypeScript, Vite, dan Tailwind CSS v4. Tailwind menangani utilitas dasar, sementara `src/App.css` mempertahankan tema gelap/terang, animasi, dan gaya visual workspace. Secara bawaan aplikasi terhubung ke API backend langsung (`VITE_API_MODE=api`), dan menyediakan mode demo opt-in menggunakan data contoh dari `src/mocks/projectResult.ts`.
 
 ## Menjalankan aplikasi
 
@@ -9,27 +9,36 @@ npm install
 npm run dev
 ```
 
-Frontend lokal berjalan di `http://localhost:3000`, sesuai origin CORS pada `guide.md`.
+Frontend lokal berjalan di `http://localhost:3000`, sesuai origin CORS pada `.docs/guide.md`.
 
-## Menghubungkan backend
+## Menghubungkan backend & mode demo
 
-Salin `.env.example` menjadi `.env.local`, lalu atur:
+Salin `.env.example` menjadi `.env.local`, lalu sesuaikan konfigurasi berikut:
 
 ```env
 VITE_API_MODE=api
 VITE_API_BASE_URL=http://localhost:8000/api/v1
 ```
 
-Jalankan ulang Vite setelah mengubah environment. Mode `mock` tetap menjadi default jika `VITE_API_MODE` tidak diset ke `api`.
+- `VITE_API_MODE=api` adalah default ketika `VITE_API_MODE` tidak diatur (atau bernilai selain `mock`).
+- `VITE_API_MODE=mock` bersifat opt-in untuk pratinjau UI luring tanpa server backend aktif.
+- Jalankan ulang Vite dev server setelah mengubah berkas environment.
 
 ## Pemeriksaan
 
 ```sh
-npm run lint
 npm run typecheck
+npm run lint
+npm run format:check
+npm test
 npm run build
 ```
 
-Generate memakai `multipart/form-data` sesuai kontrak `/projects/generate`; jawaban `NEEDS_INPUT` dikirim ke `/projects/{job_id}/clarifications`; ekspor mengirim JSON ke `/projects/export` dan mengunduh PDF serta Markdown. Rekaman browser dikonversi ke WAV sebelum dikirim. Backend perlu mengaktifkan CORS untuk `http://localhost:3000`.
+## Kontrak integrasi API
 
-Pilihan tema tersimpan di browser. Perubahan profil, termasuk foto, hanya tersedia selama sesi prototype.
+- **Generate (`POST /api/v1/projects/generate`)**: mengirim `multipart/form-data` (`repo_url`, `template_type`, `audio_file`, `text_notes`, `allowed_folders`). Rekaman mikrofon browser dikonversi ke WAV 16-bit PCM (`memo-suara.wav`, maks. 25 MB) sebelum diunggah.
+- **Alur `NEEDS_INPUT` & Klarifikasi**: bagian berstatus `NEEDS_INPUT` menampilkan `review_note` dari backend, mengizinkan penyuntingan draf secara langsung di editor agar siap diekspor, serta menyediakan formulir klarifikasi yang mengirim ulang permintaan ke `POST /api/v1/projects/generate` dengan konteks klarifikasi ditambahkan ke `text_notes`.
+- **Export (`POST /api/v1/projects/export`)**: mengirim JSON berisi `job_id`, `template_type`, `project_title`, `technical_readme`, dan `business_sections`, lalu mengunduh `Proposal.pdf` dan `README.md` secara berurutan (beserta tautan unduh manual pada notifikasi toast).
+- Backend harus mengaktifkan CORS untuk `http://localhost:3000`.
+
+Pilihan tema tersimpan di `localStorage` browser. Riwayat proyek, notifikasi aktivitas, dan perubahan profil berlaku selama sesi browser aktif.
