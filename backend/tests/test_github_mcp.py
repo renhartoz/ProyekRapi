@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 import anyio
@@ -302,3 +303,47 @@ async def test_mcp_stdio_client_works_from_arbitrary_cwd(
     async with GitHubMCPClient(github_token="ghp_forwarded") as mcp_client:
         tool_names = await mcp_client.list_tool_names()
     assert {"get_repo_tree", "get_recent_commits", "get_file_contents"}.issubset(set(tool_names))
+
+
+@pytest.mark.asyncio
+async def test_get_file_contents_cancels_sibling_tasks_on_rate_limit() -> None:
+    exited = False
+    in_flight = 0
+    started_paths: list[str] = []
+    requests_after_exit: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal in_flight
+        path = request.url.path
+        if exited:
+            requests_after_exit.append(path)
+        started_paths.append(path)
+        if path.endswith("/file_00.py"):
+            return httpx.Response(429, json={"message": "API rate limit exceeded"})
+        in_flight += 1
+        try:
+            await asyncio.sleep(0.05)
+            return httpx.Response(200, text="ok")
+        finally:
+            in_flight -= 1
+
+    transport = httpx.MockTransport(handler)
+    paths = [f"src/file_{idx:02d}.py" for idx in range(16)]
+    async with GitHubAPIClient() as client:
+        if client._owned_client is not None:
+            await client._owned_client.aclose()
+        client._owned_client = httpx.AsyncClient(
+            base_url="https://api.github.com",
+            transport=transport,
+        )
+        with pytest.raises(AppError) as exc_info:
+            await client.get_file_contents("acme", "demo", paths, ref="main")
+        exited = True
+        in_flight_at_exit = in_flight
+
+    await asyncio.sleep(0.1)
+    assert exc_info.value.status_code == 429
+    assert exc_info.value.error_code == ErrorCode.RATE_LIMIT_EXCEEDED
+    assert in_flight_at_exit == 0
+    assert requests_after_exit == []
+    assert len(started_paths) < len(paths)

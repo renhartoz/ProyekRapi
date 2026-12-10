@@ -233,10 +233,12 @@ class GitHubAPIClient:
         clean_ref = ref.strip()
         params: dict[str, str | int] | None = {"ref": clean_ref} if clean_ref else None
 
-        async def fetch_one(path: str) -> tuple[str, str | None]:
+        contents: dict[str, str] = {}
+
+        async def fetch_one(path: str) -> None:
             clean_path = path.lstrip("/")
             if not clean_path:
-                return path, None
+                return
             encoded_path = quote(clean_path, safe="/")
             async with semaphore:
                 resp = await self._get(
@@ -245,12 +247,18 @@ class GitHubAPIClient:
                     accept="application/vnd.github.raw+json",
                 )
             if resp.status_code == 404:
-                return path, None
+                return
             self._raise_for_status(resp)
-            return path, resp.content.decode("utf-8", errors="replace")
+            contents[path] = resp.content.decode("utf-8", errors="replace")
 
-        results = await asyncio.gather(*(fetch_one(p) for p in unique_paths))
-        return {path: content for path, content in results if content is not None}
+        try:
+            async with asyncio.TaskGroup() as task_group:
+                for path in unique_paths:
+                    task_group.create_task(fetch_one(path))
+        except* AppError as eg:
+            raise eg.exceptions[0] from None
+
+        return {path: contents[path] for path in unique_paths if path in contents}
 
     def _build_headers(self, accept: str = "application/vnd.github+json") -> dict[str, str]:
         headers: dict[str, str] = {
