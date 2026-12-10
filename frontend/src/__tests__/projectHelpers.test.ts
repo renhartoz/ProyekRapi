@@ -215,13 +215,45 @@ describe('normalizeExportResult', () => {
     })
   })
 
-  it('rejects malformed export payloads', () => {
+  it('accepts relative /api/v1/downloads/ and https:// export URLs', () => {
+    expect(
+      normalizeExportResult({
+        download_urls: {
+          pdf_url: '/api/v1/downloads/job_1_proposal.pdf',
+          readme_url: 'https://api.proyekrapi.example/downloads/job_1_README.md',
+        },
+      }),
+    ).toEqual({
+      download_urls: {
+        pdf_url: '/api/v1/downloads/job_1_proposal.pdf',
+        readme_url: 'https://api.proyekrapi.example/downloads/job_1_README.md',
+      },
+    })
+  })
+
+  it('rejects malformed export payloads and unsafe URL schemes', () => {
     expect(() => normalizeExportResult({})).toThrow()
     expect(() =>
       normalizeExportResult({
         download_urls: {
           pdf_url: '',
           readme_url: 'http://localhost:8000/api/v1/downloads/job_1_README.md',
+        },
+      }),
+    ).toThrow()
+    expect(() =>
+      normalizeExportResult({
+        download_urls: {
+          pdf_url: 'javascript:alert(1)',
+          readme_url: '/api/v1/downloads/job_1_README.md',
+        },
+      }),
+    ).toThrow()
+    expect(() =>
+      normalizeExportResult({
+        download_urls: {
+          pdf_url: '/api/v1/downloads/job_1_proposal.pdf',
+          readme_url: 'data:text/html,<script>alert(1)</script>',
         },
       }),
     ).toThrow()
@@ -354,6 +386,16 @@ describe('downloadFile and downloadExportArtifacts', () => {
     await expect(
       downloadFile('http://localhost:8000/api/v1/downloads/missing.pdf', 'Proposal.pdf'),
     ).rejects.toThrow('Proposal.pdf')
+  })
+
+  it('throws clear localized error when response.blob() rejects mid-stream', async () => {
+    const response = new Response('partial', { status: 200 })
+    vi.spyOn(response, 'blob').mockRejectedValue(new TypeError('Stream aborted'))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+
+    await expect(
+      downloadFile('http://localhost:8000/api/v1/downloads/job_1_proposal.pdf', 'Proposal.pdf'),
+    ).rejects.toThrow('Berkas Proposal.pdf gagal dibaca dari respons server.')
   })
 
   it('staggers PDF and README downloads sequentially', async () => {

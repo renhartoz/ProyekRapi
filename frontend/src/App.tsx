@@ -179,6 +179,7 @@ function App() {
   const recordingChunksRef = useRef<Blob[]>([])
   const recordingRequestedRef = useRef(false)
   const mountedRef = useRef(true)
+  const workspaceSessionRef = useRef(0)
   const profileImageUrlRef = useRef('')
 
   const appLogo = theme === 'dark' ? pageAwalanLogoSky : pageAwalanLogoNavy
@@ -218,6 +219,7 @@ function App() {
   }
 
   const navigateTo = (nextPage: Page) => {
+    if (isGenerating) return
     setNotice('')
     setPage(nextPage)
   }
@@ -232,6 +234,11 @@ function App() {
     recordingRequestedRef.current = true
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        recordingRequestedRef.current = false
+        return
+      }
       audioStreamRef.current = stream
       const preferredMimeType = ['audio/webm;codecs=opus', 'audio/mp4'].find((mimeType) =>
         MediaRecorder.isTypeSupported(mimeType),
@@ -297,11 +304,13 @@ function App() {
       audioStreamRef.current?.getTracks().forEach((track) => track.stop())
       audioStreamRef.current = null
       recordingRequestedRef.current = false
-      setNotice(
-        error instanceof Error
-          ? `Mikrofon tidak dapat diakses: ${error.message}`
-          : 'Mikrofon tidak dapat diakses. Periksa izin browser.',
-      )
+      if (mountedRef.current) {
+        setNotice(
+          error instanceof Error
+            ? `Mikrofon tidak dapat diakses: ${error.message}`
+            : 'Mikrofon tidak dapat diakses. Periksa izin browser.',
+        )
+      }
     }
   }
 
@@ -396,6 +405,7 @@ function App() {
   }
 
   const handleGenerate = async () => {
+    if (isGenerating) return
     const trimmedRepoUrl = repoUrl.trim()
     const trimmedNotes = notes.trim()
     const trimmedFolders = allowedFolders.trim()
@@ -416,6 +426,9 @@ function App() {
       }
     }
 
+    const requestToken = ++workspaceSessionRef.current
+    setIsExporting(false)
+    setIsSubmittingClarification(false)
     setNotice('')
     setDownloadUrls(null)
     setIsGenerating(true)
@@ -427,6 +440,7 @@ function App() {
         textNotes: trimmedNotes,
         allowedFolders: trimmedFolders,
       })
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
 
       const projectTitle = deriveProjectTitle(trimmedRepoUrl)
       const historyId = `${result.job_id}-${Date.now()}`
@@ -463,9 +477,13 @@ function App() {
       ])
       setPage('workspace')
     } catch (error) {
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+      setPage('create')
       setNotice(error instanceof Error ? error.message : 'Dokumen gagal dibuat.')
     } finally {
-      setIsGenerating(false)
+      if (mountedRef.current && workspaceSessionRef.current === requestToken) {
+        setIsGenerating(false)
+      }
     }
   }
 
@@ -507,6 +525,7 @@ function App() {
   }
 
   const handleRegenerateWithClarification = async (sectionId: string, clarification: string) => {
+    if (isExporting || isSubmittingClarification) return
     const trimmedClarification = clarification.trim()
     if (!trimmedClarification) {
       setNotice('Isi jawaban klarifikasi terlebih dahulu.')
@@ -523,6 +542,7 @@ function App() {
       return
     }
 
+    const requestToken = ++workspaceSessionRef.current
     setNotice('')
     setIsSubmittingClarification(true)
     try {
@@ -541,6 +561,7 @@ function App() {
         textNotes: updatedNotes,
         allowedFolders: activeJobAllowedFolders,
       })
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
 
       const historyId = activeHistoryId ?? `${result.job_id}-${Date.now()}`
       const { nextSectionDrafts, nextReadmeDraft } = applyGeneratedWorkspace(result, {
@@ -610,13 +631,17 @@ function App() {
       ])
       setNotice('Klarifikasi dikirim dan draf diperbarui.')
     } catch (error) {
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
       setNotice(error instanceof Error ? error.message : 'Klarifikasi gagal dikirim.')
     } finally {
-      setIsSubmittingClarification(false)
+      if (mountedRef.current && workspaceSessionRef.current === requestToken) {
+        setIsSubmittingClarification(false)
+      }
     }
   }
 
   const handleExport = async () => {
+    if (isExporting || isSubmittingClarification) return
     if (hasPendingClarifications) {
       setNotice('Selesaikan semua klarifikasi sebelum mengekspor dokumen.')
       return
@@ -626,6 +651,7 @@ function App() {
       return
     }
 
+    const requestToken = workspaceSessionRef.current
     setNotice('')
     setDownloadUrls(null)
     setIsExporting(true)
@@ -641,6 +667,7 @@ function App() {
           content: sectionDrafts[section.section_id] ?? section.content,
         })),
       })
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
 
       setDownloadUrls(result.download_urls)
       const timestamp = formatSessionTimestamp()
@@ -675,15 +702,23 @@ function App() {
       ])
 
       await downloadExportArtifacts(result.download_urls)
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
       setNotice('Dokumen final siap diunduh.')
     } catch (error) {
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
       setNotice(error instanceof Error ? error.message : 'Dokumen gagal diekspor.')
     } finally {
-      setIsExporting(false)
+      if (mountedRef.current && workspaceSessionRef.current === requestToken) {
+        setIsExporting(false)
+      }
     }
   }
 
   const openHistoryItem = (item: HistoryItem) => {
+    if (isGenerating) return
+    workspaceSessionRef.current += 1
+    setIsExporting(false)
+    setIsSubmittingClarification(false)
     setProjectResult(item.result)
     setActiveHistoryId(item.id)
     setActiveJobRepoUrl(item.repoUrl)
@@ -704,6 +739,7 @@ function App() {
   }
 
   const openNotification = (notification: AppNotification) => {
+    if (isGenerating) return
     setNotifications((items) =>
       items.map((item) => (item.id === notification.id ? { ...item, unread: false } : item)),
     )
@@ -715,6 +751,9 @@ function App() {
         openHistoryItem(targetHistory)
         return
       }
+      workspaceSessionRef.current += 1
+      setIsExporting(false)
+      setIsSubmittingClarification(false)
       setNotice('')
       setPage('workspace')
       return

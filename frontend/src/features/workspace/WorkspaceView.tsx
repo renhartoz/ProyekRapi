@@ -98,7 +98,7 @@ export function WorkspaceView({
             className="export-button rainbow-interactive"
             type="button"
             onClick={onExport}
-            disabled={isExporting}
+            disabled={isExporting || isSubmittingClarification}
           >
             <Download size={17} />
             {isExporting ? 'Menyiapkan ekspor...' : 'Export PDF & Markdown'}
@@ -268,6 +268,8 @@ export function WorkspaceView({
             <div className="document-tabs" role="tablist">
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'technical'}
                 className={`rainbow-interactive ${activeTab === 'technical' ? 'active' : ''}`}
                 onClick={() => onTabChange('technical')}
               >
@@ -275,6 +277,8 @@ export function WorkspaceView({
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={activeTab === 'business'}
                 className={`rainbow-interactive ${activeTab === 'business' ? 'active' : ''}`}
                 onClick={() => onTabChange('business')}
               >
@@ -418,6 +422,7 @@ export function WorkspaceView({
                               )
                             }
                             disabled={
+                              isExporting ||
                               isSubmittingClarification ||
                               !clarificationDrafts[currentSection.section_id]?.trim() ||
                               isMockApi

@@ -13,6 +13,9 @@ export function validateAudioFile(file: File): string | null {
   if (!ALLOWED_AUDIO_EXTENSIONS.has(extension)) {
     return 'Unggah memo suara berformat MP3, WAV, atau M4A.'
   }
+  if (file.size <= 0) {
+    return 'Berkas audio kosong. Pilih berkas audio yang valid.'
+  }
   if (file.size > MAX_AUDIO_BYTES) {
     return 'Ukuran memo suara maksimal 25 MB.'
   }
@@ -53,8 +56,7 @@ export function audioBufferToWav(audioBuffer: WavAudioSource): Blob {
   for (let frame = 0; frame < audioBuffer.length; frame += 1) {
     for (let channel = 0; channel < channelCount; channel += 1) {
       const channelData = channels[channel]
-      const rawSample = channelData ? channelData[frame] : 0
-      const sample = Math.max(-1, Math.min(1, rawSample))
+      const sample = Math.max(-1, Math.min(1, channelData?.[frame] ?? 0))
       view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true)
       offset += bytesPerSample
     }

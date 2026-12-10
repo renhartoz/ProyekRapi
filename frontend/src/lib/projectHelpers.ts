@@ -164,13 +164,23 @@ export function normalizeProjectResult(raw: unknown): ProjectResult {
   }
 }
 
+function requireSafeDownloadUrl(value: unknown, fieldName: string): string {
+  const url = requireNonEmptyString(value, fieldName).trim()
+  const isSafeRelativePath = url.startsWith('/') && !url.startsWith('//')
+  const isSafeHttpUrl = /^https?:\/\//i.test(url)
+  if (!isSafeRelativePath && !isSafeHttpUrl) {
+    throw new Error(`URL unduhan ${fieldName} tidak valid.`)
+  }
+  return url
+}
+
 export function normalizeExportResult(raw: unknown): ExportProjectResult {
   if (!isRecord(raw) || !isRecord(raw.download_urls)) {
     throw new Error('Format respons ekspor tidak valid.')
   }
 
-  const pdfUrl = requireNonEmptyString(raw.download_urls.pdf_url, 'download_urls.pdf_url')
-  const readmeUrl = requireNonEmptyString(raw.download_urls.readme_url, 'download_urls.readme_url')
+  const pdfUrl = requireSafeDownloadUrl(raw.download_urls.pdf_url, 'download_urls.pdf_url')
+  const readmeUrl = requireSafeDownloadUrl(raw.download_urls.readme_url, 'download_urls.readme_url')
 
   return {
     download_urls: {
@@ -218,7 +228,14 @@ export async function downloadFile(url: string, filename: string): Promise<void>
     throw new Error(`Berkas ${filename} gagal diunduh (${response.status}).`)
   }
 
-  const objectUrl = URL.createObjectURL(await response.blob())
+  let blob: Blob
+  try {
+    blob = await response.blob()
+  } catch {
+    throw new Error(`Berkas ${filename} gagal dibaca dari respons server.`)
+  }
+
+  const objectUrl = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = objectUrl
   link.download = filename

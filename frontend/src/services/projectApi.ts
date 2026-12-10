@@ -51,8 +51,9 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
       typeof result === 'object' &&
       result !== null &&
       'error_code' in result &&
-      typeof result.error_code === 'string'
-        ? result.error_code
+      typeof result.error_code === 'string' &&
+      result.error_code.trim()
+        ? result.error_code.trim()
         : undefined
     const message =
       typeof result === 'object' &&

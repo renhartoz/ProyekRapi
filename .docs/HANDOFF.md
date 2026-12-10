@@ -47,7 +47,7 @@
   - **Policy & Security Compliance:** Verified across all 19 files in `frontend/src/` (`.ts`/`.tsx`/`.css`): 0 prose comments (only narrow zero-prose tool directives: `// @vitest-environment jsdom` and `/// <reference types="vite/client" />`), 0 `console.*` calls, 0 `dangerouslySetInnerHTML`, and 0 `any` type annotations. Verified across all 32 Python files in `backend/`: 0 comments, 0 docstrings, and 0 `print()` calls. Verified `git ls-files` tracks 0 forbidden paths (`backend/.env`, `backend/data/`, `frontend/node_modules/`, `frontend/dist/`, `.superpowers/`).
   - **Automated Verification Suites:**
     - Backend (`backend/`): `uv lock --check` clean, **78/78 `pytest` tests passing**, `ruff check .` clean, `ruff format --check .` clean (32 files).
-    - Frontend (`frontend/`): `npm run typecheck` (`tsc --noEmit`) clean, `npm run lint` (`oxlint --type-aware`, 19 files / 104 rules) 0 warnings / 0 errors, `npm run format:check` (`prettier --check src`) clean, **53/53 `Vitest` tests passing** (4 test files), `npm run build` (`vite build`) clean.
+    - Frontend (`frontend/`): `npm run typecheck` (`tsc --noEmit`) clean, `npm run lint` (`oxlint --type-aware`, 19 files / 104 rules) 0 warnings / 0 errors, `npm run format:check` (`prettier --check src vite.config.ts vitest.config.ts`) clean, **62/62 `Vitest` tests passing** (4 test files), `npm run build` (`vite build`) clean.
   - **Live Full-Stack Integration Smoke Check (Backend `:8000` + Frontend `:3000`):**
     - `GET http://127.0.0.1:3000/` -> `200 OK` (ProyekRapi HTML with `<div id="root">`, 620 bytes).
     - `GET http://127.0.0.1:8000/api/v1/health` -> `200 OK` (`{"status":"ok"}`).

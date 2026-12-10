@@ -30,6 +30,15 @@ describe('validateAudioFile', () => {
     )
   })
 
+  it('rejects 0-byte audio files', () => {
+    expect(validateAudioFile(new File([], 'empty.mp3', { type: 'audio/mpeg' }))).toBe(
+      'Berkas audio kosong. Pilih berkas audio yang valid.',
+    )
+    expect(validateAudioFile(new File([], 'empty.wav', { type: 'audio/wav' }))).toBe(
+      'Berkas audio kosong. Pilih berkas audio yang valid.',
+    )
+  })
+
   it('rejects files larger than 25MB', () => {
     const oversizedFile = new File(['a'], 'oversized.mp3', { type: 'audio/mpeg' })
     Object.defineProperty(oversizedFile, 'size', { value: MAX_AUDIO_BYTES + 1 })
@@ -97,6 +106,28 @@ describe('audioBufferToWav', () => {
     expect(view.getInt16(46, true)).toBe(Math.trunc(-0.5 * 0x8000))
     expect(view.getInt16(48, true)).toBe(Math.trunc(-0.5 * 0x8000))
     expect(view.getInt16(50, true)).toBe(Math.trunc(0.5 * 0x7fff))
+  })
+
+  it('pads missing samples with silence when second channel data is shorter than buffer length', async () => {
+    const left = new Float32Array([0.5, -0.5, 0.25])
+    const right = new Float32Array([0.25])
+    const wavBlob = audioBufferToWav({
+      numberOfChannels: 2,
+      length: 3,
+      sampleRate: 16_000,
+      getChannelData: (channel) => (channel === 0 ? left : right),
+    })
+
+    const bytes = await wavBlob.arrayBuffer()
+    const view = new DataView(bytes)
+
+    expect(wavBlob.size).toBe(44 + 3 * 2 * 2)
+    expect(view.getInt16(44, true)).toBe(Math.trunc(0.5 * 0x7fff))
+    expect(view.getInt16(46, true)).toBe(Math.trunc(0.25 * 0x7fff))
+    expect(view.getInt16(48, true)).toBe(Math.trunc(-0.5 * 0x8000))
+    expect(view.getInt16(50, true)).toBe(0)
+    expect(view.getInt16(52, true)).toBe(Math.trunc(0.25 * 0x7fff))
+    expect(view.getInt16(54, true)).toBe(0)
   })
 })
 

@@ -7,8 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint --type-aware",
-    "format": "prettier --write src",
-    "format:check": "prettier --check src",
+    "format": "prettier --write src vite.config.ts vitest.config.ts",
+    "format:check": "prettier --check src vite.config.ts vitest.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "preview": "vite preview"

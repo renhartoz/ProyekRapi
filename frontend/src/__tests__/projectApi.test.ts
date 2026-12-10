@@ -167,6 +167,64 @@ describe('projectApi', () => {
     },
   )
 
+  it('normalizes whitespace-only error_code to undefined and trims surrounding whitespace', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error_code: '   ', message: 'Gagal diproses.' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+
+    try {
+      await generateProject({
+        repoUrl: 'https://github.com/user/repo',
+        templateType: 'GEMASTIK',
+        audioFile: null,
+        textNotes: 'Catatan',
+        allowedFolders: '',
+      })
+      expect.unreachable()
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiClientError)
+      if (error instanceof ApiClientError) {
+        expect(error.errorCode).toBeUndefined()
+        expect(error.message).toBe('Gagal diproses.')
+      }
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ error_code: '  INVALID_INPUT  ', message: 'Input tidak valid.' }),
+          {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      ),
+    )
+
+    try {
+      await generateProject({
+        repoUrl: 'https://github.com/user/repo',
+        templateType: 'GEMASTIK',
+        audioFile: null,
+        textNotes: 'Catatan',
+        allowedFolders: '',
+      })
+      expect.unreachable()
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiClientError)
+      if (error instanceof ApiClientError) {
+        expect(error.errorCode).toBe('INVALID_INPUT')
+      }
+    }
+  })
+
   it('throws ApiClientError on network failure or non-JSON backend response', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
 

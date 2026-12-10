@@ -142,6 +142,13 @@ describe('WorkspaceView', () => {
       'Terverifikasi otomatis',
     )
 
+    const tablist = host.querySelector('[role="tablist"]')
+    expect(tablist).not.toBeNull()
+    const tabs = Array.from(host.querySelectorAll('[role="tab"]'))
+    expect(tabs).toHaveLength(2)
+    expect(tabs[0]?.getAttribute('aria-selected')).toBe('false')
+    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true')
+
     const navLabels = Array.from(host.querySelectorAll('.section-nav strong')).map(
       (node) => node.textContent,
     )
@@ -490,7 +497,12 @@ describe('App end-to-end state coordination', () => {
       configurable: true,
       writable: true,
     })
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const clickedDownloads: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clickedDownloads.push(this.download)
+    })
 
     const host = mount(<App />)
 
@@ -567,10 +579,18 @@ describe('App end-to-end state coordination', () => {
       row.click()
     })
 
-    await act(async () => {
-      ;(host.querySelector('.export-button') as HTMLButtonElement).click()
-      await Promise.resolve()
-    })
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        ;(host.querySelector('.export-button') as HTMLButtonElement).click()
+        await Promise.resolve()
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_300)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
 
     const exportCall = fetchMock.mock.calls.find(([url]) =>
       String(url).endsWith('/projects/export'),
@@ -582,6 +602,8 @@ describe('App end-to-end state coordination', () => {
     expect(exportPayload.business_sections[0].content).toBe(
       'Dampak proyek adalah percepatan dokumentasi tim.',
     )
+    expect(clickedDownloads).toEqual(['Proposal.pdf', 'README.md'])
+    expect(host.querySelector('.toast')?.textContent).toContain('Dokumen final siap diunduh.')
   })
 
   it('regenerates NEEDS_INPUT clarification via /projects/generate preserving active job context', async () => {
@@ -729,5 +751,459 @@ describe('App end-to-end state coordination', () => {
 
     expect(host.querySelector('.mode-banner')?.textContent).toContain('Mode Demo Aktif')
     vi.resetModules()
+  })
+
+  it('ignores header navigation while generating and returns to CreateProjectView with error when generate fails', async () => {
+    let resolveGenerate!: (value: Response) => void
+    const pendingFetch = new Promise<Response>((resolve) => {
+      resolveGenerate = resolve
+    })
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(pendingFetch))
+
+    const host = mount(<App />)
+    act(() => {
+      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
+    })
+    act(() => {
+      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Buat Dokumen'),
+      ) as HTMLButtonElement
+      createBtn.click()
+    })
+
+    act(() => {
+      setInputValue(host.querySelector('#repo') as HTMLInputElement, 'https://github.com/org/fail')
+      setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan uji')
+    })
+
+    act(() => {
+      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
+    })
+
+    expect(host.querySelector('.generating-page')).not.toBeNull()
+
+    act(() => {
+      const historyBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Riwayat'),
+      ) as HTMLButtonElement
+      historyBtn.click()
+    })
+
+    expect(host.querySelector('.generating-page')).not.toBeNull()
+    expect(host.querySelector('.history-page')).toBeNull()
+
+    await act(async () => {
+      resolveGenerate(
+        new Response(
+          JSON.stringify({
+            error_code: 'INVALID_REPO_URL',
+            message: 'Repositori tidak ditemukan.',
+          }),
+          {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      )
+      await Promise.resolve()
+    })
+
+    expect(host.querySelector('.setup-page')).not.toBeNull()
+    expect(host.querySelector('.form-error')?.textContent).toContain('Repositori tidak ditemukan.')
+  })
+
+  it('disables export-button while clarification is pending and disables clarification-submit while export is pending', async () => {
+    const initialResponse = createSampleProjectResult({
+      job_id: 'job_mutual_1',
+      outputs: {
+        technical_readme: '# Mutual Repo',
+        business_sections: [
+          {
+            section_id: 'sec_1',
+            title: 'Bab 1: Ringkasan',
+            content: 'Butuh klarifikasi.',
+            confidence_score: 58,
+            mode: 'NEEDS_INPUT',
+            review_note: 'Tambahkan ringkasan.',
+          },
+        ],
+      },
+    })
+    const updatedResponse = createSampleProjectResult({
+      job_id: 'job_mutual_2',
+      outputs: {
+        technical_readme: '# Mutual Repo',
+        business_sections: [
+          {
+            section_id: 'sec_1',
+            title: 'Bab 1: Ringkasan',
+            content: 'Ringkasan awal perlu dilengkapi.',
+            confidence_score: 65,
+            mode: 'NEEDS_INPUT',
+            review_note: 'Masih perlu sedikit tambahan.',
+          },
+        ],
+      },
+    })
+
+    let resolveClarification!: (value: Response) => void
+    let resolveExport!: (value: Response) => void
+    let generateCall = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/projects/generate')) {
+        generateCall += 1
+        if (generateCall === 1) {
+          return Promise.resolve(
+            new Response(JSON.stringify(initialResponse), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          )
+        }
+        return new Promise<Response>((resolve) => {
+          resolveClarification = resolve
+        })
+      }
+      if (url.endsWith('/projects/export')) {
+        return new Promise<Response>((resolve) => {
+          resolveExport = resolve
+        })
+      }
+      return Promise.resolve(new Response(new Blob(['artifact']), { status: 200 }))
+    })
+
+    vi.stubGlobal('fetch', fetchMock)
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn().mockReturnValue('blob:mutual'),
+      configurable: true,
+      writable: true,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: vi.fn(),
+      configurable: true,
+      writable: true,
+    })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const host = mount(<App />)
+    act(() => {
+      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
+    })
+    act(() => {
+      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Buat Dokumen'),
+      ) as HTMLButtonElement
+      createBtn.click()
+    })
+    act(() => {
+      setInputValue(
+        host.querySelector('#repo') as HTMLInputElement,
+        'https://github.com/org/mutual',
+      )
+      setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan awal')
+    })
+
+    await act(async () => {
+      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
+      await Promise.resolve()
+    })
+
+    act(() => {
+      setInputValue(
+        host.querySelector('#clarification-sec_1') as HTMLTextAreaElement,
+        'Klarifikasi pertama.',
+      )
+    })
+
+    act(() => {
+      ;(host.querySelector('.clarification-submit') as HTMLButtonElement).click()
+    })
+
+    expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(true)
+    expect((host.querySelector('.clarification-submit') as HTMLButtonElement).disabled).toBe(true)
+
+    await act(async () => {
+      resolveClarification(
+        new Response(JSON.stringify(updatedResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      await Promise.resolve()
+    })
+
+    act(() => {
+      setInputValue(
+        host.querySelector('textarea.augment-editor') as HTMLTextAreaElement,
+        'Ringkasan sudah dilengkapi secara manual.',
+      )
+      setInputValue(
+        host.querySelector('#clarification-sec_1') as HTMLTextAreaElement,
+        'Klarifikasi siap kirim.',
+      )
+    })
+
+    expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
+    expect((host.querySelector('.clarification-submit') as HTMLButtonElement).disabled).toBe(false)
+
+    vi.useFakeTimers()
+    try {
+      act(() => {
+        ;(host.querySelector('.export-button') as HTMLButtonElement).click()
+      })
+
+      expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(true)
+      expect((host.querySelector('.clarification-submit') as HTMLButtonElement).disabled).toBe(true)
+
+      await act(async () => {
+        resolveExport(
+          new Response(
+            JSON.stringify({
+              download_urls: {
+                pdf_url: '/api/v1/downloads/job_mutual_2_proposal.pdf',
+                readme_url: '/api/v1/downloads/job_mutual_2_README.md',
+              },
+            }),
+            {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            },
+          ),
+        )
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_300)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
+    expect((host.querySelector('.clarification-submit') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('discards stale clarification response when switching to another project from History', async () => {
+    const projectAResponse = createSampleProjectResult({
+      job_id: 'job_project_a',
+      outputs: {
+        technical_readme: '# Project A',
+        business_sections: [
+          {
+            section_id: 'sec_a',
+            title: 'Bab 1: Proyek A',
+            content: 'Konten asli Proyek A.',
+            confidence_score: 95,
+            mode: 'AUTOMATE',
+            review_note: null,
+          },
+        ],
+      },
+    })
+    const projectBResponse = createSampleProjectResult({
+      job_id: 'job_project_b',
+      outputs: {
+        technical_readme: '# Project B',
+        business_sections: [
+          {
+            section_id: 'sec_b',
+            title: 'Bab 1: Proyek B',
+            content: 'Perlu klarifikasi Proyek B.',
+            confidence_score: 55,
+            mode: 'NEEDS_INPUT',
+            review_note: 'Tambahkan info Proyek B.',
+          },
+        ],
+      },
+    })
+    const staleBUpdateResponse = createSampleProjectResult({
+      job_id: 'job_project_b',
+      outputs: {
+        technical_readme: '# Project B Updated',
+        business_sections: [
+          {
+            section_id: 'sec_b',
+            title: 'Bab 1: Proyek B',
+            content: 'Konten usang dari klarifikasi B.',
+            confidence_score: 96,
+            mode: 'AUTOMATE',
+            review_note: null,
+          },
+        ],
+      },
+    })
+
+    let resolveStaleClarification!: (value: Response) => void
+    let generateCall = 0
+    const fetchMock = vi.fn(() => {
+      generateCall += 1
+      if (generateCall === 1) {
+        return Promise.resolve(
+          new Response(JSON.stringify(projectAResponse), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }
+      if (generateCall === 2) {
+        return Promise.resolve(
+          new Response(JSON.stringify(projectBResponse), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+      }
+      return new Promise<Response>((resolve) => {
+        resolveStaleClarification = resolve
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    act(() => {
+      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
+    })
+    act(() => {
+      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Buat Dokumen'),
+      ) as HTMLButtonElement
+      createBtn.click()
+    })
+
+    act(() => {
+      setInputValue(
+        host.querySelector('#repo') as HTMLInputElement,
+        'https://github.com/org/project-a',
+      )
+      setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan A')
+    })
+    await act(async () => {
+      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
+      await Promise.resolve()
+    })
+
+    act(() => {
+      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Buat Dokumen'),
+      ) as HTMLButtonElement
+      createBtn.click()
+    })
+    act(() => {
+      setInputValue(
+        host.querySelector('#repo') as HTMLInputElement,
+        'https://github.com/org/project-b',
+      )
+      setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan B')
+    })
+    await act(async () => {
+      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
+      await Promise.resolve()
+    })
+
+    expect(host.querySelector('.section-nav strong')?.textContent).toBe('Proyek B')
+
+    act(() => {
+      setInputValue(
+        host.querySelector('#clarification-sec_b') as HTMLTextAreaElement,
+        'Klarifikasi Proyek B.',
+      )
+    })
+    act(() => {
+      ;(host.querySelector('.clarification-submit') as HTMLButtonElement).click()
+    })
+
+    act(() => {
+      const historyBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        button.textContent?.includes('Riwayat'),
+      ) as HTMLButtonElement
+      historyBtn.click()
+    })
+
+    const projectARow = Array.from(host.querySelectorAll('.history-row')).find((row) =>
+      row.textContent?.includes('project-a'),
+    ) as HTMLButtonElement
+    act(() => {
+      projectARow.click()
+    })
+
+    expect(host.querySelector('.section-nav strong')?.textContent).toBe('Proyek A')
+    expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
+
+    await act(async () => {
+      resolveStaleClarification(
+        new Response(JSON.stringify(staleBUpdateResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      await Promise.resolve()
+    })
+
+    expect(host.querySelector('.section-nav strong')?.textContent).toBe('Proyek A')
+    expect((host.querySelector('textarea.normal-editor') as HTMLTextAreaElement).value).toBe(
+      'Konten asli Proyek A.',
+    )
+    expect(host.querySelector('.toast')).toBeNull()
+  })
+
+  it('stops acquired MediaStream tracks when unmounted while getUserMedia is pending', async () => {
+    const stopTrack = vi.fn()
+    let resolveStream!: (stream: MediaStream) => void
+    const getUserMediaMock = vi.fn(
+      () =>
+        new Promise<MediaStream>((resolve) => {
+          resolveStream = resolve
+        }),
+    )
+    const originalMediaDevicesDescriptor = Object.getOwnPropertyDescriptor(
+      navigator,
+      'mediaDevices',
+    )
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: { getUserMedia: getUserMediaMock },
+      configurable: true,
+    })
+    vi.stubGlobal('MediaRecorder', class {})
+
+    try {
+      const host = mount(<App />)
+      act(() => {
+        ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
+      })
+      act(() => {
+        const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+          button.textContent?.includes('Buat Dokumen'),
+        ) as HTMLButtonElement
+        createBtn.click()
+      })
+
+      act(() => {
+        ;(host.querySelector('.record-audio-button') as HTMLButtonElement).click()
+      })
+      expect(getUserMediaMock).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        root?.unmount()
+      })
+      root = null
+
+      await act(async () => {
+        resolveStream({
+          getTracks: () => [{ stop: stopTrack }],
+        } as unknown as MediaStream)
+        await Promise.resolve()
+      })
+
+      expect(stopTrack).toHaveBeenCalledTimes(1)
+    } finally {
+      if (originalMediaDevicesDescriptor) {
+        Object.defineProperty(navigator, 'mediaDevices', originalMediaDevicesDescriptor)
+      } else {
+        delete (navigator as unknown as { mediaDevices?: MediaDevices }).mediaDevices
+      }
+    }
   })
 })
