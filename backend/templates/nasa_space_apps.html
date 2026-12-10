@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>{{ project_title }} - NASA SPACE APPS CHALLENGE</title>
+    <style>{{ stylesheet }}</style>
+</head>
+<body class="doc-nasa">
+    <header class="cover-banner cover-banner-nasa">
+        <div class="badge-pill badge-nasa running-badge">NASA SPACE APPS CHALLENGE</div>
+        <h1 class="doc-main-title running-title">{{ project_title }}</h1>
+        <p class="doc-subtitle">Global Hackathon Innovation Pitch &amp; Technical Brief &bull; Job {{ job_id }}</p>
+    </header>
+
+    <main>
+        {% for section in sections %}
+        <section class="chapter-section section-card-nasa">
+            <div class="chapter-header chapter-header-nasa">
+                <h2 class="chapter-title">{{ section.title }}</h2>
+            </div>
+            <div class="section-body">{{ section.html_content }}</div>
+        </section>
+        {% endfor %}
+    </main>
+</body>
+</html>

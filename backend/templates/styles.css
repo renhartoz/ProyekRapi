@@ -1,0 +1,374 @@
+@page {
+    size: A4;
+    margin: 2cm 2cm 2.2cm 2cm;
+    @top-left {
+        content: string(doc-badge);
+        font-family: "DejaVu Sans", sans-serif;
+        font-size: 8pt;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #64748b;
+        border-bottom: 0.5pt solid #cbd5e1;
+        padding-bottom: 4pt;
+    }
+    @top-right {
+        content: string(doc-title);
+        font-family: "DejaVu Sans", sans-serif;
+        font-size: 8pt;
+        color: #64748b;
+        border-bottom: 0.5pt solid #cbd5e1;
+        padding-bottom: 4pt;
+    }
+    @bottom-left {
+        content: "ProyekRapi AI";
+        font-family: "DejaVu Sans", sans-serif;
+        font-size: 8pt;
+        color: #64748b;
+        border-top: 0.5pt solid #cbd5e1;
+        padding-top: 4pt;
+    }
+    @bottom-right {
+        content: "Page " counter(page) " / " counter(pages);
+        font-family: "DejaVu Sans", sans-serif;
+        font-size: 8pt;
+        color: #64748b;
+        border-top: 0.5pt solid #cbd5e1;
+        padding-top: 4pt;
+    }
+}
+
+@page :first {
+    @top-left {
+        content: none;
+        border: none;
+    }
+    @top-right {
+        content: none;
+        border: none;
+    }
+}
+
+@page gemastik {
+    size: A4;
+    margin: 2.5cm 2.5cm 2.5cm 2.5cm;
+}
+
+@page nasa {
+    size: A4;
+    margin: 2cm 2cm 2.2cm 2cm;
+}
+
+@page handover {
+    size: A4;
+    margin: 2cm 2cm 2.2cm 2cm;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    color: #1e293b;
+    font-family: "DejaVu Sans", sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.62;
+}
+
+.doc-gemastik {
+    page: gemastik;
+    font-family: "DejaVu Serif", serif;
+    font-size: 10.5pt;
+    line-height: 1.68;
+}
+
+.doc-nasa {
+    page: nasa;
+}
+
+.doc-handover {
+    page: handover;
+}
+
+.running-badge {
+    string-set: doc-badge content();
+    display: inline-block;
+}
+
+.running-title {
+    string-set: doc-title content();
+}
+
+.cover-banner {
+    margin-bottom: 20pt;
+    padding: 18pt 20pt;
+    border-radius: 6pt;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+.cover-banner-gemastik {
+    background-color: #f8fafc;
+    border: 1.5pt solid #1e3a5f;
+    border-top: 6pt solid #1e3a5f;
+    text-align: center;
+}
+
+.cover-banner-nasa {
+    background-color: #0b1f3a;
+    color: #f8fafc;
+    border-left: 6pt solid #0ea5e9;
+}
+
+.cover-banner-handover {
+    background-color: #f8fafc;
+    border: 1pt solid #cbd5e1;
+    border-left: 6pt solid #0f766e;
+}
+
+.badge-pill {
+    display: inline-block;
+    padding: 4pt 10pt;
+    border-radius: 3pt;
+    font-family: "DejaVu Sans", sans-serif;
+    font-size: 8.5pt;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 10pt;
+}
+
+.badge-gemastik {
+    background-color: #1e3a5f;
+    color: #ffffff;
+}
+
+.badge-nasa {
+    background-color: #0ea5e9;
+    color: #082f49;
+}
+
+.badge-handover {
+    background-color: #0f766e;
+    color: #ffffff;
+}
+
+.doc-main-title {
+    margin: 4pt 0 8pt 0;
+    font-size: 20pt;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.cover-banner-gemastik .doc-main-title {
+    color: #0f172a;
+}
+
+.cover-banner-nasa .doc-main-title {
+    color: #ffffff;
+}
+
+.cover-banner-handover .doc-main-title {
+    color: #0f172a;
+}
+
+.doc-subtitle {
+    margin: 0;
+    font-family: "DejaVu Sans", sans-serif;
+    font-size: 9.5pt;
+    color: #475569;
+}
+
+.cover-banner-nasa .doc-subtitle {
+    color: #bae6fd;
+}
+
+.meta-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12pt;
+    margin-bottom: 18pt;
+    font-family: "DejaVu Sans", sans-serif;
+    font-size: 9pt;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+.meta-table th,
+.meta-table td {
+    border: 0.75pt solid #cbd5e1;
+    padding: 6pt 9pt;
+    text-align: left;
+    vertical-align: top;
+}
+
+.meta-table th {
+    width: 28%;
+    background-color: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+}
+
+.chapter-section {
+    margin-bottom: 18pt;
+}
+
+.chapter-header {
+    page-break-after: avoid;
+    break-after: avoid;
+    page-break-inside: avoid;
+    break-inside: avoid;
+    margin-top: 14pt;
+    margin-bottom: 8pt;
+    padding-bottom: 4pt;
+}
+
+.chapter-header-gemastik {
+    border-bottom: 1.5pt solid #1e3a5f;
+}
+
+.chapter-header-nasa {
+    border-bottom: 1.5pt solid #0ea5e9;
+}
+
+.chapter-header-handover {
+    border-bottom: 1.5pt solid #0f766e;
+}
+
+.chapter-title {
+    margin: 0;
+    font-family: "DejaVu Sans", sans-serif;
+    font-size: 13pt;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.section-card-nasa {
+    padding: 10pt 12pt;
+    background-color: #f8fafc;
+    border: 0.75pt solid #e2e8f0;
+    border-radius: 4pt;
+    margin-bottom: 14pt;
+}
+
+.section-body {
+    text-align: left;
+}
+
+.doc-gemastik .section-body {
+    text-align: justify;
+}
+
+.section-body h1,
+.section-body h2,
+.section-body h3,
+.section-body h4 {
+    font-family: "DejaVu Sans", sans-serif;
+    color: #0f172a;
+    margin-top: 10pt;
+    margin-bottom: 4pt;
+    page-break-after: avoid;
+    break-after: avoid;
+}
+
+.section-body h3 {
+    font-size: 11pt;
+    font-weight: 700;
+}
+
+.section-body h4 {
+    font-size: 10pt;
+    font-weight: 700;
+}
+
+.section-body p {
+    margin: 0 0 7pt 0;
+}
+
+.section-body ul,
+.section-body ol {
+    margin: 4pt 0 8pt 0;
+    padding-left: 18pt;
+}
+
+.section-body li {
+    margin-bottom: 3pt;
+}
+
+.section-body code {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 9pt;
+    background-color: #f1f5f9;
+    color: #0f172a;
+    padding: 1pt 4pt;
+    border-radius: 2pt;
+    border: 0.5pt solid #e2e8f0;
+}
+
+.section-body pre {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 8.5pt;
+    line-height: 1.45;
+    background-color: #0f172a;
+    color: #f8fafc;
+    padding: 9pt 11pt;
+    border-radius: 4pt;
+    overflow-wrap: break-word;
+    white-space: pre-wrap;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+.section-body pre code {
+    background-color: transparent;
+    color: inherit;
+    border: none;
+    padding: 0;
+}
+
+.section-body table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8pt 0 10pt 0;
+    font-family: "DejaVu Sans", sans-serif;
+    font-size: 9pt;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+.section-body th,
+.section-body td {
+    border: 0.75pt solid #cbd5e1;
+    padding: 5pt 8pt;
+    text-align: left;
+}
+
+.section-body th {
+    background-color: #f1f5f9;
+    font-weight: 700;
+}
+
+.handover-signoff {
+    margin-top: 22pt;
+    padding-top: 12pt;
+    border-top: 1pt solid #cbd5e1;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+.signoff-grid {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 10pt;
+    font-family: "DejaVu Sans", sans-serif;
+    font-size: 9.5pt;
+}
+
+.signoff-grid td {
+    width: 50%;
+    padding: 8pt 10pt;
+    border: 0.75pt solid #cbd5e1;
+    vertical-align: top;
+    height: 64pt;
+}

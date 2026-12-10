@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8" />
+    <title>{{ project_title }} - DOKUMEN SERAH TERIMA PROYEK</title>
+    <style>{{ stylesheet }}</style>
+</head>
+<body class="doc-handover">
+    <header class="cover-banner cover-banner-handover">
+        <div class="badge-pill badge-handover running-badge">DOKUMEN SERAH TERIMA PROYEK</div>
+        <h1 class="doc-main-title running-title">{{ project_title }}</h1>
+        <p class="doc-subtitle">Dokumentasi Teknis &amp; Operasional Serah Terima Perangkat Lunak</p>
+    </header>
+
+    <table class="meta-table">
+        <tbody>
+            <tr>
+                <th>Nama Proyek</th>
+                <td>{{ project_title }}</td>
+            </tr>
+            <tr>
+                <th>Jenis Dokumen</th>
+                <td>Client Handover &amp; Deployment Specification</td>
+            </tr>
+            <tr>
+                <th>Referensi Dokumen</th>
+                <td>{{ job_id }}</td>
+            </tr>
+            <tr>
+                <th>Status</th>
+                <td>Final Deliverable</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <main>
+        {% for section in sections %}
+        <section class="chapter-section">
+            <div class="chapter-header chapter-header-handover">
+                <h2 class="chapter-title">{{ section.title }}</h2>
+            </div>
+            <div class="section-body">{{ section.html_content }}</div>
+        </section>
+        {% endfor %}
+    </main>
+
+    <footer class="handover-signoff">
+        <table class="signoff-grid">
+            <tbody>
+                <tr>
+                    <td><strong>Diserahkan oleh (Tim Pengembang)</strong></td>
+                    <td><strong>Diterima oleh (Perwakilan Klien)</strong></td>
+                </tr>
+            </tbody>
+        </table>
+    </footer>
+</body>
+</html>

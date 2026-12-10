@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8" />
+    <title>{{ project_title }} - PROPOSAL GEMASTIK</title>
+    <style>{{ stylesheet }}</style>
+</head>
+<body class="doc-gemastik">
+    <header class="cover-banner cover-banner-gemastik">
+        <div class="badge-pill badge-gemastik running-badge">PROPOSAL GEMASTIK</div>
+        <h1 class="doc-main-title running-title">{{ project_title }}</h1>
+        <p class="doc-subtitle">Pagelaran Mahasiswa Nasional Bidang Teknologi Informasi dan Komunikasi</p>
+    </header>
+
+    <table class="meta-table">
+        <tbody>
+            <tr>
+                <th>Judul Karya</th>
+                <td>{{ project_title }}</td>
+            </tr>
+            <tr>
+                <th>Kategori Dokumen</th>
+                <td>Proposal Kompetisi Akademik (GEMASTIK)</td>
+            </tr>
+            <tr>
+                <th>ID Pekerjaan</th>
+                <td>{{ job_id }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <main>
+        {% for section in sections %}
+        <section class="chapter-section">
+            <div class="chapter-header chapter-header-gemastik">
+                <h2 class="chapter-title">{{ section.title }}</h2>
+            </div>
+            <div class="section-body">{{ section.html_content }}</div>
+        </section>
+        {% endfor %}
+    </main>
+</body>
+</html>
