@@ -75,8 +75,26 @@ def test_generate_response_matches_guide_contract() -> None:
         "outputs",
     }
     assert dumped["autonomy_mode"] == "AUGMENT"
+    assert dumped["security_report"]["safe_files"] == []
     assert dumped["outputs"]["business_sections"][0]["mode"] == "AUTOMATE"
     assert dumped["outputs"]["business_sections"][0]["review_note"] is None
+
+
+def test_security_report_safe_files_default_and_serialization() -> None:
+    default_report = SecurityReport(scanned_files_count=0)
+    assert default_report.safe_files == []
+    assert default_report.blocked_sensitive_files == []
+
+    populated_report = SecurityReport(
+        scanned_files_count=2,
+        blocked_sensitive_files=[".env"],
+        safe_files=["src/main.py", "package.json"],
+    )
+    assert populated_report.model_dump(mode="json") == {
+        "scanned_files_count": 2,
+        "blocked_sensitive_files": [".env"],
+        "safe_files": ["src/main.py", "package.json"],
+    }
 
 
 def test_export_request_and_response_contract() -> None:

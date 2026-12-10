@@ -44,7 +44,8 @@ Memulai pemindaian repositori, transkripsi audio, dan generasi draf awal.
   "autonomy_mode": "AUGMENT",
   "security_report": {
     "scanned_files_count": 24,
-    "blocked_sensitive_files": [".env", ".env.local", "config/secret_key.pem"]
+    "blocked_sensitive_files": [".env", ".env.local", "config/secret_key.pem"],
+    "safe_files": ["src/main.py", "package.json"]
   },
   "audio_transcript": "Aplikasi ini membantu mahasiswa IT mengubah kode GitHub menjadi proposal lomba secara otomatis...",
   "outputs": {

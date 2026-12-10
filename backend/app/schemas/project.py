@@ -20,6 +20,7 @@ class AutonomyMode(StrEnum):
 class SecurityReport(BaseModel):
     scanned_files_count: int = Field(ge=0)
     blocked_sensitive_files: list[str] = Field(default_factory=list)
+    safe_files: list[str] = Field(default_factory=list)
 
 
 class BusinessSectionOutput(BaseModel):

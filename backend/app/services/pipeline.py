@@ -319,6 +319,7 @@ class ProjectPipeline:
             security_report=SecurityReport(
                 scanned_files_count=len(extracted_repo.safe_files),
                 blocked_sensitive_files=extracted_repo.blocked_sensitive_files,
+                safe_files=sorted(extracted_repo.safe_files.keys()),
             ),
             audio_transcript=audio_transcript,
             outputs=outputs,

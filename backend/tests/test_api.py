@@ -368,6 +368,8 @@ async def test_pipeline_security_gate_blocks_env_before_fetch_and_sanitizes_befo
 
     assert response.audio_transcript == "Transkrip wawancara pengguna."
     assert response.security_report.scanned_files_count == 1
+    assert response.security_report.safe_files == ["src/app.py"]
+    assert ".env" not in response.security_report.safe_files
     assert response.security_report.blocked_sensitive_files == [
         ".env",
         ".gitignore",
