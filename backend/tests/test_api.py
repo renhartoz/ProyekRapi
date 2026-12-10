@@ -1,3 +1,6 @@
+import asyncio
+import threading
+import time
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -532,3 +535,65 @@ async def test_health_validation_oversized_audio_and_unhandled_error_responses(
         assert unhandled.status_code == 500
         assert unhandled.json()["error_code"] == "INTERNAL_SERVER_ERROR"
         assert "db password leaked" not in unhandled.json()["message"]
+
+
+@pytest.mark.asyncio
+async def test_generate_rejects_traversal_allowed_folders_with_400_invalid_input(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    app = create_app(settings=settings)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects/generate",
+            data={
+                "repo_url": "https://github.com/octocat/Hello-World",
+                "template_type": "GEMASTIK",
+                "text_notes": "Proposal context",
+                "allowed_folders": "../secret",
+            },
+        )
+        assert resp.status_code == 400
+        body = resp.json()
+        assert body["error_code"] == "INVALID_INPUT"
+        assert "message" in body
+
+
+@pytest.mark.asyncio
+async def test_pipeline_cold_get_rag_initializes_once_off_event_loop_under_concurrency(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    event_loop_thread_id = threading.get_ident()
+    init_threads: list[int] = []
+    created_instances: list[MagicMock] = []
+
+    def fake_rag_engine(cfg: Settings) -> MagicMock:
+        assert cfg is settings
+        init_threads.append(threading.get_ident())
+        time.sleep(0.05)
+        instance = MagicMock()
+        created_instances.append(instance)
+        return instance
+
+    monkeypatch.setattr("app.services.pipeline.RAGEngine", fake_rag_engine)
+    pipeline = ProjectPipeline(settings=settings)
+
+    results = await asyncio.gather(*(pipeline._get_rag() for _ in range(5)))
+    cached = await pipeline._get_rag()
+
+    assert len(created_instances) == 1
+    assert len(init_threads) == 1
+    assert init_threads[0] != event_loop_thread_id
+    assert all(result is created_instances[0] for result in results)
+    assert cached is created_instances[0]

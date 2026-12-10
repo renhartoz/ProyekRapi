@@ -1,6 +1,7 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
 from app.core.config import Settings
@@ -131,3 +132,38 @@ def test_gemini_provider_indexes_and_queries_via_batch_embed(tmp_path: Path) -> 
         assert len(hits) == 2
         assert {hit.kind for hit in hits}.issubset({"metadata", "context"})
         assert mock_post.call_count >= 2
+
+
+def test_gemini_provider_sanitizes_http_error_message(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        chroma_dir=str(tmp_path / "chroma"),
+        embedding_provider="gemini",
+        gemini_api_key="test-gemini-key",
+    )
+    request = httpx.Request(
+        "POST",
+        "https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:batchEmbedContents",
+    )
+
+    with patch(
+        "app.services.rag.httpx.post",
+        side_effect=httpx.ConnectError("upstream internal trace leaked", request=request),
+    ):
+        engine = RAGEngine(settings=settings)
+        with pytest.raises(AppError) as exc_info:
+            engine.index_project(
+                job_id="job_gemini_err",
+                safe_files={"main.py": "print_ok = True"},
+                repo_summary="Minimal app.",
+                business_context="Testing gemini error.",
+            )
+
+    assert exc_info.value.status_code == 500
+    assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
+    assert exc_info.value.message == "Embedding provider request failed."
+    assert "upstream internal trace leaked" not in exc_info.value.message
+    assert "Embedding provider request failed" in caplog.text

@@ -1,3 +1,6 @@
+import pytest
+
+from app.core.exceptions import AppError, ErrorCode
 from app.services.security import SecurityFilter
 
 
@@ -171,3 +174,54 @@ def test_sanitize_content_redacts_json_and_dict_quoted_keys() -> None:
     assert "'api_key': '[REDACTED_SECRET]'" in sanitized
     assert "'app': 'ProyekRapi'" in sanitized
     assert count == 3
+
+
+def test_sanitize_content_preserves_identifiers_containing_secret_prefixes() -> None:
+    security = SecurityFilter()
+    content = (
+        "deps = ['flask-sqlalchemy-extension', 'task-orchestration-pipeline', "
+        "'disk-encryption-service-key']\n"
+        'label_a = "custom_gsk_1234567890abcdef1234"\n'
+        'label_b = "my_ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890"\n'
+        'label_c = "my_github_pat_1234567890abcdefghij"\n'
+        'label_d = "prefix_AKIAIOSFODNN7EXAMPLE"\n'
+        'real_sk = "sk-proj-1234567890abcdefghij1234"\n'
+        'real_gsk = "gsk_9876543210fedcba9876543210fedcba"\n'
+    )
+    sanitized, count = security.sanitize_content("src/deps.py", content)
+    assert sanitized is not None
+    assert "flask-sqlalchemy-extension" in sanitized
+    assert "task-orchestration-pipeline" in sanitized
+    assert "disk-encryption-service-key" in sanitized
+    assert "custom_gsk_1234567890abcdef1234" in sanitized
+    assert "my_ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890" in sanitized
+    assert "my_github_pat_1234567890abcdefghij" in sanitized
+    assert "prefix_AKIAIOSFODNN7EXAMPLE" in sanitized
+    assert "sk-proj-" not in sanitized
+    assert "gsk_9876543210" not in sanitized
+    assert 'real_sk = "[REDACTED_SECRET]"' in sanitized
+    assert 'real_gsk = "[REDACTED_SECRET]"' in sanitized
+    assert count == 2
+
+
+def test_allowed_folders_fails_closed_on_traversal_entries() -> None:
+    security = SecurityFilter()
+    repo_paths = ["src/app.py", "README.md", "docs/guide.md"]
+
+    traversal_only = security.filter_paths(repo_paths, allowed_folders=["../secret"])
+    assert traversal_only.allowed_paths == []
+    assert set(traversal_only.excluded_by_folder) == {"src/app.py", "README.md", "docs/guide.md"}
+
+    collapsed_traversal = security.filter_paths(repo_paths, allowed_folders=["src/.."])
+    assert collapsed_traversal.allowed_paths == []
+    assert set(collapsed_traversal.excluded_by_folder) == {
+        "src/app.py",
+        "README.md",
+        "docs/guide.md",
+    }
+
+    for invalid in ["../secret", "src, ../secret", "src/..", "src/../app", r"src, ..\secret"]:
+        with pytest.raises(AppError) as exc_info:
+            security.parse_allowed_folders(invalid)
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.error_code == ErrorCode.INVALID_INPUT

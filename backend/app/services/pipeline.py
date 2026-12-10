@@ -114,6 +114,7 @@ class ProjectPipeline:
     _security: SecurityFilter
     _stt: STTService
     _rag: RAGEngine | None
+    _rag_lock: asyncio.Lock
     _llm: LLMOrchestrator
     _mcp_client_factory: Callable[[str], GitHubMCPClientProtocol]
 
@@ -130,6 +131,7 @@ class ProjectPipeline:
         self._security = security_filter if security_filter is not None else SecurityFilter()
         self._stt = stt_service if stt_service is not None else STTService(settings=settings)
         self._rag = rag_engine
+        self._rag_lock = asyncio.Lock()
         self._llm = llm_orchestrator if llm_orchestrator is not None else LLMOrchestrator(settings)
         self._mcp_client_factory = (
             mcp_client_factory
@@ -137,9 +139,11 @@ class ProjectPipeline:
             else lambda token: GitHubMCPClient(github_token=token)
         )
 
-    def _get_rag(self) -> RAGEngine:
+    async def _get_rag(self) -> RAGEngine:
         if self._rag is None:
-            self._rag = RAGEngine(settings=self._settings)
+            async with self._rag_lock:
+                if self._rag is None:
+                    self._rag = await asyncio.to_thread(RAGEngine, self._settings)
         return self._rag
 
     async def _extract_repo_context(
@@ -276,7 +280,7 @@ class ProjectPipeline:
         extracted_repo = repo_task.result()
         audio_transcript = stt_task.result() if stt_task is not None else ""
         business_context = _build_business_context(audio_transcript, cleaned_notes)
-        rag = self._get_rag()
+        rag = await self._get_rag()
 
         try:
             await asyncio.to_thread(

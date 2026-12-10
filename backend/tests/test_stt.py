@@ -82,13 +82,15 @@ async def test_stt_fails_fast_when_groq_api_key_missing() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stt_maps_api_error_to_internal_server_error() -> None:
+async def test_stt_maps_api_error_to_internal_server_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     request = httpx.Request("POST", "https://api.groq.com/openai/v1/audio/transcriptions")
     mock_client = SimpleNamespace(
         audio=SimpleNamespace(
             transcriptions=SimpleNamespace(
                 create=AsyncMock(
-                    side_effect=APIError("upstream failure", request=request, body=None)
+                    side_effect=APIError("upstream secret trace leaked", request=request, body=None)
                 )
             )
         )
@@ -101,3 +103,6 @@ async def test_stt_maps_api_error_to_internal_server_error() -> None:
         await service.transcribe("memo.MP3", b"audio")
     assert exc_info.value.status_code == 500
     assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
+    assert exc_info.value.message == "Speech-to-text provider error."
+    assert "upstream secret trace leaked" not in exc_info.value.message
+    assert "Speech-to-text provider error" in caplog.text

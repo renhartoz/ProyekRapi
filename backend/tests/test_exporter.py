@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from pypdf import PdfReader
@@ -6,7 +7,12 @@ from pypdf import PdfReader
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.schemas.project import ExportBusinessSection, ExportProjectRequest, TemplateType
-from app.services.exporter import DocumentExporter, render_clean_html, safe_url_fetcher
+from app.services.exporter import (
+    DocumentExporter,
+    _write_staged_files,
+    render_clean_html,
+    safe_url_fetcher,
+)
 
 
 @pytest.mark.parametrize(
@@ -94,8 +100,9 @@ def test_export_rejects_path_traversal_job_id(tmp_path: Path) -> None:
 def test_render_clean_html_preserves_semantics_escapes_html_and_strips_residuals() -> None:
     raw = (
         "### Heading\n\n"
-        "Paragraph with **bold**, __also__, `code`, unmatched **marker, and ##residual.\n"
+        "Paragraph with **bold**, __also__, `code`, and unmatched **marker.\n"
         "- Bullet one\n\n"
+        "| Note |\n| --- |\n| ## residual |\n\n"
         "<script>alert('xss')</script>"
     )
     rendered = render_clean_html(raw)
@@ -104,6 +111,7 @@ def test_render_clean_html_preserves_semantics_escapes_html_and_strips_residuals
     assert "<code>code</code>" in rendered
     assert "<ul>" in rendered
     assert "<li>Bullet one</li>" in rendered
+    assert "<td>residual</td>" in rendered
     assert "<script>" not in rendered
     assert "&lt;script&gt;alert('xss')&lt;/script&gt;" in rendered
     assert "**" not in rendered
@@ -196,3 +204,62 @@ def test_export_leaves_no_orphan_readme_when_pdf_compilation_fails(tmp_path: Pat
     assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
     assert not (export_dir / "job_fail_atomic_README.md").exists()
     assert not (export_dir / "job_fail_atomic_proposal.pdf").exists()
+
+
+def test_render_clean_html_preserves_identifiers_blocks_attr_list_and_unsafe_hrefs() -> None:
+    raw = (
+        "Call `app.__init__` and foo__bar with C## support, remove unmatched __marker.\n\n"
+        '[click](https://example.com){: onclick="alert(1)"}\n\n'
+        'Paragraph\n{: onclick="alert(1)"}\n\n'
+        "[x](\x01javascript:alert(1))\n\n"
+        "[y](  javascript:alert(2))\n\n"
+        "[z](data:text/html,hi)\n\n"
+        "[ok](https://example.com/?next=javascript:safe)\n\n"
+        "| Col |\n| --- |\n| Val |\n\n"
+        "> Quoted text"
+    )
+    rendered = render_clean_html(raw)
+    assert "<code>app.__init__</code>" in rendered
+    assert "foo__bar" in rendered
+    assert "C##" in rendered
+    assert "unmatched marker" in rendered
+    assert 'onclick="alert(1)"' not in rendered.split("<a ")[1].split(">")[0]
+    assert "<p onclick" not in rendered
+    assert '<a href="https://example.com">click</a>' in rendered
+    assert "javascript:alert" not in rendered
+    assert "data:text/html" not in rendered
+    assert 'href="https://example.com/?next=javascript:safe"' in rendered
+    assert "<table>" in rendered
+    assert "<blockquote>" in rendered
+
+
+def test_write_staged_files_unlinks_temp_file_when_write_fails(tmp_path: Path) -> None:
+    target = tmp_path / "out.txt"
+
+    class _FailingTempFile:
+        name: str
+
+        def __init__(self, path: Path) -> None:
+            self.name = str(path)
+
+        def __enter__(self) -> "_FailingTempFile":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def write(self, data: bytes) -> int:
+            raise OSError("disk full")
+
+    temp_candidate = tmp_path / ".out.txt.tmp"
+    temp_candidate.write_bytes(b"")
+
+    with patch(
+        "app.services.exporter.tempfile.NamedTemporaryFile",
+        return_value=_FailingTempFile(temp_candidate),
+    ):
+        with pytest.raises(OSError, match="disk full"):
+            _write_staged_files([(target, b"hello")])
+
+    assert not temp_candidate.exists()
+    assert not target.exists()

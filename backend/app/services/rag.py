@@ -1,4 +1,5 @@
 import hashlib
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,8 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
+
+logger = logging.getLogger(__name__)
 
 GEMINI_BATCH_EMBED_URL: str = (
     "https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:batchEmbedContents"
@@ -62,10 +65,11 @@ class _GeminiEmbeddingFunction(EmbeddingFunction[Documents]):
                 )
                 response.raise_for_status()
             except httpx.HTTPError as exc:
+                logger.exception("Embedding provider request failed")
                 raise AppError(
                     500,
                     ErrorCode.INTERNAL_SERVER_ERROR,
-                    f"Gemini embedding request failed: {exc}",
+                    "Embedding provider request failed.",
                 ) from exc
             data = response.json()
             raw_embeddings = data.get("embeddings", [])

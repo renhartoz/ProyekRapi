@@ -347,3 +347,23 @@ async def test_get_file_contents_cancels_sibling_tasks_on_rate_limit() -> None:
     assert in_flight_at_exit == 0
     assert requests_after_exit == []
     assert len(started_paths) < len(paths)
+
+
+@pytest.mark.asyncio
+async def test_github_api_sanitizes_transport_exception_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("internal proxy 10.0.0.5 refused", request=request)
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(base_url="https://api.github.com", transport=transport) as http:
+        client = GitHubAPIClient(http_client=http)
+        with pytest.raises(AppError) as exc_info:
+            await client.get_repo_tree("acme", "demo")
+
+    assert exc_info.value.status_code == 500
+    assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
+    assert exc_info.value.message == "GitHub API request failed."
+    assert "10.0.0.5" not in exc_info.value.message
+    assert "GitHub API request failed" in caplog.text

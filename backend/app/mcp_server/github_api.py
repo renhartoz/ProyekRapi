@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import re
 from dataclasses import dataclass
 from types import TracebackType
@@ -8,6 +9,8 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from app.core.exceptions import AppError, ErrorCode
+
+logger = logging.getLogger(__name__)
 
 GITHUB_API_BASE_URL: str = "https://api.github.com"
 GITHUB_API_VERSION: str = "2022-11-28"
@@ -284,10 +287,11 @@ class GitHubAPIClient:
             async with httpx.AsyncClient(base_url=GITHUB_API_BASE_URL, timeout=30.0) as ephemeral:
                 return await ephemeral.get(path, params=params, headers=headers)
         except httpx.HTTPError as exc:
+            logger.exception("GitHub API request failed")
             raise AppError(
                 status_code=500,
                 error_code=ErrorCode.INTERNAL_SERVER_ERROR,
-                message=f"Gagal menghubungi GitHub API: {exc}",
+                message="GitHub API request failed.",
             ) from exc
 
     def _parse_json(self, response: httpx.Response) -> object:

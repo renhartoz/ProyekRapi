@@ -28,10 +28,13 @@ HTML_TOKEN_PATTERN = re.compile(
     r"(<pre\b[^>]*>.*?</pre>|<code\b[^>]*>.*?</code>|<[^>]+>)",
     re.DOTALL,
 )
-UNSAFE_HREF_PATTERN = re.compile(r'href="(?:javascript|vbscript|data):[^"]*"', re.IGNORECASE)
+UNSAFE_HREF_PATTERN = re.compile(
+    r'href="[\s\x00-\x1f]*(?:javascript|vbscript|data)[\s\x00-\x1f]*:[^"]*"',
+    re.IGNORECASE,
+)
 RESIDUAL_BOLD_PATTERN = re.compile(r"\*{2,}")
-RESIDUAL_UNDER_PATTERN = re.compile(r"_{2,}")
-RESIDUAL_HASH_PATTERN = re.compile(r"#{2,}\s*|^#\s+", re.MULTILINE)
+RESIDUAL_UNDER_PATTERN = re.compile(r"(?<!\w)_{2,}|_{2,}(?!\w)")
+RESIDUAL_HASH_PATTERN = re.compile(r"^#{2,}\s*|^#\s+", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -136,7 +139,7 @@ def _strip_residual_markdown_markers(rendered_html: str) -> str:
 def render_clean_html(text: str) -> str:
     normalized = _normalize_markdown_lists(text)
     escaped = _restore_blockquote_markers(html.escape(normalized, quote=False))
-    rendered = markdown.markdown(escaped, extensions=["extra", "sane_lists"])
+    rendered = markdown.markdown(escaped, extensions=["fenced_code", "tables", "sane_lists"])
     unescaped_code = _unescape_code_elements(rendered)
     sanitized_links = UNSAFE_HREF_PATTERN.sub('href="#"', unescaped_code)
     return _strip_residual_markdown_markers(sanitized_links)
@@ -153,8 +156,8 @@ def _write_staged_files(file_payloads: list[tuple[Path, bytes]]) -> None:
                 delete=False,
             ) as handle:
                 temp_path = Path(handle.name)
+                staged.append((temp_path, target))
                 handle.write(payload)
-            staged.append((temp_path, target))
         for temp_path, target in staged:
             temp_path.replace(target)
     except Exception:

@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from typing import Protocol
 
@@ -5,6 +6,8 @@ from groq import APIError, AsyncGroq, RateLimitError
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
+
+logger = logging.getLogger(__name__)
 
 ALLOWED_AUDIO_EXTENSIONS: frozenset[str] = frozenset({".mp3", ".wav", ".m4a"})
 
@@ -93,9 +96,10 @@ class STTService:
                 "Speech-to-text rate limit exceeded.",
             ) from exc
         except APIError as exc:
+            logger.exception("Speech-to-text provider error")
             raise AppError(
                 500,
                 ErrorCode.INTERNAL_SERVER_ERROR,
-                f"Speech-to-text provider error: {exc}",
+                "Speech-to-text provider error.",
             ) from exc
         return transcription.text.strip()

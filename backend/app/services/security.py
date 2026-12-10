@@ -5,6 +5,8 @@ from pathlib import PurePosixPath
 
 from pathspec import GitIgnoreSpec
 
+from app.core.exceptions import AppError, ErrorCode
+
 SENSITIVE_EXACT_FILENAMES: frozenset[str] = frozenset(
     {
         ".env",
@@ -98,11 +100,11 @@ PRIORITY_FILENAMES: frozenset[str] = frozenset(
 PEM_PRIVATE_KEY_PATTERN: re.Pattern[str] = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
 
 SECRET_REDACTION_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"gsk_[A-Za-z0-9]{16,}"), "[REDACTED_SECRET]"),
-    (re.compile(r"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"), "[REDACTED_SECRET]"),
-    (re.compile(r"github_pat_[A-Za-z0-9_]{20,}"), "[REDACTED_SECRET]"),
-    (re.compile(r"sk-[A-Za-z0-9_-]{20,}"), "[REDACTED_SECRET]"),
-    (re.compile(r"AKIA[0-9A-Z]{16}"), "[REDACTED_SECRET]"),
+    (re.compile(r"(?<![A-Za-z0-9_])gsk_[A-Za-z0-9]{16,}"), "[REDACTED_SECRET]"),
+    (re.compile(r"(?<![A-Za-z0-9_])(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}"), "[REDACTED_SECRET]"),
+    (re.compile(r"(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}"), "[REDACTED_SECRET]"),
+    (re.compile(r"(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}"), "[REDACTED_SECRET]"),
+    (re.compile(r"(?<![A-Za-z0-9_])AKIA[0-9A-Z]{16}"), "[REDACTED_SECRET]"),
     (
         re.compile(r"((?:postgres|postgresql|mysql|mongodb|redis)://)[^:\s]+:[^@\s]+@"),
         r"\1[REDACTED_SECRET]@",
@@ -142,6 +144,13 @@ class SecurityFilter:
             return []
         folders: list[str] = []
         for segment in raw.split(","):
+            cleaned = segment.strip().replace("\\", "/")
+            if ".." in PurePosixPath(cleaned).parts:
+                raise AppError(
+                    400,
+                    ErrorCode.INVALID_INPUT,
+                    "Invalid allowed_folders path.",
+                )
             normalized = self._normalize_folder(segment)
             if normalized:
                 folders.append(normalized)
@@ -155,6 +164,9 @@ class SecurityFilter:
         file_sizes: dict[str, int] | None = None,
     ) -> PathFilterResult:
         gitignore_spec = self._build_gitignore_spec(gitignore_content)
+        has_folder_filter = allowed_folders is not None and any(
+            entry.strip() for entry in allowed_folders
+        )
         normalized_folders = [
             folder
             for raw_folder in (allowed_folders or [])
@@ -179,9 +191,7 @@ class SecurityFilter:
                 skipped_non_text.append(norm_path)
                 continue
 
-            if normalized_folders and not self._is_in_allowed_folders(
-                norm_path, normalized_folders
-            ):
+            if has_folder_filter and not self._is_in_allowed_folders(norm_path, normalized_folders):
                 excluded_by_folder.append(norm_path)
                 continue
 
