@@ -3,8 +3,9 @@ import type { LucideIcon } from 'lucide-react'
 import pageAwalanCircuit from './assets/page-awalan-circuit.svg'
 import pageAwalanLogoNavy from './assets/page-awalan-logo.png'
 import pageAwalanLogoSky from './assets/page-awalan-logo-sky.png'
+import { buildClarificationNotes } from './lib/projectHelpers'
 import mockResult from './mocks/projectResult'
-import { exportProject, generateProject, isMockApi, submitClarification } from './services/projectApi'
+import { exportProject, generateProject, isMockApi } from './services/projectApi'
 import type { ExportProjectResult, ProjectResult, TemplateType } from './types'
 import {
   ArrowRight,
@@ -138,7 +139,6 @@ async function downloadFile(url: string, filename: string): Promise<void> {
   document.body.append(link)
   link.click()
   link.remove()
-  // Give the browser a moment to start reading the object URL for the download.
   window.setTimeout(() => URL.revokeObjectURL(objectUrl), DOWNLOAD_URL_REVOKE_DELAY_MS)
 }
 
@@ -474,15 +474,30 @@ function App() {
       setNotice('Mode demo: pengiriman klarifikasi aktif setelah API backend diaktifkan.')
       return
     }
+    if (!repoUrl.trim()) {
+      setNotice('Masukkan URL repositori GitHub terlebih dahulu.')
+      return
+    }
 
     setNotice('')
     setIsSubmittingClarification(true)
     try {
-      const result = await submitClarification({
-        jobId: projectResult.job_id,
-        sectionId,
+      const section = projectResult.outputs.business_sections.find(
+        (item) => item.section_id === sectionId,
+      )
+      const updatedNotes = buildClarificationNotes(
+        notes,
+        section?.title ?? sectionId,
         clarification,
+      )
+      const result = await generateProject({
+        repoUrl: repoUrl.trim(),
+        templateType: template,
+        audioFile,
+        textNotes: updatedNotes,
+        allowedFolders: allowedFolders.trim(),
       })
+      setNotes(updatedNotes)
       setProjectResult(result)
       setSectionDrafts(Object.fromEntries(
         result.outputs.business_sections.map((section) => [section.section_id, section.content])
@@ -801,7 +816,7 @@ function App() {
                             <CircleAlert size={17} />
                             <div>
                               <strong>Klarifikasi diperlukan</strong>
-                              <p>{currentSection.clarification_question || 'Sistem membutuhkan informasi tambahan untuk menyelesaikan bagian ini.'}</p>
+                              <p>{currentSection.review_note || 'Sistem membutuhkan informasi tambahan untuk menyelesaikan bagian ini.'}</p>
                             </div>
                           </div>
                           <textarea

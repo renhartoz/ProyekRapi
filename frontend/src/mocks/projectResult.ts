@@ -46,7 +46,6 @@ const mockResult = {
         confidence_score: 95,
         mode: 'AUTOMATE',
         review_note: null,
-        clarification_question: null,
       },
       {
         section_id: 'sec_2',
@@ -57,7 +56,6 @@ const mockResult = {
         mode: 'AUGMENT',
         review_note:
           'Periksa kembali nama library deployment karena tidak ditemukan file konfigurasi Vercel.',
-        clarification_question: null,
       },
       {
         section_id: 'sec_3',
@@ -66,8 +64,7 @@ const mockResult = {
           'Dampak dan target pengguna perlu dilengkapi dengan informasi yang lebih spesifik sebelum bagian ini dapat disusun.',
         confidence_score: 64,
         mode: 'NEEDS_INPUT',
-        review_note: null,
-        clarification_question:
+        review_note:
           'Siapa target pengguna utama dan perubahan apa yang diharapkan setelah mereka menggunakan aplikasi?',
       },
     ],

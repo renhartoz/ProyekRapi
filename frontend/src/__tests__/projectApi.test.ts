@@ -1,0 +1,328 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiClientError, exportProject, generateProject, isMockApi } from '../services/projectApi'
+import type { ApiErrorCode } from '../types'
+
+function createValidProjectResponse(
+  overrides: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    job_id: 'job_98765abc',
+    status: 'COMPLETED',
+    overall_confidence: 88.5,
+    autonomy_mode: 'AUGMENT',
+    security_report: {
+      scanned_files_count: 12,
+      blocked_sensitive_files: ['.env'],
+    },
+    audio_transcript: 'Transkrip demo.',
+    outputs: {
+      technical_readme: '# ProyekRapi AI',
+      business_sections: [
+        {
+          section_id: 'sec_1',
+          title: 'Bab 1: Latar Belakang',
+          content: 'Konten awal.',
+          confidence_score: 94,
+          mode: 'AUTOMATE',
+          review_note: null,
+        },
+      ],
+    },
+    ...overrides,
+  }
+}
+
+describe('projectApi', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  it('defaults isMockApi to false when VITE_API_MODE is not mock', () => {
+    expect(isMockApi).toBe(false)
+  })
+
+  it('enables mock mode only when VITE_API_MODE is mock', async () => {
+    vi.stubEnv('VITE_API_MODE', 'mock')
+    vi.resetModules()
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const mockApiModule = await import('../services/projectApi')
+    expect(mockApiModule.isMockApi).toBe(true)
+
+    const result = await mockApiModule.generateProject({
+      repoUrl: 'https://github.com/user/repo',
+      templateType: 'GEMASTIK',
+      audioFile: null,
+      textNotes: 'Catatan proyek',
+      allowedFolders: '',
+    })
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(result.job_id).toBe('job_98765abc')
+    expect(
+      result.outputs.business_sections.find((section) => section.mode === 'NEEDS_INPUT')
+        ?.review_note,
+    ).toBeTruthy()
+  })
+
+  it('sends exact FormData keys on generateProject and normalizes response', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(createValidProjectResponse()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const audioFile = new File(['audio-bytes'], 'memo.wav', { type: 'audio/wav' })
+    const result = await generateProject({
+      repoUrl: 'https://github.com/user/repo',
+      templateType: 'GEMASTIK',
+      audioFile,
+      textNotes: 'Catatan tambahan',
+      allowedFolders: 'src,app',
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('http://localhost:8000/api/v1/projects/generate')
+    expect(requestInit.method).toBe('POST')
+    expect(requestInit.body).toBeInstanceOf(FormData)
+
+    const body = requestInit.body as FormData
+    expect(body.get('repo_url')).toBe('https://github.com/user/repo')
+    expect(body.get('template_type')).toBe('GEMASTIK')
+    expect(body.get('audio_file')).toBeInstanceOf(File)
+    expect(body.get('text_notes')).toBe('Catatan tambahan')
+    expect(body.get('allowed_folders')).toBe('src,app')
+
+    expect(result.security_report.safe_files).toEqual([])
+  })
+
+  it('omits optional FormData fields when empty', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(createValidProjectResponse()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await generateProject({
+      repoUrl: 'https://github.com/user/repo',
+      templateType: 'NASA_SPACE_APPS',
+      audioFile: null,
+      textNotes: '',
+      allowedFolders: '',
+    })
+
+    const [, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const body = requestInit.body as FormData
+    expect(body.has('audio_file')).toBe(false)
+    expect(body.has('text_notes')).toBe(false)
+    expect(body.has('allowed_folders')).toBe(false)
+  })
+
+  it.each<[number, ApiErrorCode, string]>([
+    [400, 'INVALID_REPO_URL', 'Repositori tidak ditemukan atau bersifat privat tanpa token akses.'],
+    [400, 'MISSING_CONTEXT', 'Harap unggah audio atau isi catatan teks.'],
+    [400, 'INVALID_INPUT', 'Format input tidak valid.'],
+    [404, 'NOT_FOUND', 'Berkas tidak ditemukan.'],
+    [429, 'RATE_LIMIT_EXCEEDED', 'Batas permintaan API tercapai.'],
+    [500, 'INTERNAL_SERVER_ERROR', 'Terjadi kesalahan pada server.'],
+  ])(
+    'throws ApiClientError preserving status %i and error_code %s',
+    async (status, errorCode, message) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          new Response(JSON.stringify({ error_code: errorCode, message }), {
+            status,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      )
+
+      try {
+        await generateProject({
+          repoUrl: 'https://github.com/user/repo',
+          templateType: 'GEMASTIK',
+          audioFile: null,
+          textNotes: 'Catatan',
+          allowedFolders: '',
+        })
+        expect.unreachable()
+      } catch (error) {
+        expect(error).toBeInstanceOf(ApiClientError)
+        if (error instanceof ApiClientError) {
+          expect(error.status).toBe(status)
+          expect(error.errorCode).toBe(errorCode)
+          expect(error.message).toBe(message)
+        }
+      }
+    },
+  )
+
+  it('throws ApiClientError on network failure or non-JSON backend response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+
+    await expect(
+      generateProject({
+        repoUrl: 'https://github.com/user/repo',
+        templateType: 'GEMASTIK',
+        audioFile: null,
+        textNotes: 'Catatan',
+        allowedFolders: '',
+      }),
+    ).rejects.toBeInstanceOf(ApiClientError)
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('<html>502 Bad Gateway</html>', { status: 502 })),
+    )
+
+    await expect(
+      generateProject({
+        repoUrl: 'https://github.com/user/repo',
+        templateType: 'GEMASTIK',
+        audioFile: null,
+        textNotes: 'Catatan',
+        allowedFolders: '',
+      }),
+    ).rejects.toMatchObject({
+      status: 502,
+      message: 'Backend mengembalikan respons yang tidak valid.',
+    })
+  })
+
+  it('rejects malformed 200 OK generateProject payloads', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ job_id: 'job_1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+
+    await expect(
+      generateProject({
+        repoUrl: 'https://github.com/user/repo',
+        templateType: 'GEMASTIK',
+        audioFile: null,
+        textNotes: 'Catatan',
+        allowedFolders: '',
+      }),
+    ).rejects.toThrow()
+  })
+
+  it('sends exact JSON payload on exportProject and validates download_urls', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          download_urls: {
+            pdf_url: 'http://localhost:8000/api/v1/downloads/job_98765abc_proposal.pdf',
+            readme_url: 'http://localhost:8000/api/v1/downloads/job_98765abc_README.md',
+          },
+        }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await exportProject({
+      jobId: 'job_98765abc',
+      templateType: 'CLIENT_HANDOVER',
+      projectTitle: 'ProyekRapi AI',
+      technicalReadme: '# ProyekRapi AI',
+      businessSections: [
+        {
+          section_id: 'sec_1',
+          title: '1. Ringkasan Proyek',
+          content: 'Final content.',
+        },
+      ],
+    })
+
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('http://localhost:8000/api/v1/projects/export')
+    expect(requestInit.method).toBe('POST')
+    expect(requestInit.headers).toEqual({ 'Content-Type': 'application/json' })
+    expect(JSON.parse(String(requestInit.body))).toEqual({
+      job_id: 'job_98765abc',
+      template_type: 'CLIENT_HANDOVER',
+      project_title: 'ProyekRapi AI',
+      technical_readme: '# ProyekRapi AI',
+      business_sections: [
+        {
+          section_id: 'sec_1',
+          title: '1. Ringkasan Proyek',
+          content: 'Final content.',
+        },
+      ],
+    })
+
+    expect(result.download_urls.pdf_url).toContain('proposal.pdf')
+    expect(result.download_urls.readme_url).toContain('README.md')
+  })
+
+  it('throws ApiClientError on exportProject failure and rejects malformed export payloads', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error_code: 'INTERNAL_SERVER_ERROR',
+            message: 'PDF rendering failed.',
+          }),
+          {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      ),
+    )
+
+    await expect(
+      exportProject({
+        jobId: 'job_1',
+        templateType: 'GEMASTIK',
+        projectTitle: 'Repo',
+        technicalReadme: '# Readme',
+        businessSections: [{ section_id: 'sec_1', title: 'Bab 1', content: 'Isi' }],
+      }),
+    ).rejects.toMatchObject({
+      status: 500,
+      errorCode: 'INTERNAL_SERVER_ERROR',
+      message: 'PDF rendering failed.',
+    })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ download_urls: { pdf_url: 'only-pdf' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+
+    await expect(
+      exportProject({
+        jobId: 'job_1',
+        templateType: 'GEMASTIK',
+        projectTitle: 'Repo',
+        technicalReadme: '# Readme',
+        businessSections: [{ section_id: 'sec_1', title: 'Bab 1', content: 'Isi' }],
+      }),
+    ).rejects.toThrow()
+  })
+})

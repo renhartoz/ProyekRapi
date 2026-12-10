@@ -1,24 +1,40 @@
+import { normalizeExportResult, normalizeProjectResult } from '../lib/projectHelpers'
 import mockResult from '../mocks/projectResult'
 import type {
   ExportProjectInput,
   ExportProjectResult,
   GenerateProjectInput,
   ProjectResult,
-  SubmitClarificationInput,
 } from '../types'
 
-const apiBaseUrl = (
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1'
-).replace(/\/+$/, '')
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(
+  /\/+$/,
+  '',
+)
 
-export const isMockApi = import.meta.env.VITE_API_MODE !== 'api'
+export const isMockApi = import.meta.env.VITE_API_MODE === 'mock'
 
-async function request<T>(path: string, options: RequestInit): Promise<T> {
-  let response
+export class ApiClientError extends Error {
+  readonly status: number
+  readonly errorCode?: string
+
+  constructor(message: string, status: number, errorCode?: string) {
+    super(message)
+    this.name = 'ApiClientError'
+    this.status = status
+    this.errorCode = errorCode
+  }
+}
+
+async function request(path: string, options: RequestInit): Promise<unknown> {
+  let response: Response
   try {
     response = await fetch(`${apiBaseUrl}${path}`, options)
   } catch {
-    throw new Error(`Backend tidak dapat dihubungi di ${apiBaseUrl}. Periksa server dan konfigurasi CORS.`)
+    throw new ApiClientError(
+      `Backend tidak dapat dihubungi di ${apiBaseUrl}. Periksa server dan konfigurasi CORS.`,
+      0,
+    )
   }
 
   const body = await response.text()
@@ -27,20 +43,29 @@ async function request<T>(path: string, options: RequestInit): Promise<T> {
   try {
     result = JSON.parse(body)
   } catch {
-    throw new Error('Backend mengembalikan respons yang tidak valid.')
+    throw new ApiClientError('Backend mengembalikan respons yang tidak valid.', response.status)
   }
 
   if (!response.ok) {
-    const message = (
-      typeof result === 'object'
-      && result !== null
-      && 'message' in result
-      && typeof result.message === 'string'
-    ) ? result.message : `Permintaan backend gagal (${response.status}).`
-    throw new Error(message)
+    const errorCode =
+      typeof result === 'object' &&
+      result !== null &&
+      'error_code' in result &&
+      typeof result.error_code === 'string'
+        ? result.error_code
+        : undefined
+    const message =
+      typeof result === 'object' &&
+      result !== null &&
+      'message' in result &&
+      typeof result.message === 'string' &&
+      result.message.trim()
+        ? result.message
+        : `Permintaan backend gagal (${response.status}).`
+    throw new ApiClientError(message, response.status, errorCode)
   }
 
-  return result as T
+  return result
 }
 
 export async function generateProject({
@@ -50,7 +75,7 @@ export async function generateProject({
   textNotes,
   allowedFolders,
 }: GenerateProjectInput): Promise<ProjectResult> {
-  if (isMockApi) return mockResult
+  if (isMockApi) return normalizeProjectResult(mockResult)
 
   const formData = new FormData()
   formData.append('repo_url', repoUrl)
@@ -59,20 +84,21 @@ export async function generateProject({
   if (textNotes) formData.append('text_notes', textNotes)
   if (allowedFolders) formData.append('allowed_folders', allowedFolders)
 
-  return request<ProjectResult>('/projects/generate', {
+  const raw = await request('/projects/generate', {
     method: 'POST',
     body: formData,
   })
+  return normalizeProjectResult(raw)
 }
 
-export function exportProject({
+export async function exportProject({
   jobId,
   templateType,
   projectTitle,
   technicalReadme,
   businessSections,
 }: ExportProjectInput): Promise<ExportProjectResult> {
-  return request<ExportProjectResult>('/projects/export', {
+  const raw = await request('/projects/export', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -83,19 +109,5 @@ export function exportProject({
       business_sections: businessSections,
     }),
   })
-}
-
-export function submitClarification({
-  jobId,
-  sectionId,
-  clarification,
-}: SubmitClarificationInput): Promise<ProjectResult> {
-  return request<ProjectResult>(`/projects/${encodeURIComponent(jobId)}/clarifications`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      section_id: sectionId,
-      clarification,
-    }),
-  })
+  return normalizeExportResult(raw)
 }
