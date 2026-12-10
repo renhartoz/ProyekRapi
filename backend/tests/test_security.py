@@ -124,3 +124,50 @@ def test_sanitize_content_redacts_openai_github_pat_and_inline_assignments() -> 
     assert "github_pat_" not in sanitized
     assert "very-sensitive-value" not in sanitized
     assert count >= 3
+
+
+def test_filter_paths_blocks_traversal_and_normalizes_dot_slash_folders() -> None:
+    security = SecurityFilter()
+    assert security.parse_allowed_folders("/./src/, ././app/") == ["src", "app"]
+
+    repo_paths = [
+        "/./src/app.py",
+        "src/../private/notes.md",
+        "../outside/leak.txt",
+        "src/../../root_escape.py",
+    ]
+    result = security.filter_paths(
+        repo_paths,
+        gitignore_content="private/\n",
+        allowed_folders=["/./src/"],
+    )
+    assert result.allowed_paths == ["src/app.py"]
+    assert "private/notes.md" in result.excluded_by_folder
+    assert "private/notes.md" not in result.allowed_paths
+    assert "../outside/leak.txt" in result.blocked_sensitive_files
+    assert "../root_escape.py" in result.blocked_sensitive_files
+
+    gitignore_result = security.filter_paths(
+        ["src/../private/notes.md"],
+        gitignore_content="private/\n",
+    )
+    assert "private/notes.md" in gitignore_result.blocked_sensitive_files
+    assert gitignore_result.allowed_paths == []
+
+
+def test_sanitize_content_redacts_json_and_dict_quoted_keys() -> None:
+    security = SecurityFilter()
+    content = (
+        '{"password": "my-db-password", "client_secret": "very-sensitive-value"}\n'
+        "{'api_key': 'raw-inline-key', 'app': 'ProyekRapi'}\n"
+    )
+    sanitized, count = security.sanitize_content("config/settings.json", content)
+    assert sanitized is not None
+    assert "my-db-password" not in sanitized
+    assert "very-sensitive-value" not in sanitized
+    assert "raw-inline-key" not in sanitized
+    assert '"password": "[REDACTED_SECRET]"' in sanitized
+    assert '"client_secret": "[REDACTED_SECRET]"' in sanitized
+    assert "'api_key': '[REDACTED_SECRET]'" in sanitized
+    assert "'app': 'ProyekRapi'" in sanitized
+    assert count == 3

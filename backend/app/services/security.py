@@ -1,3 +1,4 @@
+import posixpath
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -109,7 +110,7 @@ SECRET_REDACTION_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (
         re.compile(
             r"""(?i)(api_key|secret_key|access_token|private_key|password|passwd|client_secret)"""
-            r"""(\s*[:=]\s*["'])(?!\[REDACTED_SECRET\])([^"']{6,})(["'])"""
+            r"""(["']?\s*[:=]\s*["'])(?!\[REDACTED_SECRET\])([^"']{6,})(["'])"""
         ),
         r"\1\2[REDACTED_SECRET]\4",
     ),
@@ -170,7 +171,7 @@ class SecurityFilter:
             if not norm_path:
                 continue
 
-            if self._is_hardcoded_sensitive(norm_path):
+            if self._has_parent_traversal(norm_path) or self._is_hardcoded_sensitive(norm_path):
                 blocked_sensitive_files.append(norm_path)
                 continue
 
@@ -232,17 +233,30 @@ class SecurityFilter:
             redacted_secret_count=redacted_secret_count,
         )
 
+    def _normalize_posix(self, raw: str, strip_trailing_slash: bool) -> str:
+        cleaned = raw.strip().replace("\\", "/")
+        while cleaned.startswith(("/", "./")):
+            cleaned = cleaned[1:] if cleaned.startswith("/") else cleaned[2:]
+        if strip_trailing_slash:
+            cleaned = cleaned.rstrip("/")
+        if not cleaned:
+            return ""
+        normalized = posixpath.normpath(cleaned)
+        if normalized in {"", "."}:
+            return ""
+        return normalized
+
     def _normalize_path(self, path: str) -> str:
-        cleaned = path.strip().replace("\\", "/")
-        while cleaned.startswith("./"):
-            cleaned = cleaned[2:]
-        return cleaned.lstrip("/")
+        return self._normalize_posix(path, strip_trailing_slash=False)
 
     def _normalize_folder(self, folder: str) -> str:
-        cleaned = folder.strip().replace("\\", "/")
-        while cleaned.startswith("./"):
-            cleaned = cleaned[2:]
-        return cleaned.strip("/")
+        normalized = self._normalize_posix(folder, strip_trailing_slash=True)
+        if not normalized or self._has_parent_traversal(normalized):
+            return ""
+        return normalized
+
+    def _has_parent_traversal(self, norm_path: str) -> bool:
+        return ".." in PurePosixPath(norm_path).parts
 
     def _build_gitignore_spec(self, gitignore_content: str | None) -> GitIgnoreSpec | None:
         if not gitignore_content:
