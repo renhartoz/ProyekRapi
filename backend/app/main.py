@@ -1,0 +1,28 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.error_handlers import register_error_handlers
+from app.api.routes import router
+from app.core.config import Settings, get_settings
+from app.services.exporter import DocumentExporter
+from app.services.pipeline import ProjectPipeline
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    resolved_settings = settings if settings is not None else get_settings()
+    application = FastAPI(title="ProyekRapi AI API", version="0.1.0")
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved_settings.cors_origins_list,
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["*"],
+    )
+    application.state.settings = resolved_settings
+    application.state.pipeline = ProjectPipeline(settings=resolved_settings)
+    application.state.exporter = DocumentExporter(settings=resolved_settings)
+    register_error_handlers(application)
+    application.include_router(router, prefix="/api/v1")
+    return application
+
+
+app: FastAPI = create_app()

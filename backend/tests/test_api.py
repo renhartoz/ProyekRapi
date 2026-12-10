@@ -1,0 +1,534 @@
+from pathlib import Path
+from types import TracebackType
+from typing import Self
+from unittest.mock import AsyncMock, MagicMock
+
+import httpx
+import pytest
+
+from app.core.config import Settings
+from app.core.exceptions import AppError, ErrorCode
+from app.main import create_app
+from app.mcp_server.github_api import CommitSummary, RepoTreePayload
+from app.schemas.project import (
+    AutonomyMode,
+    BusinessSectionOutput,
+    GenerateProjectResponse,
+    ProjectOutputs,
+    SecurityReport,
+    TemplateType,
+)
+from app.services.pipeline import ProjectPipeline
+from app.services.rag import RetrievedChunk
+
+
+@pytest.mark.asyncio
+async def test_cors_and_docs_and_generate_contract(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    fake_response = GenerateProjectResponse(
+        job_id="job_test1234",
+        status="COMPLETED",
+        overall_confidence=88.5,
+        autonomy_mode=AutonomyMode.AUGMENT,
+        security_report=SecurityReport(
+            scanned_files_count=12,
+            blocked_sensitive_files=[".env"],
+        ),
+        audio_transcript="",
+        outputs=ProjectOutputs(
+            technical_readme="# Sample Repo",
+            business_sections=[
+                BusinessSectionOutput(
+                    section_id="sec_1",
+                    title="Bab 1: Judul & Ringkasan Eksekutif",
+                    content="Ringkasan proyek.",
+                    confidence_score=95.0,
+                    mode=AutonomyMode.AUTOMATE,
+                    review_note=None,
+                ),
+                BusinessSectionOutput(
+                    section_id="sec_2",
+                    title="Bab 2: Latar Belakang & Rumusan Masalah",
+                    content="Masalah utama.",
+                    confidence_score=82.0,
+                    mode=AutonomyMode.AUGMENT,
+                    review_note="Tambahkan data kuantitatif.",
+                ),
+            ],
+        ),
+    )
+    app = create_app(settings=settings)
+    app.state.pipeline.generate = AsyncMock(return_value=fake_response)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        preflight = await client.options(
+            "/api/v1/projects/generate",
+            headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "POST"},
+        )
+        assert preflight.status_code == 200
+        assert preflight.headers.get("access-control-allow-origin") == "http://localhost:3000"
+
+        docs = await client.get("/docs")
+        assert docs.status_code == 200
+
+        gen = await client.post(
+            "/api/v1/projects/generate",
+            data={
+                "repo_url": "https://github.com/octocat/Hello-World",
+                "template_type": "GEMASTIK",
+                "text_notes": "Proposal lomba GEMASTIK",
+            },
+        )
+        assert gen.status_code == 200
+        body = gen.json()
+        assert body["job_id"] == "job_test1234"
+        assert body["autonomy_mode"] == "AUGMENT"
+        assert body["security_report"]["blocked_sensitive_files"] == [".env"]
+
+        exp = await client.post(
+            "/api/v1/projects/export",
+            json={
+                "job_id": "job_test1234",
+                "template_type": "GEMASTIK",
+                "project_title": "ProyekRapi AI",
+                "technical_readme": "# ProyekRapi AI",
+                "business_sections": [
+                    {
+                        "section_id": "sec_1",
+                        "title": "Bab 1: Judul & Ringkasan Eksekutif",
+                        "content": "Teks final",
+                    }
+                ],
+            },
+        )
+        assert exp.status_code == 200
+        urls = exp.json()["download_urls"]
+        assert urls["pdf_url"] == "http://localhost:8000/api/v1/downloads/job_test1234_proposal.pdf"
+        assert urls["readme_url"] == "http://localhost:8000/api/v1/downloads/job_test1234_README.md"
+
+        pdf_resp = await client.get("/api/v1/downloads/job_test1234_proposal.pdf")
+        assert pdf_resp.status_code == 200
+        assert pdf_resp.headers["content-type"].startswith("application/pdf")
+        assert pdf_resp.content.startswith(b"%PDF-")
+
+        md_resp = await client.get("/api/v1/downloads/job_test1234_README.md")
+        assert md_resp.status_code == 200
+        assert "# ProyekRapi AI" in md_resp.text
+
+
+@pytest.mark.asyncio
+async def test_generate_rejects_missing_context_with_standard_error(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    app = create_app(settings=settings)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects/generate",
+            data={
+                "repo_url": "https://github.com/octocat/Hello-World",
+                "template_type": "GEMASTIK",
+                "text_notes": "   ",
+            },
+        )
+        assert resp.status_code == 400
+        assert resp.json()["error_code"] == "MISSING_CONTEXT"
+        assert "message" in resp.json()
+
+
+@pytest.mark.asyncio
+async def test_download_rejects_path_traversal_and_missing_file(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    app = create_app(settings=settings)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        bad = await client.get("/api/v1/downloads/..%2F.env")
+        assert bad.status_code in {400, 404}
+        assert "error_code" in bad.json()
+
+        missing = await client.get("/api/v1/downloads/job_missing_proposal.pdf")
+        assert missing.status_code == 404
+        assert missing.json()["error_code"] == "NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_app_error_handler_preserves_invalid_repo_error(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    app = create_app(settings=settings)
+    app.state.pipeline.generate = AsyncMock(
+        side_effect=AppError(400, ErrorCode.INVALID_REPO_URL, "Repositori tidak ditemukan.")
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects/generate",
+            data={
+                "repo_url": "https://github.com/nope/nope",
+                "template_type": "GEMASTIK",
+                "text_notes": "context",
+            },
+        )
+        assert resp.status_code == 400
+        assert resp.json() == {
+            "error_code": "INVALID_REPO_URL",
+            "message": "Repositori tidak ditemukan.",
+        }
+
+
+class _FakeMCPClient:
+    fetched_batches: list[list[str]]
+
+    def __init__(self, fetched_batches: list[list[str]]) -> None:
+        self.fetched_batches = fetched_batches
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        return None
+
+    async def get_repo_tree(self, owner: str, repo: str) -> RepoTreePayload:
+        return RepoTreePayload(
+            owner=owner,
+            repo=repo,
+            default_branch="main",
+            description="Automated generator",
+            language="Python",
+            topics=["fastapi"],
+            files=[
+                {"path": ".env", "type": "blob", "size": 45},
+                {"path": ".gitignore", "type": "blob", "size": 20},
+                {"path": "secrets/private.key", "type": "blob", "size": 128},
+                {"path": "logs/secret_dump.txt", "type": "blob", "size": 64},
+                {"path": "src/app.py", "type": "blob", "size": 120},
+                {"path": "src/embedded_key.txt", "type": "blob", "size": 150},
+            ],
+        )
+
+    async def get_recent_commits(
+        self,
+        owner: str,
+        repo: str,
+        limit: int = 10,
+    ) -> list[CommitSummary]:
+        return [
+            CommitSummary(
+                sha="1234567890abcdef",
+                message="Initial app setup",
+                author="Dev",
+                date="2026-12-10T00:00:00Z",
+            )
+        ]
+
+    async def get_file_contents(
+        self,
+        owner: str,
+        repo: str,
+        paths: list[str],
+        ref: str = "",
+    ) -> dict[str, str]:
+        self.fetched_batches.append(list(paths))
+        if paths == [".gitignore"]:
+            return {".gitignore": "logs/\n"}
+        return {
+            "src/app.py": 'GROQ_KEY = "gsk_1234567890abcdef1234567890abcdef"\nAPP = "ok"\n',
+            "src/embedded_key.txt": (
+                "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA\n-----END RSA PRIVATE KEY-----\n"
+            ),
+        }
+
+
+@pytest.mark.asyncio
+async def test_pipeline_security_gate_blocks_env_before_fetch_and_sanitizes_before_rag(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    fetched_batches: list[list[str]] = []
+
+    mock_stt = MagicMock()
+    mock_stt.transcribe = AsyncMock(return_value="Transkrip wawancara pengguna.")
+
+    indexed_calls: list[dict[str, object]] = []
+    query_calls: list[tuple[str, int]] = []
+    cleaned_jobs: list[str] = []
+
+    mock_rag = MagicMock()
+
+    def fake_index(
+        job_id: str,
+        safe_files: dict[str, str],
+        repo_summary: str,
+        business_context: str,
+    ) -> int:
+        indexed_calls.append(
+            {
+                "job_id": job_id,
+                "safe_files": dict(safe_files),
+                "repo_summary": repo_summary,
+                "business_context": business_context,
+            }
+        )
+        return len(safe_files)
+
+    def fake_query(
+        job_id: str,
+        query_text: str,
+        top_k: int = 6,
+        kinds: list[str] | None = None,
+    ) -> list[RetrievedChunk]:
+        query_calls.append((query_text, top_k))
+        return [
+            RetrievedChunk(
+                source="src/app.py",
+                kind="code",
+                content='APP = "ok"',
+                distance=0.1,
+            )
+        ]
+
+    mock_rag.index_project.side_effect = fake_index
+    mock_rag.query.side_effect = fake_query
+    mock_rag.cleanup_collection.side_effect = lambda job_id: cleaned_jobs.append(job_id)
+
+    fake_outputs = ProjectOutputs(
+        technical_readme="# Demo",
+        business_sections=[
+            BusinessSectionOutput(
+                section_id="sec_1",
+                title="Bab 1: Judul & Ringkasan Eksekutif",
+                content="Ringkasan.",
+                confidence_score=94.0,
+                mode=AutonomyMode.AUTOMATE,
+                review_note=None,
+            )
+        ],
+    )
+    mock_llm = MagicMock()
+    mock_llm.generate_outputs = AsyncMock(return_value=(fake_outputs, 94.0, AutonomyMode.AUTOMATE))
+
+    pipeline = ProjectPipeline(
+        settings=settings,
+        stt_service=mock_stt,
+        rag_engine=mock_rag,
+        llm_orchestrator=mock_llm,
+        mcp_client_factory=lambda _token: _FakeMCPClient(fetched_batches),
+    )
+
+    response = await pipeline.generate(
+        repo_url="https://github.com/acme/demo",
+        template_type=TemplateType.GEMASTIK,
+        audio_filename="voice.mp3",
+        audio_bytes=b"fake-audio",
+        text_notes="Catatan tambahan",
+        allowed_folders=None,
+    )
+
+    all_fetched = [path for batch in fetched_batches for path in batch]
+    assert ".env" not in all_fetched
+    assert "secrets/private.key" not in all_fetched
+    assert "logs/secret_dump.txt" not in all_fetched
+    assert fetched_batches == [[".gitignore"], ["src/app.py", "src/embedded_key.txt"]]
+
+    assert len(indexed_calls) == 1
+    safe_files_indexed = indexed_calls[0]["safe_files"]
+    assert isinstance(safe_files_indexed, dict)
+    assert ".gitignore" not in safe_files_indexed
+    assert "src/embedded_key.txt" not in safe_files_indexed
+    assert "src/app.py" in safe_files_indexed
+    assert "gsk_1234567890" not in safe_files_indexed["src/app.py"]
+    assert "[REDACTED_SECRET]" in safe_files_indexed["src/app.py"]
+
+    assert response.audio_transcript == "Transkrip wawancara pengguna."
+    assert response.security_report.scanned_files_count == 1
+    assert response.security_report.blocked_sensitive_files == [
+        ".env",
+        ".gitignore",
+        "logs/secret_dump.txt",
+        "secrets/private.key",
+        "src/embedded_key.txt",
+    ]
+    assert query_calls[0][1] == 12
+    assert all(top_k == 6 for _, top_k in query_calls[1:])
+    assert cleaned_jobs == [response.job_id]
+
+
+@pytest.mark.asyncio
+async def test_pipeline_cleanup_runs_on_llm_failure_and_prioritizes_rate_limit(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    cleaned_jobs: list[str] = []
+    mock_rag = MagicMock()
+    mock_rag.index_project.return_value = 1
+    mock_rag.query.return_value = []
+    mock_rag.cleanup_collection.side_effect = lambda job_id: cleaned_jobs.append(job_id)
+
+    mock_llm = MagicMock()
+    mock_llm.generate_outputs = AsyncMock(
+        side_effect=AppError(429, ErrorCode.RATE_LIMIT_EXCEEDED, "Groq rate limit")
+    )
+
+    pipeline = ProjectPipeline(
+        settings=settings,
+        rag_engine=mock_rag,
+        llm_orchestrator=mock_llm,
+        mcp_client_factory=lambda _token: _FakeMCPClient([]),
+    )
+
+    with pytest.raises(AppError) as llm_exc:
+        await pipeline.generate(
+            repo_url="https://github.com/acme/demo",
+            template_type=TemplateType.NASA_SPACE_APPS,
+            text_notes="Pitch notes",
+        )
+    assert llm_exc.value.status_code == 429
+    assert llm_exc.value.error_code == ErrorCode.RATE_LIMIT_EXCEEDED
+    assert len(cleaned_jobs) == 1
+
+    mock_stt = MagicMock()
+    mock_stt.transcribe = AsyncMock(
+        side_effect=AppError(429, ErrorCode.RATE_LIMIT_EXCEEDED, "STT rate limit")
+    )
+
+    class _FailingMCPClient(_FakeMCPClient):
+        async def get_repo_tree(self, owner: str, repo: str) -> RepoTreePayload:
+            raise AppError(500, ErrorCode.INTERNAL_SERVER_ERROR, "MCP transient")
+
+    failing_pipeline = ProjectPipeline(
+        settings=settings,
+        stt_service=mock_stt,
+        rag_engine=mock_rag,
+        llm_orchestrator=mock_llm,
+        mcp_client_factory=lambda _token: _FailingMCPClient([]),
+    )
+    with pytest.raises(AppError) as parallel_exc:
+        await failing_pipeline.generate(
+            repo_url="https://github.com/acme/demo",
+            template_type=TemplateType.CLIENT_HANDOVER,
+            audio_filename="note.mp3",
+            audio_bytes=b"abc",
+        )
+    assert parallel_exc.value.status_code == 429
+    assert parallel_exc.value.error_code == ErrorCode.RATE_LIMIT_EXCEEDED
+
+
+@pytest.mark.asyncio
+async def test_health_validation_oversized_audio_and_unhandled_error_responses(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+        max_audio_bytes=16,
+    )
+    app = create_app(settings=settings)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        health = await client.get("/api/v1/health")
+        assert health.status_code == 200
+        assert health.json() == {"status": "ok"}
+
+        bad_template = await client.post(
+            "/api/v1/projects/generate",
+            data={
+                "repo_url": "https://github.com/octocat/Hello-World",
+                "template_type": "UNKNOWN_TEMPLATE",
+                "text_notes": "context",
+            },
+        )
+        assert bad_template.status_code == 400
+        assert bad_template.json()["error_code"] == "INVALID_INPUT"
+        assert "message" in bad_template.json()
+
+        oversized = await client.post(
+            "/api/v1/projects/generate",
+            data={
+                "repo_url": "https://github.com/octocat/Hello-World",
+                "template_type": "GEMASTIK",
+            },
+            files={"audio_file": ("voice.mp3", b"x" * 17, "audio/mpeg")},
+        )
+        assert oversized.status_code == 400
+        assert oversized.json()["error_code"] == "INVALID_INPUT"
+
+        bad_download = await client.get("/api/v1/downloads/not_allowed.txt")
+        assert bad_download.status_code == 400
+        assert bad_download.json()["error_code"] == "INVALID_INPUT"
+
+        forwarded_response = GenerateProjectResponse(
+            job_id="job_audio123",
+            status="COMPLETED",
+            overall_confidence=95.0,
+            autonomy_mode=AutonomyMode.AUTOMATE,
+            security_report=SecurityReport(scanned_files_count=2, blocked_sensitive_files=[]),
+            audio_transcript="Audio pitch",
+            outputs=ProjectOutputs(technical_readme="# OK", business_sections=[]),
+        )
+        mock_generate = AsyncMock(return_value=forwarded_response)
+        app.state.pipeline.generate = mock_generate
+        with_audio = await client.post(
+            "/api/v1/projects/generate",
+            data={
+                "repo_url": "https://github.com/octocat/Hello-World",
+                "template_type": "NASA_SPACE_APPS",
+                "allowed_folders": "src,app",
+            },
+            files={"audio_file": ("pitch.wav", b"12345678", "audio/wav")},
+        )
+        assert with_audio.status_code == 200
+        mock_generate.assert_awaited_once_with(
+            repo_url="https://github.com/octocat/Hello-World",
+            template_type=TemplateType.NASA_SPACE_APPS,
+            audio_filename="pitch.wav",
+            audio_bytes=b"12345678",
+            text_notes=None,
+            allowed_folders="src,app",
+        )
+
+    app.state.pipeline.generate = AsyncMock(side_effect=RuntimeError("db password leaked"))
+    safe_transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(
+        transport=safe_transport,
+        base_url="http://localhost:8000",
+    ) as client:
+        unhandled = await client.post(
+            "/api/v1/projects/generate",
+            data={
+                "repo_url": "https://github.com/octocat/Hello-World",
+                "template_type": "GEMASTIK",
+                "text_notes": "context",
+            },
+        )
+        assert unhandled.status_code == 500
+        assert unhandled.json()["error_code"] == "INTERNAL_SERVER_ERROR"
+        assert "db password leaked" not in unhandled.json()["message"]
