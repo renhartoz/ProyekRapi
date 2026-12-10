@@ -1403,7 +1403,6 @@
   }
 }
 
-/* Navy glass theme */
 .setup-page,
 .generating-page,
 .workspace-page {
@@ -1695,7 +1694,6 @@
   }
 }
 
-/* Interactive visual system */
 .spotlight-surface {
   --mouse-x: 50%;
   --mouse-y: 35%;
@@ -1968,7 +1966,6 @@
     0 18px 42px rgba(45, 58, 92, 0.08);
 }
 
-/* Final navy theme overrides */
 .setup-page,
 .generating-page,
 .workspace-page {
@@ -2243,7 +2240,6 @@
   background: rgba(126, 147, 255, 0.2);
 }
 
-/* Add this utility class to interactive controls to keep hover/focus borders consistent. */
 .rainbow-interactive {
   position: relative;
   isolation: isolate;
@@ -2328,7 +2324,6 @@
   }
 }
 
-/* Multi-page product workspace */
 .app-shell-header {
   position: sticky;
   z-index: 15;
