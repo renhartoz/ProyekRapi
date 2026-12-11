@@ -253,8 +253,10 @@ describe('Aura Tech design system', () => {
     expect(themeMatch?.[1]).toMatch(/--color-primary-container:\s*#432dd7;/)
     expect(rootMatch?.[1]).toMatch(/--color-primary-container:\s*#432dd7;/)
     expect(darkMatch?.[1]).toMatch(/--color-primary-container:\s*#dcd8ff;/)
-    expect(rootMatch?.[1]).toMatch(/--color-accent-hover:\s*var\(--color-primary-container\);/)
-    expect(darkMatch?.[1]).toMatch(/--color-accent-hover:\s*var\(--color-primary-container\);/)
+    expect(indexCss).not.toContain('--color-accent-hover')
+    expect(indexCss).not.toContain('--color-on-accent')
+    expect(indexCss).not.toContain('--shadow-brutal')
+    expect(indexCss).not.toContain('--radius-pill')
 
     const activeHoverRuleMatch = appCss.match(
       /\.top-nav-item\.active:hover:not\(:disabled\),[\s\S]*?\.avatar-button\.active:hover:not\(:disabled\)[^{]*\{([\s\S]*?)\}/,
@@ -267,18 +269,22 @@ describe('Aura Tech design system', () => {
     expect(activeHoverRuleMatch?.[0]).toContain('.section-nav-item.active:hover:not(:disabled)')
     expect(activeHoverRuleMatch?.[0]).toContain('.notification-button.active:hover:not(:disabled)')
     expect(activeHoverRuleMatch?.[0]).toContain('.avatar-button.active:hover:not(:disabled)')
-    expect(activeHoverRuleMatch?.[1]).toMatch(/background-color:\s*var\(--color-accent-hover\);/)
-    expect(activeHoverRuleMatch?.[1]).toMatch(/color:\s*var\(--color-on-accent\);/)
+    expect(activeHoverRuleMatch?.[1]).toMatch(
+      /background-color:\s*var\(--color-primary-container\);/,
+    )
+    expect(activeHoverRuleMatch?.[1]).toMatch(/color:\s*var\(--color-on-primary\);/)
 
     const ctaHoverRuleMatch = appCss.match(
       /\.generate-button:hover:not\(:disabled\),[\s\S]*?\.landing-logo-button:hover:not\(:disabled\)[^{]*\{([\s\S]*?)\}/,
     )
     expect(ctaHoverRuleMatch).not.toBeNull()
-    expect(ctaHoverRuleMatch?.[1]).toMatch(/background-color:\s*var\(--color-accent-hover\);/)
-    expect(ctaHoverRuleMatch?.[1]).toMatch(/color:\s*var\(--color-on-accent\);/)
+    expect(ctaHoverRuleMatch?.[1]).toMatch(/background-color:\s*var\(--color-primary-container\);/)
+    expect(ctaHoverRuleMatch?.[1]).toMatch(/color:\s*var\(--color-on-primary\);/)
 
     expect(appCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
     expect(appCss).not.toMatch(/\b(?:rgb|hsl)a?\(/i)
+    expect(appCss).not.toContain('/*')
+    expect(indexCss).not.toContain('/*')
   })
 
   it('defines scrollable Konteks Proyek rail, icon shrink protection, and section-nav spacing in App.css', () => {
