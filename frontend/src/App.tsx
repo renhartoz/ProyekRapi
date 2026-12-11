@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from
 import pageAwalanCircuit from './assets/page-awalan-circuit.svg'
 import pageAwalanLogoNavy from './assets/page-awalan-logo.png'
 import pageAwalanLogoSky from './assets/page-awalan-logo-sky.png'
+import { GlacierMeshCanvas } from './components/GlacierMeshCanvas'
 import { CreateProjectView } from './features/generator/CreateProjectView'
 import { GeneratingView } from './features/generator/GeneratingView'
 import { PortalViews } from './features/portal/PortalViews'
@@ -765,88 +766,76 @@ function App() {
     setNotifications((items) => items.map((item) => ({ ...item, unread: false })))
   }
 
-  if (isGenerating) {
-    return (
-      <GeneratingView
-        hasAudio={Boolean(audioFile)}
-        isGenerating={isGenerating}
-        unreadCount={unreadNotifications}
-        logoSrc={appLogo}
-        profileImageUrl={profileImageUrl}
-        onNavigate={navigateTo}
-        onProfileImageError={handleProfileImageError}
-        onSpotlight={handleSpotlight}
-      />
-    )
-  }
-
-  if (page === 'workspace') {
-    return (
-      <WorkspaceView
-        projectResult={projectResult}
-        activeTab={activeTab}
-        activeSection={activeSection}
-        sectionDrafts={sectionDrafts}
-        clarificationDrafts={clarificationDrafts}
-        readmeDraft={readmeDraft}
-        showAllSafeFiles={showAllSafeFiles}
-        isExporting={isExporting}
-        isSubmittingClarification={isSubmittingClarification}
-        downloadUrls={downloadUrls}
-        notice={notice}
-        unreadCount={unreadNotifications}
-        logoSrc={appLogo}
-        profileImageUrl={profileImageUrl}
-        onNavigate={navigateTo}
-        onProfileImageError={handleProfileImageError}
-        onTabChange={setActiveTab}
-        onSectionSelect={setActiveSection}
-        onSectionDraftChange={handleSectionDraftChange}
-        onClarificationDraftChange={(sectionId, value) =>
-          setClarificationDrafts((drafts) => ({ ...drafts, [sectionId]: value }))
-        }
-        onReadmeChange={handleReadmeChange}
-        onToggleSafeFiles={() => setShowAllSafeFiles((expanded) => !expanded)}
-        onExport={() => void handleExport()}
-        onRegenerateWithClarification={(sectionId, clarification) =>
-          void handleRegenerateWithClarification(sectionId, clarification)
-        }
-        onNoticeChange={setNotice}
-      />
-    )
-  }
-
-  if (page === 'create') {
-    return (
-      <CreateProjectView
-        repoUrl={repoUrl}
-        allowedFolders={allowedFolders}
-        template={template}
-        audioFile={audioFile}
-        notes={notes}
-        notice={notice}
-        isRecording={isRecording}
-        isPreparingRecording={isPreparingRecording}
-        isGenerating={isGenerating}
-        unreadCount={unreadNotifications}
-        logoSrc={appLogo}
-        profileImageUrl={profileImageUrl}
-        onRepoUrlChange={setRepoUrl}
-        onAllowedFoldersChange={setAllowedFolders}
-        onTemplateChange={setTemplate}
-        onAudioFileSelect={handleAudioFileSelect}
-        onNotesChange={setNotes}
-        onStartRecording={() => void startAudioRecording()}
-        onStopRecording={stopAudioRecording}
-        onGenerate={() => void handleGenerate()}
-        onNavigate={navigateTo}
-        onProfileImageError={handleProfileImageError}
-        onSpotlight={handleSpotlight}
-      />
-    )
-  }
-
-  return (
+  const activeView = isGenerating ? (
+    <GeneratingView
+      hasAudio={Boolean(audioFile)}
+      isGenerating={isGenerating}
+      unreadCount={unreadNotifications}
+      logoSrc={appLogo}
+      profileImageUrl={profileImageUrl}
+      onNavigate={navigateTo}
+      onProfileImageError={handleProfileImageError}
+      onSpotlight={handleSpotlight}
+    />
+  ) : page === 'workspace' ? (
+    <WorkspaceView
+      projectResult={projectResult}
+      activeTab={activeTab}
+      activeSection={activeSection}
+      sectionDrafts={sectionDrafts}
+      clarificationDrafts={clarificationDrafts}
+      readmeDraft={readmeDraft}
+      showAllSafeFiles={showAllSafeFiles}
+      isExporting={isExporting}
+      isSubmittingClarification={isSubmittingClarification}
+      downloadUrls={downloadUrls}
+      notice={notice}
+      unreadCount={unreadNotifications}
+      logoSrc={appLogo}
+      profileImageUrl={profileImageUrl}
+      onNavigate={navigateTo}
+      onProfileImageError={handleProfileImageError}
+      onTabChange={setActiveTab}
+      onSectionSelect={setActiveSection}
+      onSectionDraftChange={handleSectionDraftChange}
+      onClarificationDraftChange={(sectionId, value) =>
+        setClarificationDrafts((drafts) => ({ ...drafts, [sectionId]: value }))
+      }
+      onReadmeChange={handleReadmeChange}
+      onToggleSafeFiles={() => setShowAllSafeFiles((expanded) => !expanded)}
+      onExport={() => void handleExport()}
+      onRegenerateWithClarification={(sectionId, clarification) =>
+        void handleRegenerateWithClarification(sectionId, clarification)
+      }
+      onNoticeChange={setNotice}
+    />
+  ) : page === 'create' ? (
+    <CreateProjectView
+      repoUrl={repoUrl}
+      allowedFolders={allowedFolders}
+      template={template}
+      audioFile={audioFile}
+      notes={notes}
+      notice={notice}
+      isRecording={isRecording}
+      isPreparingRecording={isPreparingRecording}
+      isGenerating={isGenerating}
+      unreadCount={unreadNotifications}
+      logoSrc={appLogo}
+      profileImageUrl={profileImageUrl}
+      onRepoUrlChange={setRepoUrl}
+      onAllowedFoldersChange={setAllowedFolders}
+      onTemplateChange={setTemplate}
+      onAudioFileSelect={handleAudioFileSelect}
+      onNotesChange={setNotes}
+      onStartRecording={() => void startAudioRecording()}
+      onStopRecording={stopAudioRecording}
+      onGenerate={() => void handleGenerate()}
+      onNavigate={navigateTo}
+      onProfileImageError={handleProfileImageError}
+      onSpotlight={handleSpotlight}
+    />
+  ) : (
     <PortalViews
       page={page}
       theme={theme}
@@ -876,6 +865,13 @@ function App() {
       onNoticeChange={setNotice}
       onSpotlight={handleSpotlight}
     />
+  )
+
+  return (
+    <>
+      <GlacierMeshCanvas />
+      <div className="app-shell-layer">{activeView}</div>
+    </>
   )
 }
 
