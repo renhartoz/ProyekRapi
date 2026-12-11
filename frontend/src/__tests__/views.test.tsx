@@ -402,6 +402,68 @@ describe('WorkspaceView', () => {
     expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('false')
     expect(host.querySelectorAll('.spec-accordion-body')).toHaveLength(0)
   })
+
+  it('pins panel-heading and confidence-summary around a scrollable .context-panel-scroll rail', () => {
+    const result = createSampleProjectResult({
+      security_report: {
+        scanned_files_count: 4,
+        safe_files: ['src/App.tsx', '.github/workflows/api-kupas-deploy.yml'],
+        blocked_sensitive_files: ['.env'],
+      },
+      audio_transcript: 'Ringkasan wawancara pengguna.',
+    })
+    const host = mount(
+      <WorkspaceView
+        projectResult={result}
+        activeTab="business"
+        activeSection="sec_1"
+        sectionDrafts={{ sec_1: 'Konten otomatis terverifikasi.' }}
+        clarificationDrafts={{}}
+        readmeDraft="# Demo Repo"
+        showAllSafeFiles={false}
+        isExporting={false}
+        isSubmittingClarification={false}
+        downloadUrls={null}
+        notice=""
+        unreadCount={0}
+        profileImageUrl=""
+        onNavigate={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onTabChange={vi.fn()}
+        onSectionSelect={vi.fn()}
+        onSectionDraftChange={vi.fn()}
+        onClarificationDraftChange={vi.fn()}
+        onReadmeChange={vi.fn()}
+        onToggleSafeFiles={vi.fn()}
+        onExport={vi.fn()}
+        onRegenerateWithClarification={vi.fn()}
+        onNoticeChange={vi.fn()}
+      />,
+    )
+
+    const contextPanel = host.querySelector('.context-panel')
+    expect(contextPanel).not.toBeNull()
+
+    const directChildren = Array.from(contextPanel?.children ?? [])
+    expect(directChildren.map((child) => child.className)).toEqual([
+      'panel-heading',
+      'context-panel-scroll',
+      'confidence-summary',
+    ])
+
+    const scrollContainer = contextPanel?.querySelector('.context-panel-scroll')
+    expect(scrollContainer).not.toBeNull()
+    expect(scrollContainer?.querySelector('.security-card')).not.toBeNull()
+    expect(scrollContainer?.querySelector('#safe-files-list')).not.toBeNull()
+    expect(scrollContainer?.querySelectorAll('.spec-accordion')).toHaveLength(2)
+
+    const confidenceSummary = contextPanel?.querySelector('.confidence-summary')
+    expect(confidenceSummary).not.toBeNull()
+    expect(scrollContainer?.contains(confidenceSummary ?? null)).toBe(false)
+    expect(scrollContainer?.contains(contextPanel?.querySelector('.panel-heading') ?? null)).toBe(
+      false,
+    )
+  })
 })
 
 describe('GeneratingView', () => {

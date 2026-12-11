@@ -214,4 +214,57 @@ describe('Glacier & Cobalt design system', () => {
     expect(appCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
     expect(appCss).not.toMatch(/\b(?:rgb|hsl)a?\(/i)
   })
+
+  it('defines scrollable Konteks Proyek rail, icon shrink protection, and section-nav spacing in App.css', () => {
+    const appCss = readTextAsset('../App.css')
+
+    const contextPanelMatch = appCss.match(/\.context-panel\s*\{([^}]*)\}/)
+    expect(contextPanelMatch?.[1]).toMatch(/min-height:\s*0;/)
+    expect(contextPanelMatch?.[1]).toMatch(/overflow:\s*hidden;/)
+
+    const scrollRailMatch = appCss.match(/\.context-panel-scroll\s*\{([^}]*)\}/)
+    expect(scrollRailMatch?.[1]).toMatch(/flex:\s*1\s+1\s+auto;/)
+    expect(scrollRailMatch?.[1]).toMatch(/min-height:\s*0;/)
+    expect(scrollRailMatch?.[1]).toMatch(/overflow-y:\s*auto;/)
+
+    const scrollChildMatch = appCss.match(/\.context-panel-scroll\s*>\s*\*\s*\{([^}]*)\}/)
+    expect(scrollChildMatch?.[1]).toMatch(/flex-shrink:\s*0;/)
+
+    const pinnedMatch = appCss.match(/\.panel-heading,\s*\.confidence-summary\s*\{([^}]*)\}/)
+    expect(pinnedMatch?.[1]).toMatch(/flex-shrink:\s*0;/)
+
+    const confidenceSummaryBlocks = Array.from(
+      appCss.matchAll(/\.confidence-summary\s*\{([^}]*)\}/g),
+    ).map((match) => match[1])
+    expect(confidenceSummaryBlocks.some((block) => /margin-top:\s*0;/.test(block))).toBe(true)
+    expect(confidenceSummaryBlocks.some((block) => /margin-top:\s*auto;/.test(block))).toBe(false)
+
+    const fileIconMatch = appCss.match(/\.safe-file svg,\s*\.blocked-file svg\s*\{([^}]*)\}/)
+    expect(fileIconMatch?.[1]).toMatch(/flex-shrink:\s*0;/)
+
+    const fileCodeMatch = appCss.match(/\.safe-file code,\s*\.blocked-file code\s*\{([^}]*)\}/)
+    expect(fileCodeMatch?.[1]).toMatch(/min-width:\s*0;/)
+    expect(fileCodeMatch?.[1]).toMatch(/flex:\s*1;/)
+
+    const sectionNavMatch = appCss.match(/\.section-nav\s*\{([^}]*)\}/)
+    expect(sectionNavMatch?.[1]).toMatch(/padding:\s*16px;/)
+    expect(sectionNavMatch?.[1]).toMatch(/gap:\s*14px;/)
+
+    const sectionNavButtonMatch = appCss.match(
+      /\.section-nav button,\s*\.section-nav-item\s*\{\s*width:\s*100%;([^}]*)\}/,
+    )
+    expect(sectionNavButtonMatch?.[1]).toMatch(/padding:\s*12px\s+15px;/)
+    expect(sectionNavButtonMatch?.[1]).toMatch(/flex-shrink:\s*0;/)
+
+    const tabletMediaStart = appCss.indexOf('@media (max-width: 1024px)')
+    const mobileMediaStart = appCss.indexOf('@media (max-width: 768px)')
+    expect(tabletMediaStart).toBeGreaterThan(-1)
+    expect(mobileMediaStart).toBeGreaterThan(tabletMediaStart)
+    const tabletMediaBlock = appCss.slice(tabletMediaStart, mobileMediaStart)
+
+    expect(tabletMediaBlock).toMatch(/\.context-panel\s*\{[^}]*overflow:\s*visible;/)
+    expect(tabletMediaBlock).toMatch(
+      /\.context-panel-scroll\s*\{[^}]*overflow-y:\s*visible;[^}]*padding-right:\s*0;/,
+    )
+  })
 })

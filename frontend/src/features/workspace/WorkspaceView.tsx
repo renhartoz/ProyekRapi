@@ -217,103 +217,105 @@ export function WorkspaceView({
             <span className="status-dot" />
           </div>
 
-          <section className="security-card">
-            <div className="security-icon">
-              <ShieldCheck size={20} />
-            </div>
-            <div>
-              <strong>Aman: berkas sensitif diblokir</strong>
-              <p>
-                {projectResult.security_report.scanned_files_count} dipindai
-                {safeFiles.length > 0 ? ` · ${safeFiles.length} aman` : ''} · {blockedFiles.length}{' '}
-                diblokir
-              </p>
-            </div>
-          </section>
+          <div className="context-panel-scroll">
+            <section className="security-card">
+              <div className="security-icon">
+                <ShieldCheck size={20} />
+              </div>
+              <div>
+                <strong>Aman: berkas sensitif diblokir</strong>
+                <p>
+                  {projectResult.security_report.scanned_files_count} dipindai
+                  {safeFiles.length > 0 ? ` · ${safeFiles.length} aman` : ''} ·{' '}
+                  {blockedFiles.length} diblokir
+                </p>
+              </div>
+            </section>
 
-          <section className="context-section">
-            <div className="context-section-heading">
-              <h3>
-                <FolderGit size={16} /> Berkas Aman
-              </h3>
-              <span>
-                {safeFiles.length > 0
-                  ? safeFiles.length
-                  : projectResult.security_report.scanned_files_count}
-              </span>
-            </div>
-            {safeFiles.length > 0 ? (
-              <>
-                <div className="safe-list" id="safe-files-list">
-                  {safeFiles.slice(0, showAllSafeFiles ? safeFiles.length : 4).map((file) => (
-                    <div className="safe-file" key={file}>
-                      <FileCode2 size={14} />
+            <section className="context-section">
+              <div className="context-section-heading">
+                <h3>
+                  <FolderGit size={16} /> Berkas Aman
+                </h3>
+                <span>
+                  {safeFiles.length > 0
+                    ? safeFiles.length
+                    : projectResult.security_report.scanned_files_count}
+                </span>
+              </div>
+              {safeFiles.length > 0 ? (
+                <>
+                  <div className="safe-list" id="safe-files-list">
+                    {safeFiles.slice(0, showAllSafeFiles ? safeFiles.length : 4).map((file) => (
+                      <div className="safe-file" key={file}>
+                        <FileCode2 size={14} />
+                        <code>{file}</code>
+                      </div>
+                    ))}
+                  </div>
+                  {safeFiles.length > 4 && (
+                    <button
+                      className="safe-list-toggle"
+                      type="button"
+                      onClick={onToggleSafeFiles}
+                      aria-expanded={showAllSafeFiles}
+                      aria-controls="safe-files-list"
+                    >
+                      {showAllSafeFiles
+                        ? 'Sembunyikan daftar'
+                        : `Tampilkan semua ${safeFiles.length} berkas`}
+                    </button>
+                  )}
+                </>
+              ) : (
+                <p className="safe-empty-summary">
+                  {projectResult.security_report.scanned_files_count} berkas dipindai dan aman.
+                </p>
+              )}
+            </section>
+
+            <SpecAccordion
+              title="Berkas Sensitif Diblokir"
+              icon={FolderLock}
+              badge={blockedFiles.length}
+              isOpen={showBlockedFiles}
+              controlsId="blocked-files-disclosure"
+              onToggle={() => setShowBlockedFiles((open) => !open)}
+            >
+              {blockedFiles.length > 0 ? (
+                <div className="blocked-list">
+                  {blockedFiles.map((file) => (
+                    <div className="blocked-file" key={file}>
+                      <LockKeyhole size={14} />
                       <code>{file}</code>
                     </div>
                   ))}
                 </div>
-                {safeFiles.length > 4 && (
-                  <button
-                    className="safe-list-toggle"
-                    type="button"
-                    onClick={onToggleSafeFiles}
-                    aria-expanded={showAllSafeFiles}
-                    aria-controls="safe-files-list"
-                  >
-                    {showAllSafeFiles
-                      ? 'Sembunyikan daftar'
-                      : `Tampilkan semua ${safeFiles.length} berkas`}
-                  </button>
-                )}
-              </>
-            ) : (
-              <p className="safe-empty-summary">
-                {projectResult.security_report.scanned_files_count} berkas dipindai dan aman.
-              </p>
-            )}
-          </section>
+              ) : (
+                <p className="safe-empty-summary">Tidak ada berkas sensitif terdeteksi.</p>
+              )}
+            </SpecAccordion>
 
-          <SpecAccordion
-            title="Berkas Sensitif Diblokir"
-            icon={FolderLock}
-            badge={blockedFiles.length}
-            isOpen={showBlockedFiles}
-            controlsId="blocked-files-disclosure"
-            onToggle={() => setShowBlockedFiles((open) => !open)}
-          >
-            {blockedFiles.length > 0 ? (
-              <div className="blocked-list">
-                {blockedFiles.map((file) => (
-                  <div className="blocked-file" key={file}>
-                    <LockKeyhole size={14} />
-                    <code>{file}</code>
-                  </div>
-                ))}
+            <SpecAccordion
+              title="Transkrip Audio"
+              icon={AudioLines}
+              badge={projectResult.audio_transcript ? 'Tersedia' : 'Kosong'}
+              isOpen={showAudioTranscript}
+              controlsId="audio-transcript-disclosure"
+              onToggle={() => setShowAudioTranscript((open) => !open)}
+            >
+              <div className="transcript-card">
+                <div className="audio-wave" aria-hidden="true">
+                  {[12, 18, 9, 22, 15, 26, 12, 19, 28, 16, 10, 22, 14, 18].map((height, index) => (
+                    <i key={index} style={{ height }} />
+                  ))}
+                </div>
+                <p>
+                  {projectResult.audio_transcript || 'Tidak ada transkrip audio untuk proyek ini.'}
+                </p>
               </div>
-            ) : (
-              <p className="safe-empty-summary">Tidak ada berkas sensitif terdeteksi.</p>
-            )}
-          </SpecAccordion>
-
-          <SpecAccordion
-            title="Transkrip Audio"
-            icon={AudioLines}
-            badge={projectResult.audio_transcript ? 'Tersedia' : 'Kosong'}
-            isOpen={showAudioTranscript}
-            controlsId="audio-transcript-disclosure"
-            onToggle={() => setShowAudioTranscript((open) => !open)}
-          >
-            <div className="transcript-card">
-              <div className="audio-wave" aria-hidden="true">
-                {[12, 18, 9, 22, 15, 26, 12, 19, 28, 16, 10, 22, 14, 18].map((height, index) => (
-                  <i key={index} style={{ height }} />
-                ))}
-              </div>
-              <p>
-                {projectResult.audio_transcript || 'Tidak ada transkrip audio untuk proyek ini.'}
-              </p>
-            </div>
-          </SpecAccordion>
+            </SpecAccordion>
+          </div>
 
           <section className="confidence-summary">
             <div>
