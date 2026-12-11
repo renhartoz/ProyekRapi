@@ -740,53 +740,17 @@ describe('CreateProjectView and AppHeader', () => {
 })
 
 describe('PortalViews', () => {
-  it('renders landing with BrandMark, stack pills, zero canvas or editorial-thumb, and navigates to dashboard', () => {
-    const onNavigate = vi.fn()
-    const host = mount(
-      <PortalViews
-        page="landing"
-        theme="light"
-        selectedPlan="project"
-        profileName="Tester"
-        profileEmail="tester@example.com"
-        profileRole=""
-        profileImageUrl=""
-        notifications={[]}
-        history={[]}
-        notice=""
-        onNavigate={onNavigate}
-        onThemeChange={vi.fn()}
-        onPlanSelect={vi.fn()}
-        onOpenNotification={vi.fn()}
-        onMarkAllNotificationsRead={vi.fn()}
-        onOpenHistoryItem={vi.fn()}
-        onProfileNameChange={vi.fn()}
-        onProfileEmailChange={vi.fn()}
-        onProfileRoleChange={vi.fn()}
-        onProfileImageChange={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onProfileSave={vi.fn()}
-        onNoticeChange={vi.fn()}
-      />,
-    )
+  it('opens App directly on Home (dashboard) with BrandMark, .welcome-visual, and zero landing page or canvas', () => {
+    const host = mount(<App />)
 
-    expect(host.querySelector('.landing-hero-plate')).not.toBeNull()
-    expect(host.querySelector('.landing-hero-grid')).not.toBeNull()
-    expect(host.querySelector('.landing-hero-plate .landing-brand-row svg')).not.toBeNull()
+    expect(host.querySelector('.landing-page')).toBeNull()
+    expect(host.querySelector('.landing-hero-plate')).toBeNull()
     expect(host.querySelector('canvas')).toBeNull()
     expect(host.querySelector('.editorial-thumb')).toBeNull()
-    expect(host.querySelector('.landing-circuit-art')).toBeNull()
-    const stackPills = Array.from(host.querySelectorAll('.stack-pill')).map(
-      (node) => node.textContent,
-    )
-    expect(stackPills).toEqual(['MCP Security Filter', 'Hybrid Guardrails', 'WeasyPrint A4'])
-
-    const enterButton = host.querySelector('.landing-logo-button') as HTMLButtonElement
-    expect(enterButton.getAttribute('aria-label')).toBe('Buka Home')
-    act(() => {
-      enterButton.click()
-    })
-    expect(onNavigate).toHaveBeenCalledWith('dashboard')
+    expect(host.querySelector('.portal-welcome')).not.toBeNull()
+    expect(host.querySelector('.portal-welcome .welcome-visual .visual-document')).not.toBeNull()
+    expect(host.querySelector('.app-header .brand-mark svg')).not.toBeNull()
+    expect(host.querySelector('.top-nav-item.active')?.textContent).toContain('Home')
   })
 
   it('opens Architecture & Pipeline Specification Matrix modal on dashboard and closes on Escape', () => {
@@ -943,7 +907,6 @@ describe('PortalViews', () => {
         history={[sampleItem]}
         notice=""
         appLogo="/logo.png"
-        landingLogo="/logo.png"
         circuitArt="/circuit.svg"
         onNavigate={vi.fn()}
         onThemeChange={vi.fn()}
@@ -1148,9 +1111,6 @@ describe('App end-to-end state coordination', () => {
     const host = mount(<App />)
 
     act(() => {
-      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
-    })
-    act(() => {
       const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
@@ -1313,9 +1273,6 @@ describe('App end-to-end state coordination', () => {
     const host = mount(<App />)
 
     act(() => {
-      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
-    })
-    act(() => {
       const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
@@ -1402,9 +1359,6 @@ describe('App end-to-end state coordination', () => {
     vi.stubGlobal('fetch', vi.fn().mockReturnValue(pendingFetch))
 
     const host = mount(<App />)
-    act(() => {
-      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
-    })
     act(() => {
       const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
@@ -1528,9 +1482,6 @@ describe('App end-to-end state coordination', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
     const host = mount(<App />)
-    act(() => {
-      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
-    })
     act(() => {
       const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
@@ -1705,9 +1656,6 @@ describe('App end-to-end state coordination', () => {
 
     const host = mount(<App />)
     act(() => {
-      ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
-    })
-    act(() => {
       const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
@@ -1811,9 +1759,6 @@ describe('App end-to-end state coordination', () => {
 
     try {
       const host = mount(<App />)
-      act(() => {
-        ;(host.querySelector('.landing-logo-button') as HTMLButtonElement).click()
-      })
       act(() => {
         const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
           button.textContent?.includes('Buat Dokumen'),

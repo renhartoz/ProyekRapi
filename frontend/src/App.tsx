@@ -125,7 +125,7 @@ function buildGenerateNotifications(
 }
 
 function App() {
-  const [page, setPage] = useState<Page>('landing')
+  const [page, setPage] = useState<Page>('dashboard')
   const [theme, setTheme] = useState<Theme>(() =>
     window.localStorage.getItem('proyeksi-rapi-theme') === 'dark' ? 'dark' : 'light',
   )

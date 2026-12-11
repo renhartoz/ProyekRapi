@@ -275,7 +275,7 @@ describe('Aura Tech design system', () => {
     expect(activeHoverRuleMatch?.[1]).toMatch(/color:\s*var\(--color-on-primary\);/)
 
     const ctaHoverRuleMatch = appCss.match(
-      /\.generate-button:hover:not\(:disabled\),[\s\S]*?\.landing-logo-button:hover:not\(:disabled\)[^{]*\{([\s\S]*?)\}/,
+      /\.generate-button:hover:not\(:disabled\),[\s\S]*?\.plan-button:hover:not\(:disabled\)[^{]*\{([\s\S]*?)\}/,
     )
     expect(ctaHoverRuleMatch).not.toBeNull()
     expect(ctaHoverRuleMatch?.[1]).toMatch(/background-color:\s*var\(--color-primary-container\);/)

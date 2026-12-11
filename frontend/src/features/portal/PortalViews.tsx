@@ -29,7 +29,6 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { AppHeader } from '../../components/AppHeader'
-import { BrandMark } from '../../components/BrandMark'
 import type { AppNotification, HistoryItem, Page, Plan, TemplateType, Theme } from '../../types'
 
 const featureCards = [
@@ -204,7 +203,6 @@ export interface PortalViewsProps {
   history: HistoryItem[]
   notice: string
   appLogo?: string
-  landingLogo?: string
   circuitArt?: string
   onNavigate: (page: Page) => void
   onThemeChange: (theme: Theme) => void
@@ -273,46 +271,6 @@ export function PortalViews({
     }
     wasSpecModalOpenRef.current = showSpecModal
   }, [page, showSpecModal])
-
-  if (page === 'landing') {
-    return (
-      <main className="landing-page">
-        <section className="landing-hero-plate text-center">
-          <div className="landing-hero-grid flex flex-col items-center">
-            <div className="landing-brand-row justify-center">
-              <span className="brand-mark" aria-hidden="true">
-                <BrandMark size="lg" />
-              </span>
-              <span className="brand-name">
-                Proyek<span>Rapi</span>
-              </span>
-            </div>
-            <span className="eyebrow-pill mb-4">Unified Code-to-Pitch Engine</span>
-            <h1 className="mx-auto max-w-[20ch]">
-              Ubah repositori menjadi proposal siap presentasi
-            </h1>
-            <p className="mx-auto">
-              Konversi repositori GitHub dan konteks suara menjadi README teknis serta proposal A4
-              terverifikasi otomatis.
-            </p>
-            <div className="stack-pill-row justify-center">
-              <span className="stack-pill">MCP Security Filter</span>
-              <span className="stack-pill">Hybrid Guardrails</span>
-              <span className="stack-pill">WeasyPrint A4</span>
-            </div>
-            <button
-              className="landing-logo-button"
-              type="button"
-              aria-label="Buka Home"
-              onClick={() => onNavigate('dashboard')}
-            >
-              Masuk ke Workspace <ArrowRight size={17} />
-            </button>
-          </div>
-        </section>
-      </main>
-    )
-  }
 
   if (page === 'dashboard') {
     return (
@@ -762,8 +720,7 @@ export function PortalViews({
               <Settings size={20} />
             </div>
             <p className="settings-description">
-              Pilih tema untuk semua halaman, termasuk landing page. Pilihan ini tersimpan di
-              perangkat Anda.
+              Pilih tema untuk semua halaman. Pilihan ini tersimpan di perangkat Anda.
             </p>
             <div className="theme-options" role="group" aria-label="Pilih tema warna">
               <button

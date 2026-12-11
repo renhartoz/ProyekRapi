@@ -71,7 +71,6 @@ export interface ExportProjectResult {
 }
 
 export type Page =
-  | 'landing'
   | 'dashboard'
   | 'create'
   | 'plans'
