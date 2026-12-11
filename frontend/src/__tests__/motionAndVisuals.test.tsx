@@ -241,6 +241,51 @@ describe('meshGeometry', () => {
     expect(yCorner?.y).not.toBeCloseTo(baseCorner?.y ?? 0, 2)
     expect(scrollCorner?.y).not.toBeCloseTo(baseCorner?.y ?? 0, 2)
   })
+
+  it('sanitizes 0x0 and non-finite NaN/Infinity inputs into finite coordinates and depthFactor values', () => {
+    const zeroScale = computeViewportScale(0, 0)
+    expect(Number.isFinite(zeroScale.scale)).toBe(true)
+    expect(zeroScale.scale).toBeGreaterThan(0)
+    expect(Number.isFinite(zeroScale.amplitude)).toBe(true)
+    expect(zeroScale.cols).toBe(14)
+    expect(zeroScale.rows).toBe(8)
+
+    const nonFiniteScale = computeViewportScale(Number.NaN, Number.POSITIVE_INFINITY)
+    expect(Number.isFinite(nonFiniteScale.scale)).toBe(true)
+    expect(Number.isFinite(nonFiniteScale.amplitude)).toBe(true)
+
+    const zeroProjection = projectRibbonLattice({
+      width: 0,
+      height: 0,
+      time: 0,
+      pointerX: 0,
+      pointerY: 0,
+      scrollY: 0,
+    })
+    const nanProjection = projectRibbonLattice({
+      width: Number.NaN,
+      height: Number.NEGATIVE_INFINITY,
+      time: Number.NaN,
+      pointerX: Number.POSITIVE_INFINITY,
+      pointerY: Number.NaN,
+      scrollY: Number.NaN,
+    })
+
+    for (const projection of [zeroProjection, nanProjection]) {
+      expect(projection.nodes.length).toBeGreaterThan(0)
+      expect(projection.edges.length).toBeGreaterThan(0)
+      for (const node of projection.nodes) {
+        expect(Number.isFinite(node.x)).toBe(true)
+        expect(Number.isFinite(node.y)).toBe(true)
+        expect(Number.isFinite(node.z)).toBe(true)
+        expect(Number.isFinite(node.depthFactor)).toBe(true)
+      }
+      for (const edge of projection.edges) {
+        expect(Number.isFinite(edge.avgZ)).toBe(true)
+        expect(Number.isFinite(edge.depthFactor)).toBe(true)
+      }
+    }
+  })
 })
 
 describe('GlacierMeshCanvas', () => {
@@ -385,6 +430,64 @@ describe('GlacierMeshCanvas', () => {
 
     expect(getComputedStyleSpy).toHaveBeenCalledTimes(2)
     expect(mockCtx.clearRect).toHaveBeenCalledTimes(2)
+  })
+
+  it('ignores synthetic pointermove events with undefined clientX/clientY without corrupting drawing with NaN', () => {
+    const mockCtx = createMockCanvasContext()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      mockCtx as unknown as CanvasRenderingContext2D,
+    )
+    const controller = createMockMediaQuery(false)
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => controller.mediaQuery),
+    )
+
+    let nextFrameId = 0
+    const rafCallbacks: FrameRequestCallback[] = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      rafCallbacks.push(callback)
+      return ++nextFrameId
+    })
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+
+    mount(<GlacierMeshCanvas />)
+
+    const initialFirstMove = mockCtx.moveTo.mock.calls[0] as [number, number]
+    mockCtx.moveTo.mockClear()
+    mockCtx.lineTo.mockClear()
+    mockCtx.arc.mockClear()
+
+    act(() => {
+      const validPointerEvent = new Event('pointermove')
+      Object.defineProperty(validPointerEvent, 'clientX', { value: 1200 })
+      Object.defineProperty(validPointerEvent, 'clientY', { value: 760 })
+      window.dispatchEvent(validPointerEvent)
+      window.dispatchEvent(new Event('pointermove'))
+      const tick = rafCallbacks.shift()
+      tick?.(performance.now() + 16)
+    })
+
+    expect(mockCtx.moveTo).toHaveBeenCalled()
+    expect(mockCtx.lineTo).toHaveBeenCalled()
+    expect(mockCtx.arc).toHaveBeenCalled()
+
+    const afterFirstMove = mockCtx.moveTo.mock.calls[0] as [number, number]
+    expect(afterFirstMove[0]).not.toBeCloseTo(initialFirstMove[0], 3)
+
+    for (const [x, y] of mockCtx.moveTo.mock.calls as [number, number][]) {
+      expect(Number.isFinite(x)).toBe(true)
+      expect(Number.isFinite(y)).toBe(true)
+    }
+    for (const [x, y] of mockCtx.lineTo.mock.calls as [number, number][]) {
+      expect(Number.isFinite(x)).toBe(true)
+      expect(Number.isFinite(y)).toBe(true)
+    }
+    for (const [x, y, radius] of mockCtx.arc.mock.calls as [number, number, number][]) {
+      expect(Number.isFinite(x)).toBe(true)
+      expect(Number.isFinite(y)).toBe(true)
+      expect(Number.isFinite(radius)).toBe(true)
+    }
   })
 })
 

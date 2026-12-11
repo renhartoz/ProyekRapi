@@ -30,13 +30,17 @@ export interface RibbonLatticeParams {
   scrollY: number
 }
 
+function finiteOr(value: number, fallback: number): number {
+  return Number.isFinite(value) ? value : fallback
+}
+
 function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value))
+  return Math.max(min, Math.min(max, finiteOr(value, min)))
 }
 
 export function computeViewportScale(width: number, height: number): ViewportMeshScale {
-  const safeWidth = Math.max(width, 1)
-  const safeHeight = Math.max(height, 1)
+  const safeWidth = Math.max(finiteOr(width, 1), 1)
+  const safeHeight = Math.max(finiteOr(height, 1), 1)
 
   if (safeWidth < 768) {
     return {
@@ -59,7 +63,12 @@ export function projectRibbonLattice(params: RibbonLatticeParams): {
   nodes: ProjectedNode[]
   edges: DepthSortedEdge[]
 } {
-  const { width, height, time, pointerX, pointerY, scrollY } = params
+  const width = Math.max(finiteOr(params.width, 1), 1)
+  const height = Math.max(finiteOr(params.height, 1), 1)
+  const time = finiteOr(params.time, 0)
+  const pointerX = finiteOr(params.pointerX, 0)
+  const pointerY = finiteOr(params.pointerY, 0)
+  const scrollY = finiteOr(params.scrollY, 0)
   const { scale, amplitude, cols, rows } = computeViewportScale(width, height)
 
   const clampedPointerX = clamp(pointerX, -1.5, 1.5)

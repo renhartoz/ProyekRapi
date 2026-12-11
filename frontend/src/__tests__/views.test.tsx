@@ -331,6 +331,77 @@ describe('WorkspaceView', () => {
       'Transkrip demo proyek.',
     )
   })
+
+  it('resets expanded .spec-accordion disclosures when projectResult.job_id changes', () => {
+    const initialResult = createSampleProjectResult({
+      job_id: 'job_first',
+      security_report: {
+        scanned_files_count: 5,
+        safe_files: ['src/index.ts'],
+        blocked_sensitive_files: ['.env'],
+      },
+      audio_transcript: 'Transkrip awal.',
+    })
+    const updatedResult = createSampleProjectResult({
+      job_id: 'job_second',
+      security_report: {
+        scanned_files_count: 6,
+        safe_files: ['src/app.ts'],
+        blocked_sensitive_files: ['.env.local'],
+      },
+      audio_transcript: 'Transkrip terbaru.',
+    })
+
+    const renderWorkspace = (result: ProjectResult) => (
+      <WorkspaceView
+        projectResult={result}
+        activeTab="business"
+        activeSection="sec_1"
+        sectionDrafts={{ sec_1: 'Konten otomatis terverifikasi.' }}
+        clarificationDrafts={{}}
+        readmeDraft="# Demo Repo"
+        showAllSafeFiles={false}
+        isExporting={false}
+        isSubmittingClarification={false}
+        downloadUrls={null}
+        notice=""
+        unreadCount={0}
+        profileImageUrl=""
+        onNavigate={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onTabChange={vi.fn()}
+        onSectionSelect={vi.fn()}
+        onSectionDraftChange={vi.fn()}
+        onClarificationDraftChange={vi.fn()}
+        onReadmeChange={vi.fn()}
+        onToggleSafeFiles={vi.fn()}
+        onExport={vi.fn()}
+        onRegenerateWithClarification={vi.fn()}
+        onNoticeChange={vi.fn()}
+      />
+    )
+
+    const host = mount(renderWorkspace(initialResult))
+    const getTriggers = () =>
+      Array.from(host.querySelectorAll('.spec-accordion-trigger')) as HTMLButtonElement[]
+
+    act(() => {
+      getTriggers()[0]?.click()
+      getTriggers()[1]?.click()
+    })
+
+    expect(getTriggers()[0]?.getAttribute('aria-expanded')).toBe('true')
+    expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('true')
+    expect(host.querySelectorAll('.spec-accordion-body')).toHaveLength(2)
+
+    act(() => {
+      root?.render(renderWorkspace(updatedResult))
+    })
+
+    expect(getTriggers()[0]?.getAttribute('aria-expanded')).toBe('false')
+    expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('false')
+    expect(host.querySelectorAll('.spec-accordion-body')).toHaveLength(0)
+  })
 })
 
 describe('GeneratingView', () => {
@@ -595,9 +666,9 @@ describe('PortalViews', () => {
   })
 
   it('opens Architecture & Pipeline Specification Matrix modal on dashboard and closes on Escape', () => {
-    const host = mount(
+    const renderDashboard = (page: 'dashboard' | 'plans' = 'dashboard') => (
       <PortalViews
-        page="dashboard"
+        page={page}
         theme="light"
         selectedPlan="project"
         profileName="Tester"
@@ -620,21 +691,27 @@ describe('PortalViews', () => {
         onProfileImageError={vi.fn()}
         onProfileSave={vi.fn()}
         onNoticeChange={vi.fn()}
-      />,
+      />
     )
+
+    const host = mount(renderDashboard('dashboard'))
 
     expect(host.querySelector('.portal-welcome .editorial-thumb svg')).not.toBeNull()
     expect(host.querySelector('[role="dialog"]')).toBeNull()
 
     const specTrigger = host.querySelector('.spec-toggle-pill') as HTMLButtonElement
     act(() => {
+      specTrigger.focus()
       specTrigger.click()
     })
 
     const dialog = host.querySelector('[role="dialog"]')
+    const closeButton = host.querySelector('.modal-close-button') as HTMLButtonElement
     expect(dialog).not.toBeNull()
     expect(dialog?.getAttribute('aria-modal')).toBe('true')
     expect(dialog?.getAttribute('aria-labelledby')).toBe('spec-modal-title')
+    expect(dialog?.contains(closeButton)).toBe(true)
+    expect(document.activeElement).toBe(closeButton)
     expect(dialog?.textContent).toContain('Security Layer')
     expect(dialog?.textContent).toContain('RAG Retrieval')
     expect(dialog?.textContent).toContain('Hybrid Guardrails')
@@ -645,19 +722,64 @@ describe('PortalViews', () => {
     expect(dialog?.textContent).toContain('NASA_SPACE_APPS')
     expect(dialog?.textContent).toContain('CLIENT_HANDOVER')
 
+    const forwardTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    act(() => {
+      window.dispatchEvent(forwardTab)
+    })
+    expect(forwardTab.defaultPrevented).toBe(true)
+    expect(dialog?.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toBe(closeButton)
+
+    const backwardTab = new KeyboardEvent('keydown', {
+      key: 'Tab',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    act(() => {
+      window.dispatchEvent(backwardTab)
+    })
+    expect(backwardTab.defaultPrevented).toBe(true)
+    expect(dialog?.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toBe(closeButton)
+
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     })
     expect(host.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(specTrigger)
+
+    act(() => {
+      specTrigger.click()
+    })
+    const reopenedCloseButton = host.querySelector('.modal-close-button') as HTMLButtonElement
+    expect(document.activeElement).toBe(reopenedCloseButton)
+    act(() => {
+      reopenedCloseButton.click()
+    })
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(specTrigger)
+
+    act(() => {
+      specTrigger.click()
+    })
+    const backdrop = host.querySelector('.spec-modal-backdrop') as HTMLDivElement
+    expect(document.activeElement).toBe(host.querySelector('.modal-close-button'))
+    act(() => {
+      backdrop.click()
+    })
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+    expect(document.activeElement).toBe(specTrigger)
 
     act(() => {
       specTrigger.click()
     })
     expect(host.querySelector('[role="dialog"]')).not.toBeNull()
     act(() => {
-      ;(host.querySelector('.modal-close-button') as HTMLButtonElement).click()
+      root?.render(renderDashboard('plans'))
     })
     expect(host.querySelector('[role="dialog"]')).toBeNull()
+    expect(host.querySelector('.spec-toggle-pill')).toBeNull()
   })
 
   it('renders live history entries and opens clicked session', () => {

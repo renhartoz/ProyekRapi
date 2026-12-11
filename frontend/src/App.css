@@ -398,38 +398,6 @@ button:disabled {
   padding: clamp(20px, 4vw, 48px);
 }
 
-.landing-circuit-art {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  opacity: 0.08;
-  pointer-events: none;
-}
-
-.landing-circuit-glow {
-  display: none;
-}
-
-.landing-logo-button:has(.landing-logo) {
-  position: relative;
-  padding: 22px 38px;
-  background-color: var(--color-surface-card);
-  color: var(--color-text-primary);
-  box-shadow: var(--shadow-brutal);
-}
-
-.landing-logo-button:has(.landing-logo):hover:not(:disabled) {
-  background-color: var(--color-surface-elevated);
-}
-
-.landing-logo {
-  display: block;
-  max-width: min(260px, 64vw);
-  height: auto;
-}
-
 .landing-hero-plate {
   width: min(1040px, 100%);
   border: 1px solid var(--color-border-ink);
@@ -612,64 +580,6 @@ button:disabled {
   color: var(--color-text-muted);
   line-height: 1.6;
   max-width: 56ch;
-}
-
-.welcome-visual {
-  position: relative;
-  min-height: 200px;
-  display: grid;
-  place-items: center;
-}
-
-.visual-orbit {
-  position: absolute;
-  border: 1px solid var(--color-border-ink);
-  border-radius: var(--radius-structural);
-  pointer-events: none;
-}
-
-.orbit-one {
-  width: 210px;
-  height: 190px;
-  background-color: var(--color-surface-elevated);
-}
-
-.orbit-two {
-  width: 190px;
-  height: 210px;
-  border-color: var(--color-accent-primary);
-}
-
-.visual-document {
-  position: relative;
-  z-index: 1;
-  width: 168px;
-  padding: 20px;
-  border: 1px solid var(--color-border-ink);
-  border-radius: var(--radius-structural);
-  background-color: var(--color-surface-card);
-  box-shadow: var(--shadow-brutal);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  color: var(--color-accent-primary);
-}
-
-.visual-document span {
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--color-text-primary);
-}
-
-.visual-document i {
-  display: block;
-  height: 6px;
-  background-color: var(--color-border-ink);
-}
-
-.visual-glow {
-  display: none;
 }
 
 .portal-card {
@@ -1335,6 +1245,7 @@ button:disabled {
 .help-panel code {
   padding: 1px 5px;
   border: 1px solid var(--color-border-ink);
+  border-radius: var(--radius-structural);
   background-color: var(--color-surface-card);
   color: var(--color-text-primary);
   font-size: 0.8rem;
@@ -1703,23 +1614,6 @@ button:disabled {
   color: var(--color-text-muted);
 }
 
-.progress-orbit {
-  position: relative;
-  width: 68px;
-  height: 68px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--color-border-ink);
-  border-radius: var(--radius-structural);
-  background-color: var(--color-surface-elevated);
-  color: var(--color-accent-primary);
-}
-
-.orbit-spark {
-  position: absolute;
-}
-
-.orbit-spinner,
 .generation-step.active > span svg {
   animation: spin 1.2s linear infinite;
 }
@@ -2287,6 +2181,12 @@ button:disabled {
 
 .clarification-submit {
   align-self: flex-start;
+  white-space: normal;
+  text-align: center;
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 10px 18px;
 }
 
 .spec-modal-backdrop {
@@ -2467,6 +2367,18 @@ button:disabled {
   .notification-arrow {
     justify-self: start;
   }
+
+  .generate-button,
+  .export-button,
+  .clarification-submit,
+  .landing-logo-button {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding-block: 10px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2476,7 +2388,6 @@ button:disabled {
   .svg-loop-drift,
   .svg-loop-pulse,
   .svg-loop-trace,
-  .orbit-spinner,
   .generation-step.active > span svg {
     animation: none !important;
     transition: none !important;

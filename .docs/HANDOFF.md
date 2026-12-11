@@ -139,17 +139,17 @@
   - Built a full-viewport 3D HTML5 Canvas parametric folded ribbon / point-lattice background with pure unit-tested projection math (`meshGeometry.ts`), HiDPI scaling, depth sorting, responsive mobile scaling, live CSS variable sync, `pointer-events: none`, and `prefers-reduced-motion` static single-frame fallback.
   - Added `2px`-stroke semantic SVG vector illustrations (`CodeToPitchIllustration`, `PipelineOrbitIllustration`) framed in `18px`-radius containers.
 - **Stylesheet & Bundle Overhaul (`frontend/src/App.css`):**
-  - Replaced the legacy rainbow-glow stylesheet with a compact neo-editorial token-driven stylesheet (`5,483` lines -> `2,518` lines), cutting built CSS from `87.4 kB` to `46.39 kB` (`7.80 kB` gzip) and dropping `~550 KB` of legacy PNG/circuit assets from `dist/assets/`.
+  - Replaced the legacy rainbow-glow stylesheet with a compact neo-editorial token-driven stylesheet (`5,483` lines -> `2,429` lines), cutting built CSS from `87.4 kB` to `44.95 kB` (`7.57 kB` gzip) and dropping `~550 KB` of legacy PNG/circuit assets from `dist/assets/`.
   - Confirmed 0 hardcoded hex/rgb/hsl color literals in `frontend/src/` outside `frontend/src/index.css`, and 0 legacy `rainbow-border-rotate`, `circuit-rainbow-pulse`, `rainbow-interactive`, or `spotlight-surface` styling classes in application code.
 - **Editorial View Refinement & Collapsible Specification Matrices (`frontend/src/features/`):**
   - Added `SpecMatrixModal` on Dashboard (`PortalViews.tsx`), `#template-outline-matrix` on `CreateProjectView.tsx`, and `.spec-accordion` disclosures on `WorkspaceView.tsx` while preserving all `.docs/guide.md` API contracts, uppercase autonomy modes, uppercase template IDs, and existing E2E DOM hooks.
 - **Verification & Policy Audit:**
   - **Static Policy Audit:** 0 hardcoded hex/rgb/hsl color literals across all 18 non-test files in `frontend/src/` (excluding `frontend/src/index.css`); across all 25 files in `frontend/src/`, 0 prose comments (only tool directives `// @vitest-environment jsdom` and `/// <reference types="vite/client" />`), 0 `console.*`, 0 `dangerouslySetInnerHTML`, and 0 `any` annotations; across all 33 `.py` files in `backend/`, 0 comments, 0 docstrings, and 0 `print()` calls; 0 secrets or build artifacts tracked in `git ls-files` (`102` tracked files).
-  - **Frontend (`frontend/`):** `npm run typecheck` clean, `npm run lint` (`oxlint --type-aware`, 25 files / 104 rules) 0 warnings / 0 errors, `npm run format:check` clean, **86/86 `Vitest` tests passing** across 6 test files, `npm run build` clean (`dist/assets/index-66lVHkMY.css 46.39 kB`, `dist/assets/index-DThFCDCL.js 303.06 kB`).
+  - **Frontend (`frontend/`):** `npm run typecheck` clean, `npm run lint` (`oxlint --type-aware`, 25 files / 104 rules) 0 warnings / 0 errors, `npm run format:check` clean, **89/89 `Vitest` tests passing** across 6 test files, `npm run build` clean (`dist/assets/index-DRI4ZDyX.css 44.95 kB`, `dist/assets/index-JsAoRyyZ.js 304.15 kB`).
   - **Backend (`backend/`):** `uv lock --check` clean, **88/88 `pytest` tests passing**, `ruff check .` clean, `ruff format --check .` clean (33 files).
 
 ### Current Progress
-- Tasks 1–6 complete on branch `feat/glacier-cobalt-ui` with all static policy audits, frontend checks (86 Vitest), and backend checks (88 pytest) passing.
+- Tasks 1–6 complete on branch `feat/glacier-cobalt-ui` with all static policy audits, frontend checks (89 Vitest), and backend checks (88 pytest) passing.
 
 ### Blockers
 - None for code.

@@ -137,6 +137,7 @@ export function GlacierMeshCanvas() {
 
     const handlePointerMove = (event: PointerEvent) => {
       if (prefersReducedMotion) return
+      if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return
       targetPointerX = (event.clientX / Math.max(width, 1)) * 2 - 1
       targetPointerY = (event.clientY / Math.max(height, 1)) * 2 - 1
     }

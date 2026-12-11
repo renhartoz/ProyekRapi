@@ -129,6 +129,17 @@ export function WorkspaceView({
 }: WorkspaceViewProps) {
   const [showBlockedFiles, setShowBlockedFiles] = useState(false)
   const [showAudioTranscript, setShowAudioTranscript] = useState(false)
+  const [prevJobId, setPrevJobId] = useState(projectResult.job_id)
+
+  if (projectResult.job_id !== prevJobId) {
+    setPrevJobId(projectResult.job_id)
+    if (showBlockedFiles) {
+      setShowBlockedFiles(false)
+    }
+    if (showAudioTranscript) {
+      setShowAudioTranscript(false)
+    }
+  }
   const safeFiles = projectResult.security_report.safe_files ?? []
   const blockedFiles = projectResult.security_report.blocked_sensitive_files ?? []
   const businessSections = projectResult.outputs.business_sections

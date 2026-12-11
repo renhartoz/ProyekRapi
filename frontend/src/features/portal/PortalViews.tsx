@@ -91,10 +91,55 @@ interface SpecMatrixModalProps {
 }
 
 function SpecMatrixModal({ onClose }: SpecMatrixModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    closeButtonRef.current?.focus()
+  }, [])
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose()
+        return
+      }
+
+      if (event.key !== 'Tab') return
+
+      const dialog = dialogRef.current
+      if (!dialog) return
+
+      const focusableElements = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter(
+        (element) =>
+          !element.hasAttribute('disabled') && element.getAttribute('aria-hidden') !== 'true',
+      )
+
+      if (focusableElements.length === 0) {
+        event.preventDefault()
+        return
+      }
+
+      const firstElement = focusableElements[0]
+      const lastElement = focusableElements[focusableElements.length - 1]
+      const activeElement = document.activeElement as HTMLElement | null
+
+      if (event.shiftKey) {
+        if (!activeElement || !dialog.contains(activeElement) || activeElement === firstElement) {
+          event.preventDefault()
+          lastElement.focus()
+        }
+      } else if (
+        !activeElement ||
+        !dialog.contains(activeElement) ||
+        activeElement === lastElement
+      ) {
+        event.preventDefault()
+        firstElement.focus()
       }
     }
 
@@ -114,6 +159,7 @@ function SpecMatrixModal({ onClose }: SpecMatrixModalProps) {
       }}
     >
       <div
+        ref={dialogRef}
         className="spec-modal"
         role="dialog"
         aria-modal="true"
@@ -125,6 +171,7 @@ function SpecMatrixModal({ onClose }: SpecMatrixModalProps) {
             <h2 id="spec-modal-title">Spesifikasi Sistem ProyekRapi</h2>
           </div>
           <button
+            ref={closeButtonRef}
             className="modal-close-button"
             type="button"
             aria-label="Tutup spesifikasi sistem"
@@ -202,8 +249,10 @@ export function PortalViews({
   onNoticeChange,
 }: PortalViewsProps) {
   const profileImageInputRef = useRef<HTMLInputElement>(null)
+  const specTriggerRef = useRef<HTMLButtonElement>(null)
   const [showSpecModal, setShowSpecModal] = useState(false)
   const [prevPage, setPrevPage] = useState(page)
+  const wasSpecModalOpenRef = useRef(false)
   const closeSpecModal = useCallback(() => setShowSpecModal(false), [])
   const unreadCount = notifications.filter((notification) => notification.unread).length
 
@@ -213,6 +262,18 @@ export function PortalViews({
       setShowSpecModal(false)
     }
   }
+
+  useEffect(() => {
+    if (
+      wasSpecModalOpenRef.current &&
+      !showSpecModal &&
+      page === 'dashboard' &&
+      specTriggerRef.current?.isConnected
+    ) {
+      specTriggerRef.current.focus()
+    }
+    wasSpecModalOpenRef.current = showSpecModal
+  }, [page, showSpecModal])
 
   if (page === 'landing') {
     return (
@@ -287,6 +348,7 @@ export function PortalViews({
                   Buat dokumen baru <ArrowRight size={17} />
                 </button>
                 <button
+                  ref={specTriggerRef}
                   className="spec-toggle-pill"
                   type="button"
                   aria-haspopup="dialog"
