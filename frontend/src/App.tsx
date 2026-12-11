@@ -130,7 +130,7 @@ function buildGenerateNotifications(
 function App() {
   const [page, setPage] = useState<Page>('landing')
   const [theme, setTheme] = useState<Theme>(() =>
-    window.localStorage.getItem('proyeksi-rapi-theme') === 'light' ? 'light' : 'dark',
+    window.localStorage.getItem('proyeksi-rapi-theme') === 'dark' ? 'dark' : 'light',
   )
   const [template, setTemplate] = useState<TemplateType>('GEMASTIK')
   const [repoUrl, setRepoUrl] = useState('')
