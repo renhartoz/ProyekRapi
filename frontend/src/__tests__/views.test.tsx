@@ -845,6 +845,56 @@ describe('PortalViews', () => {
     })
     expect(onOpenHistoryItem).toHaveBeenCalledWith(sampleItem)
   })
+
+  it('renders dashboard feature cards with icon and label inside .feature-card-top and navigates on click', () => {
+    const onNavigate = vi.fn()
+    const host = mount(
+      <PortalViews
+        page="dashboard"
+        theme="light"
+        selectedPlan="project"
+        profileName="Tester"
+        profileEmail="tester@example.com"
+        profileRole=""
+        profileImageUrl=""
+        notifications={[]}
+        history={[]}
+        notice=""
+        onNavigate={onNavigate}
+        onThemeChange={vi.fn()}
+        onPlanSelect={vi.fn()}
+        onOpenNotification={vi.fn()}
+        onMarkAllNotificationsRead={vi.fn()}
+        onOpenHistoryItem={vi.fn()}
+        onProfileNameChange={vi.fn()}
+        onProfileEmailChange={vi.fn()}
+        onProfileRoleChange={vi.fn()}
+        onProfileImageChange={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onProfileSave={vi.fn()}
+        onNoticeChange={vi.fn()}
+      />,
+    )
+
+    const featureCards = Array.from(host.querySelectorAll('.feature-card')) as HTMLButtonElement[]
+    expect(featureCards).toHaveLength(3)
+
+    for (const card of featureCards) {
+      const topRow = card.querySelector('.feature-card-top')
+      expect(topRow).not.toBeNull()
+      const directChildren = Array.from(topRow?.children ?? [])
+      expect(directChildren).toHaveLength(2)
+      expect(directChildren[0]?.classList.contains('feature-icon')).toBe(true)
+      expect(directChildren[1]?.classList.contains('feature-label')).toBe(true)
+    }
+
+    const createCard = featureCards.find((card) => card.textContent?.includes('Buat Dokumen'))
+    expect(createCard).toBeDefined()
+    act(() => {
+      createCard?.click()
+    })
+    expect(onNavigate).toHaveBeenCalledWith('create')
+  })
 })
 
 describe('App end-to-end state coordination', () => {

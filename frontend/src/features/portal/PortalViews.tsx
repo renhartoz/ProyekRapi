@@ -373,10 +373,12 @@ export function PortalViews({
                   key={feature.id}
                   onClick={() => onNavigate(feature.id)}
                 >
-                  <span className="feature-icon">
-                    <Icon size={18} />
+                  <span className="feature-card-top">
+                    <span className="feature-icon">
+                      <Icon size={18} />
+                    </span>
+                    <span className="feature-label">{feature.label}</span>
                   </span>
-                  <span className="feature-label">{feature.label}</span>
                   <strong>{feature.title}</strong>
                   <span className="feature-description">{feature.description}</span>
                   <ArrowRight className="feature-arrow" size={15} />
