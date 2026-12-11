@@ -263,6 +263,16 @@ button:disabled {
   box-shadow: var(--shadow-brutal);
 }
 
+.top-nav-item.active:hover:not(:disabled),
+.document-tabs button.active:hover:not(:disabled),
+.section-nav button.active:hover:not(:disabled),
+.section-nav-item.active:hover:not(:disabled),
+.notification-button.active:hover:not(:disabled),
+.avatar-button.active:hover:not(:disabled) {
+  background-color: var(--color-accent-hover);
+  color: var(--color-on-accent);
+}
+
 .notification-indicator {
   position: absolute;
   top: -5px;
@@ -310,7 +320,8 @@ button:disabled {
 .plan-select-button:hover:not(:disabled),
 .profile-save-button:hover:not(:disabled),
 .landing-logo-button:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--color-accent-primary) 86%, var(--color-text-primary));
+  background-color: var(--color-accent-hover);
+  color: var(--color-on-accent);
   box-shadow: var(--shadow-brutal);
   transform: translate(-2px, -2px);
 }

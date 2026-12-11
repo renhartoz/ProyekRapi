@@ -9,6 +9,7 @@
   --color-text-primary: #090d16;
   --color-text-muted: #334155;
   --color-accent-primary: #155eef;
+  --color-accent-hover: #1e40af;
   --color-accent-light: #93c5fd;
   --color-accent-sky: #0284c7;
   --color-accent-royal: #2563eb;
@@ -41,6 +42,7 @@
   --color-text-primary: #090d16;
   --color-text-muted: #334155;
   --color-accent-primary: #155eef;
+  --color-accent-hover: #1e40af;
   --color-accent-light: #93c5fd;
   --color-accent-sky: #0284c7;
   --color-accent-royal: #2563eb;
@@ -80,6 +82,7 @@ html[data-theme='dark'] {
   --color-text-primary: #f4f7fb;
   --color-text-muted: #94a3b8;
   --color-accent-primary: #60a5fa;
+  --color-accent-hover: #93c5fd;
   --color-accent-light: #93c5fd;
   --color-on-accent: #070b14;
   --color-status-automate: #7dd3fc;

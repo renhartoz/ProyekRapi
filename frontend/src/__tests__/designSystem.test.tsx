@@ -177,4 +177,41 @@ describe('Glacier & Cobalt design system', () => {
     mount(<App />)
     expect(document.documentElement.dataset.theme).toBe('dark')
   })
+
+  it('defines --color-accent-hover in light and dark themes and preserves active pill hover contrast in App.css', () => {
+    const indexCss = readTextAsset('../index.css')
+    const appCss = readTextAsset('../App.css')
+
+    const themeMatch = indexCss.match(/@theme\s*\{([\s\S]*?)\}/)
+    const rootMatch = indexCss.match(/:root\s*\{([\s\S]*?)\}/)
+    const darkMatch = indexCss.match(/html\[data-theme='dark'\]\s*\{([\s\S]*?)\}/)
+
+    expect(themeMatch?.[1]).toMatch(/--color-accent-hover:\s*#1e40af;/)
+    expect(rootMatch?.[1]).toMatch(/--color-accent-hover:\s*#1e40af;/)
+    expect(darkMatch?.[1]).toMatch(/--color-accent-hover:\s*#93c5fd;/)
+
+    const activeHoverRuleMatch = appCss.match(
+      /\.top-nav-item\.active:hover:not\(:disabled\),[\s\S]*?\.avatar-button\.active:hover:not\(:disabled\)[^{]*\{([\s\S]*?)\}/,
+    )
+
+    expect(activeHoverRuleMatch).not.toBeNull()
+    expect(activeHoverRuleMatch?.[0]).toContain('.top-nav-item.active:hover:not(:disabled)')
+    expect(activeHoverRuleMatch?.[0]).toContain('.document-tabs button.active:hover:not(:disabled)')
+    expect(activeHoverRuleMatch?.[0]).toContain('.section-nav button.active:hover:not(:disabled)')
+    expect(activeHoverRuleMatch?.[0]).toContain('.section-nav-item.active:hover:not(:disabled)')
+    expect(activeHoverRuleMatch?.[0]).toContain('.notification-button.active:hover:not(:disabled)')
+    expect(activeHoverRuleMatch?.[0]).toContain('.avatar-button.active:hover:not(:disabled)')
+    expect(activeHoverRuleMatch?.[1]).toMatch(/background-color:\s*var\(--color-accent-hover\);/)
+    expect(activeHoverRuleMatch?.[1]).toMatch(/color:\s*var\(--color-on-accent\);/)
+
+    const ctaHoverRuleMatch = appCss.match(
+      /\.generate-button:hover:not\(:disabled\),[\s\S]*?\.landing-logo-button:hover:not\(:disabled\)[^{]*\{([\s\S]*?)\}/,
+    )
+    expect(ctaHoverRuleMatch).not.toBeNull()
+    expect(ctaHoverRuleMatch?.[1]).toMatch(/background-color:\s*var\(--color-accent-hover\);/)
+    expect(ctaHoverRuleMatch?.[1]).toMatch(/color:\s*var\(--color-on-accent\);/)
+
+    expect(appCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+    expect(appCss).not.toMatch(/\b(?:rgb|hsl)a?\(/i)
+  })
 })
