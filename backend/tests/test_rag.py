@@ -6,7 +6,7 @@ import pytest
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
-from app.services.rag import RAGEngine
+from app.services.rag import RAGEngine, _GeminiEmbeddingFunction
 
 
 def test_chunk_text_splits_around_3000_chars_with_overlap(tmp_path: Path) -> None:
@@ -146,7 +146,7 @@ def test_gemini_provider_sanitizes_http_error_message(
     )
     request = httpx.Request(
         "POST",
-        "https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:batchEmbedContents",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents",
     )
 
     with patch(
@@ -167,3 +167,90 @@ def test_gemini_provider_sanitizes_http_error_message(
     assert exc_info.value.message == "Embedding provider request failed."
     assert "upstream internal trace leaked" not in exc_info.value.message
     assert "Embedding provider request failed" in caplog.text
+
+
+def test_ephemeral_chroma_mode_does_not_create_chroma_dir(tmp_path: Path) -> None:
+    missing_dir = tmp_path / "must_not_be_created"
+    settings = Settings(
+        _env_file=None,
+        chroma_mode="ephemeral",
+        chroma_dir=str(missing_dir),
+        embedding_provider="gemini",
+        gemini_api_key="test-gemini-key",
+    )
+
+    def fake_post(url: str, **kwargs: object) -> MagicMock:
+        assert url.endswith("/models/gemini-embedding-001:batchEmbedContents")
+        payload = kwargs["json"]
+        assert isinstance(payload, dict)
+        requests_list = payload["requests"]
+        assert isinstance(requests_list, list)
+        assert requests_list[0]["model"] == "models/gemini-embedding-001"
+        assert requests_list[0]["output_dimensionality"] == 768
+        response = MagicMock()
+        response.raise_for_status = MagicMock()
+        response.json.return_value = {
+            "embeddings": [{"values": [0.2, 0.3, 0.4, 0.5]} for _ in requests_list]
+        }
+        return response
+
+    with patch("app.services.rag.httpx.post", side_effect=fake_post):
+        engine = RAGEngine(settings=settings)
+        assert not missing_dir.exists()
+        count = engine.index_project(
+            job_id="job_ephemeral",
+            safe_files={"app/main.py": "def health(): return {'status': 'ok'}"},
+            repo_summary="FastAPI backend.",
+            business_context="Cloud deployment.",
+        )
+        assert count >= 3
+        hits = engine.query("job_ephemeral", "health endpoint", top_k=2)
+        assert len(hits) >= 1
+        engine.cleanup_collection("job_ephemeral")
+
+
+def test_custom_gemini_embedding_model_override_and_safe_config(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        chroma_mode="ephemeral",
+        chroma_dir=str(tmp_path / "unused"),
+        embedding_provider="gemini",
+        gemini_api_key="secret-gemini-key",
+        gemini_embedding_model="gemini-embedding-exp-03-07",
+    )
+
+    def fake_post(url: str, **kwargs: object) -> MagicMock:
+        assert url == (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            "gemini-embedding-exp-03-07:batchEmbedContents"
+        )
+        payload = kwargs["json"]
+        assert isinstance(payload, dict)
+        requests_list = payload["requests"]
+        assert isinstance(requests_list, list)
+        assert requests_list[0]["model"] == "models/gemini-embedding-exp-03-07"
+        assert requests_list[0]["output_dimensionality"] == 768
+        response = MagicMock()
+        response.raise_for_status = MagicMock()
+        response.json.return_value = {
+            "embeddings": [{"values": [0.1, 0.2, 0.3, 0.4]} for _ in requests_list]
+        }
+        return response
+
+    with patch("app.services.rag.httpx.post", side_effect=fake_post):
+        engine = RAGEngine(settings=settings)
+        count = engine.index_project(
+            job_id="job_custom_model",
+            safe_files={"app.py": "x = 1"},
+            repo_summary="Summary.",
+            business_context="Context.",
+        )
+        assert count == 3
+        engine.cleanup_collection("job_custom_model")
+
+    embed_fn = _GeminiEmbeddingFunction(api_key="secret-gemini-key", model="custom-model")
+    config = embed_fn.get_config()
+    assert config == {"model": "custom-model"}
+    assert "api_key" not in config
+    rebuilt = _GeminiEmbeddingFunction.build_from_config(config)
+    assert rebuilt.get_config() == {"model": "custom-model"}

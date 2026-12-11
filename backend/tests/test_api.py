@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
@@ -599,3 +600,39 @@ async def test_pipeline_cold_get_rag_initializes_once_off_event_loop_under_concu
     assert init_threads[0] != event_loop_thread_id
     assert all(result is created_instances[0] for result in results)
     assert cached is created_instances[0]
+
+
+def test_root_probe_and_cors_origin_regex(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        cors_origins="https://proyekrapi.vercel.app",
+        cors_origin_regex=r"^https://proyekrapi-[a-z0-9-]+\.vercel\.app$",
+    )
+    app = create_app(settings=settings)
+    with TestClient(app) as client:
+        root_resp = client.get("/")
+        assert root_resp.status_code == 200
+        assert root_resp.json() == {"service": "proyekrapi-api", "status": "ok"}
+
+        preview_resp = client.options(
+            "/api/v1/projects/generate",
+            headers={
+                "Origin": "https://proyekrapi-git-main.vercel.app",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert preview_resp.status_code == 200
+        assert (
+            preview_resp.headers.get("access-control-allow-origin")
+            == "https://proyekrapi-git-main.vercel.app"
+        )
+
+        blocked_resp = client.options(
+            "/api/v1/projects/generate",
+            headers={
+                "Origin": "https://evil.example.com",
+                "Access-Control-Request-Method": "POST",
+            },
+        )
+        assert blocked_resp.headers.get("access-control-allow-origin") is None

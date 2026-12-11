@@ -14,6 +14,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.cors_origins_list,
+        allow_origin_regex=resolved_settings.cors_origin_regex.strip() or None,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
     )
@@ -22,6 +23,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.exporter = DocumentExporter(settings=resolved_settings)
     register_error_handlers(application)
     application.include_router(router, prefix="/api/v1")
+
+    @application.get("/")
+    async def root_health() -> dict[str, str]:
+        return {"service": "proyekrapi-api", "status": "ok"}
+
     return application
 
 

@@ -31,6 +31,16 @@ def test_settings_defaults_without_ollama(monkeypatch: pytest.MonkeyPatch) -> No
     assert settings.cors_origins_list == ["http://localhost:3000"]
 
 
+def test_settings_vercel_deployment_defaults() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.cors_origin_regex == ""
+    assert settings.chroma_mode == "persistent"
+    assert settings.gemini_embedding_model == "gemini-embedding-001"
+    assert settings.export_storage == "local"
+    assert settings.blob_read_write_token == ""
+    assert settings.blob_store_id == ""
+
+
 def test_generate_response_matches_guide_contract() -> None:
     payload = GenerateProjectResponse(
         job_id="job_98765abc",

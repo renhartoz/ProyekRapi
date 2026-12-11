@@ -19,9 +19,9 @@ from app.core.exceptions import AppError, ErrorCode
 
 logger = logging.getLogger(__name__)
 
-GEMINI_BATCH_EMBED_URL: str = (
-    "https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:batchEmbedContents"
-)
+GEMINI_API_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/models"
+DEFAULT_GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+GEMINI_OUTPUT_DIMENSIONALITY: int = 768
 GEMINI_EMBED_BATCH_SIZE: int = 100
 UPSERT_BATCH_SIZE: int = 200
 CHUNK_SIZE: int = 3000
@@ -38,27 +38,31 @@ class RetrievedChunk:
 
 class _GeminiEmbeddingFunction(EmbeddingFunction[Documents]):
     _api_key: str
+    _model: str
 
-    def __init__(self, api_key: str) -> None:
+    def __init__(self, api_key: str, model: str = DEFAULT_GEMINI_EMBEDDING_MODEL) -> None:
         self._api_key = api_key
+        self._model = model.strip() or DEFAULT_GEMINI_EMBEDDING_MODEL
 
     def __call__(self, input: Documents) -> Embeddings:
         vectors: list[list[float]] = []
         items = list(input)
+        embed_url = f"{GEMINI_API_BASE_URL}/{self._model}:batchEmbedContents"
         for start in range(0, len(items), GEMINI_EMBED_BATCH_SIZE):
             batch = items[start : start + GEMINI_EMBED_BATCH_SIZE]
             payload = {
                 "requests": [
                     {
-                        "model": "models/text-embedding-004",
+                        "model": f"models/{self._model}",
                         "content": {"parts": [{"text": text}]},
+                        "output_dimensionality": GEMINI_OUTPUT_DIMENSIONALITY,
                     }
                     for text in batch
                 ]
             }
             try:
                 response = httpx.post(
-                    GEMINI_BATCH_EMBED_URL,
+                    embed_url,
                     headers={"x-goog-api-key": self._api_key},
                     json=payload,
                     timeout=30.0,
@@ -83,11 +87,14 @@ class _GeminiEmbeddingFunction(EmbeddingFunction[Documents]):
         return "gemini"
 
     def get_config(self) -> dict[str, Any]:
-        return {}
+        return {"model": self._model}
 
     @staticmethod
     def build_from_config(config: dict[str, Any]) -> "_GeminiEmbeddingFunction":
-        return _GeminiEmbeddingFunction(api_key=str(config.get("api_key", "")))
+        return _GeminiEmbeddingFunction(
+            api_key=str(config.get("api_key", "")),
+            model=str(config.get("model", DEFAULT_GEMINI_EMBEDDING_MODEL)),
+        )
 
     @staticmethod
     def validate_config(config: dict[str, Any]) -> None:
@@ -107,11 +114,15 @@ class RAGEngine:
             chunk_overlap=CHUNK_OVERLAP,
         )
         self._embedding_function = self._build_embedding_function(settings)
-        Path(settings.chroma_dir).mkdir(parents=True, exist_ok=True)
-        self._client = chromadb.PersistentClient(
-            path=settings.chroma_dir,
-            settings=chromadb.config.Settings(anonymized_telemetry=False),
-        )
+        chroma_settings = chromadb.config.Settings(anonymized_telemetry=False)
+        if settings.chroma_mode == "ephemeral":
+            self._client = chromadb.EphemeralClient(settings=chroma_settings)
+        else:
+            Path(settings.chroma_dir).mkdir(parents=True, exist_ok=True)
+            self._client = chromadb.PersistentClient(
+                path=settings.chroma_dir,
+                settings=chroma_settings,
+            )
 
     def _build_embedding_function(self, settings: Settings) -> EmbeddingFunction[Documents]:
         if settings.embedding_provider == "gemini":
@@ -121,7 +132,10 @@ class RAGEngine:
                     ErrorCode.INTERNAL_SERVER_ERROR,
                     "GEMINI_API_KEY is required when embedding_provider is 'gemini'.",
                 )
-            return _GeminiEmbeddingFunction(api_key=settings.gemini_api_key)
+            return _GeminiEmbeddingFunction(
+                api_key=settings.gemini_api_key,
+                model=settings.gemini_embedding_model.strip() or DEFAULT_GEMINI_EMBEDDING_MODEL,
+            )
         return DefaultEmbeddingFunction()
 
     def _collection_name(self, job_id: str) -> str:
