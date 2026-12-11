@@ -1,6 +1,8 @@
+import { useState, type ReactNode } from 'react'
 import {
   AudioLines,
   Check,
+  ChevronDown,
   CircleAlert,
   Download,
   FileCode2,
@@ -11,6 +13,7 @@ import {
   LockKeyhole,
   ShieldCheck,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 import { AppHeader } from '../../components/AppHeader'
 import {
@@ -20,6 +23,55 @@ import {
 } from '../../lib/projectHelpers'
 import { isMockApi } from '../../services/projectApi'
 import type { DocumentTab, ExportProjectResult, Page, ProjectResult } from '../../types'
+
+interface SpecAccordionProps {
+  title: string
+  icon: LucideIcon
+  badge: string | number
+  isOpen: boolean
+  controlsId: string
+  onToggle: () => void
+  children: ReactNode
+}
+
+function SpecAccordion({
+  title,
+  icon: Icon,
+  badge,
+  isOpen,
+  controlsId,
+  onToggle,
+  children,
+}: SpecAccordionProps) {
+  return (
+    <section className="spec-accordion">
+      <button
+        className="spec-accordion-trigger"
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={controlsId}
+        onClick={onToggle}
+      >
+        <span className="inline-flex items-center gap-2 text-[0.9rem]">
+          <Icon size={16} />
+          {title}
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="status-pill">{badge}</span>
+          <ChevronDown
+            size={15}
+            className={isOpen ? 'rotate-180 transition-transform' : 'transition-transform'}
+          />
+        </span>
+      </button>
+      {isOpen && (
+        <div className="spec-accordion-body" id={controlsId}>
+          {children}
+        </div>
+      )}
+    </section>
+  )
+}
 
 export interface WorkspaceViewProps {
   projectResult: ProjectResult
@@ -34,7 +86,7 @@ export interface WorkspaceViewProps {
   downloadUrls: ExportProjectResult['download_urls'] | null
   notice: string
   unreadCount: number
-  logoSrc: string
+  logoSrc?: string
   profileImageUrl: string
   onNavigate: (page: Page) => void
   onProfileImageError: () => void
@@ -62,7 +114,6 @@ export function WorkspaceView({
   downloadUrls,
   notice,
   unreadCount,
-  logoSrc,
   profileImageUrl,
   onNavigate,
   onProfileImageError,
@@ -76,6 +127,8 @@ export function WorkspaceView({
   onRegenerateWithClarification,
   onNoticeChange,
 }: WorkspaceViewProps) {
+  const [showBlockedFiles, setShowBlockedFiles] = useState(false)
+  const [showAudioTranscript, setShowAudioTranscript] = useState(false)
   const safeFiles = projectResult.security_report.safe_files ?? []
   const blockedFiles = projectResult.security_report.blocked_sensitive_files ?? []
   const businessSections = projectResult.outputs.business_sections
@@ -90,12 +143,11 @@ export function WorkspaceView({
         activePage="workspace"
         onNavigate={onNavigate}
         unreadCount={unreadCount}
-        logoSrc={logoSrc}
         profileImageUrl={profileImageUrl}
         onProfileImageError={onProfileImageError}
         workspaceActions={
           <button
-            className="export-button rainbow-interactive"
+            className="export-button"
             type="button"
             onClick={onExport}
             disabled={isExporting || isSubmittingClarification}
@@ -138,12 +190,7 @@ export function WorkspaceView({
               </a>
             </span>
           )}
-          <button
-            className="rainbow-interactive"
-            type="button"
-            onClick={() => onNoticeChange('')}
-            aria-label="Tutup notifikasi"
-          >
+          <button type="button" onClick={() => onNoticeChange('')} aria-label="Tutup notifikasi">
             <X size={14} />
           </button>
         </div>
@@ -196,7 +243,7 @@ export function WorkspaceView({
                 </div>
                 {safeFiles.length > 4 && (
                   <button
-                    className="safe-list-toggle rainbow-interactive"
+                    className="safe-list-toggle"
                     type="button"
                     onClick={onToggleSafeFiles}
                     aria-expanded={showAllSafeFiles}
@@ -215,13 +262,14 @@ export function WorkspaceView({
             )}
           </section>
 
-          <section className="context-section">
-            <div className="context-section-heading">
-              <h3>
-                <FolderLock size={16} /> Berkas Diblokir
-              </h3>
-              <span>{blockedFiles.length}</span>
-            </div>
+          <SpecAccordion
+            title="Berkas Sensitif Diblokir"
+            icon={FolderLock}
+            badge={blockedFiles.length}
+            isOpen={showBlockedFiles}
+            controlsId="blocked-files-disclosure"
+            onToggle={() => setShowBlockedFiles((open) => !open)}
+          >
             {blockedFiles.length > 0 ? (
               <div className="blocked-list">
                 {blockedFiles.map((file) => (
@@ -234,12 +282,16 @@ export function WorkspaceView({
             ) : (
               <p className="safe-empty-summary">Tidak ada berkas sensitif terdeteksi.</p>
             )}
-          </section>
+          </SpecAccordion>
 
-          <section className="context-section">
-            <h3>
-              <AudioLines size={16} /> Transkrip Audio
-            </h3>
+          <SpecAccordion
+            title="Transkrip Audio"
+            icon={AudioLines}
+            badge={projectResult.audio_transcript ? 'Tersedia' : 'Kosong'}
+            isOpen={showAudioTranscript}
+            controlsId="audio-transcript-disclosure"
+            onToggle={() => setShowAudioTranscript((open) => !open)}
+          >
             <div className="transcript-card">
               <div className="audio-wave" aria-hidden="true">
                 {[12, 18, 9, 22, 15, 26, 12, 19, 28, 16, 10, 22, 14, 18].map((height, index) => (
@@ -250,7 +302,7 @@ export function WorkspaceView({
                 {projectResult.audio_transcript || 'Tidak ada transkrip audio untuk proyek ini.'}
               </p>
             </div>
-          </section>
+          </SpecAccordion>
 
           <section className="confidence-summary">
             <div>
@@ -270,7 +322,7 @@ export function WorkspaceView({
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'technical'}
-                className={`rainbow-interactive ${activeTab === 'technical' ? 'active' : ''}`}
+                className={activeTab === 'technical' ? 'active' : ''}
                 onClick={() => onTabChange('technical')}
               >
                 <FileCode2 size={16} /> Technical
@@ -279,7 +331,7 @@ export function WorkspaceView({
                 type="button"
                 role="tab"
                 aria-selected={activeTab === 'business'}
-                className={`rainbow-interactive ${activeTab === 'business' ? 'active' : ''}`}
+                className={activeTab === 'business' ? 'active' : ''}
                 onClick={() => onTabChange('business')}
               >
                 <FileText size={16} /> Business
@@ -310,7 +362,7 @@ export function WorkspaceView({
                     <button
                       type="button"
                       key={section.section_id}
-                      className={`rainbow-interactive ${currentSection?.section_id === section.section_id ? 'active' : ''}`}
+                      className={currentSection?.section_id === section.section_id ? 'active' : ''}
                       onClick={() => onSectionSelect(section.section_id)}
                     >
                       <span>{String(index + 1).padStart(2, '0')}</span>
@@ -413,7 +465,7 @@ export function WorkspaceView({
                             </p>
                           )}
                           <button
-                            className="clarification-submit rainbow-interactive"
+                            className="clarification-submit"
                             type="button"
                             onClick={() =>
                               onRegenerateWithClarification(

@@ -1,7 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from 'react'
-import pageAwalanCircuit from './assets/page-awalan-circuit.svg'
-import pageAwalanLogoNavy from './assets/page-awalan-logo.png'
-import pageAwalanLogoSky from './assets/page-awalan-logo-sky.png'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { GlacierMeshCanvas } from './components/GlacierMeshCanvas'
 import { CreateProjectView } from './features/generator/CreateProjectView'
 import { GeneratingView } from './features/generator/GeneratingView'
@@ -183,8 +180,6 @@ function App() {
   const workspaceSessionRef = useRef(0)
   const profileImageUrlRef = useRef('')
 
-  const appLogo = theme === 'dark' ? pageAwalanLogoSky : pageAwalanLogoNavy
-  const landingLogo = theme === 'dark' ? pageAwalanLogoNavy : pageAwalanLogoSky
   const unreadNotifications = notifications.filter((notification) => notification.unread).length
   const hasPendingClarifications = projectResult.outputs.business_sections.some(
     (section) =>
@@ -211,13 +206,6 @@ function App() {
       audioStreamRef.current?.getTracks().forEach((track) => track.stop())
     }
   }, [])
-
-  const handleSpotlight = (event: PointerEvent<HTMLElement>) => {
-    const surface = event.currentTarget
-    const rect = surface.getBoundingClientRect()
-    surface.style.setProperty('--mouse-x', `${event.clientX - rect.left}px`)
-    surface.style.setProperty('--mouse-y', `${event.clientY - rect.top}px`)
-  }
 
   const navigateTo = (nextPage: Page) => {
     if (isGenerating) return
@@ -771,11 +759,9 @@ function App() {
       hasAudio={Boolean(audioFile)}
       isGenerating={isGenerating}
       unreadCount={unreadNotifications}
-      logoSrc={appLogo}
       profileImageUrl={profileImageUrl}
       onNavigate={navigateTo}
       onProfileImageError={handleProfileImageError}
-      onSpotlight={handleSpotlight}
     />
   ) : page === 'workspace' ? (
     <WorkspaceView
@@ -791,7 +777,6 @@ function App() {
       downloadUrls={downloadUrls}
       notice={notice}
       unreadCount={unreadNotifications}
-      logoSrc={appLogo}
       profileImageUrl={profileImageUrl}
       onNavigate={navigateTo}
       onProfileImageError={handleProfileImageError}
@@ -821,7 +806,6 @@ function App() {
       isPreparingRecording={isPreparingRecording}
       isGenerating={isGenerating}
       unreadCount={unreadNotifications}
-      logoSrc={appLogo}
       profileImageUrl={profileImageUrl}
       onRepoUrlChange={setRepoUrl}
       onAllowedFoldersChange={setAllowedFolders}
@@ -833,7 +817,6 @@ function App() {
       onGenerate={() => void handleGenerate()}
       onNavigate={navigateTo}
       onProfileImageError={handleProfileImageError}
-      onSpotlight={handleSpotlight}
     />
   ) : (
     <PortalViews
@@ -847,9 +830,6 @@ function App() {
       notifications={notifications}
       history={history}
       notice={notice}
-      appLogo={appLogo}
-      landingLogo={landingLogo}
-      circuitArt={pageAwalanCircuit}
       onNavigate={navigateTo}
       onThemeChange={setTheme}
       onPlanSelect={setSelectedPlan}
@@ -863,7 +843,6 @@ function App() {
       onProfileImageError={handleProfileImageError}
       onProfileSave={() => setNotice('Perubahan profil tersimpan di sesi prototype.')}
       onNoticeChange={setNotice}
-      onSpotlight={handleSpotlight}
     />
   )
 

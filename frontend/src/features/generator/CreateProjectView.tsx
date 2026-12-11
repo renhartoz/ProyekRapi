@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent } from 'react'
 import {
   ArrowRight,
   AudioLines,
+  ChevronDown,
   CircleAlert,
   FileText,
   FolderGit,
@@ -21,26 +22,60 @@ import { MAX_AUDIO_MB } from '../../lib/audio'
 import { isMockApi } from '../../services/projectApi'
 import type { Page, TemplateType } from '../../types'
 
-const templates = [
+interface TemplateOption {
+  id: TemplateType
+  badge: string
+  title: string
+  description: string
+  icon: LucideIcon
+  chapters: readonly string[]
+}
+
+const templates: readonly TemplateOption[] = [
   {
     id: 'GEMASTIK',
+    badge: 'KOMPETISI RI',
     title: 'GEMASTIK',
     description: 'Proposal kompetisi nasional',
     icon: LayoutTemplate,
+    chapters: [
+      'Judul & Ringkasan Eksekutif',
+      'Latar Belakang & Rumusan Masalah',
+      'Solusi & Inovasi Produk',
+      'Arsitektur Sistem & Implementasi Teknis',
+      'Dampak, Kelayakan, & Target SDGs',
+      'Kesimpulan',
+    ],
   },
   {
     id: 'NASA_SPACE_APPS',
+    badge: 'GLOBAL HACKATHON',
     title: 'NASA Space Apps',
     description: 'Format inovasi & dampak',
     icon: Sparkles,
+    chapters: [
+      'Project Summary & Challenge Addressed',
+      'Solution Overview & Innovation',
+      'Technical Architecture & Data/Tech Stack',
+      'Real-World Impact & Scalability',
+      'Future Roadmap',
+    ],
   },
   {
     id: 'CLIENT_HANDOVER',
+    badge: 'SERAH TERIMA',
     title: 'Client Handover',
     description: 'Dokumentasi serah-terima',
     icon: FileText,
+    chapters: [
+      'Ringkasan Proyek & Ruang Lingkup Deliverables',
+      'Spesifikasi Teknis & Arsitektur Sistem',
+      'Panduan Deployment, Konfigurasi Environment, & Akses',
+      'Struktur Repositori & Daftar Endpoint/Fitur Utama',
+      'Catatan Pemeliharaan & Serah Terima',
+    ],
   },
-] satisfies { id: TemplateType; title: string; description: string; icon: LucideIcon }[]
+]
 
 export interface CreateProjectViewProps {
   repoUrl: string
@@ -53,7 +88,7 @@ export interface CreateProjectViewProps {
   isPreparingRecording: boolean
   isGenerating: boolean
   unreadCount: number
-  logoSrc: string
+  logoSrc?: string
   profileImageUrl: string
   onRepoUrlChange: (value: string) => void
   onAllowedFoldersChange: (value: string) => void
@@ -65,7 +100,7 @@ export interface CreateProjectViewProps {
   onGenerate: () => void
   onNavigate: (page: Page) => void
   onProfileImageError: () => void
-  onSpotlight: (event: PointerEvent<HTMLElement>) => void
+  onSpotlight?: (event: PointerEvent<HTMLElement>) => void
 }
 
 export function CreateProjectView({
@@ -79,7 +114,6 @@ export function CreateProjectView({
   isPreparingRecording,
   isGenerating,
   unreadCount,
-  logoSrc,
   profileImageUrl,
   onRepoUrlChange,
   onAllowedFoldersChange,
@@ -91,18 +125,18 @@ export function CreateProjectView({
   onGenerate,
   onNavigate,
   onProfileImageError,
-  onSpotlight,
 }: CreateProjectViewProps) {
   const audioInputRef = useRef<HTMLInputElement>(null)
   const [showHelp, setShowHelp] = useState(false)
+  const [showTemplateOutline, setShowTemplateOutline] = useState(false)
+  const selectedTemplate = templates.find((item) => item.id === template) ?? templates[0]
 
   return (
-    <div className="setup-page spotlight-surface" onPointerMove={onSpotlight}>
+    <div className="setup-page">
       <AppHeader
         activePage="create"
         onNavigate={onNavigate}
         unreadCount={unreadCount}
-        logoSrc={logoSrc}
         profileImageUrl={profileImageUrl}
         onProfileImageError={onProfileImageError}
       />
@@ -139,7 +173,7 @@ export function CreateProjectView({
 
           <section className="form-section">
             <div className="section-label">
-              <span>1</span>
+              <span>01</span>
               <div>
                 <h2>Sumber proyek</h2>
                 <p>Masukkan repositori dan folder yang boleh dipindai</p>
@@ -149,7 +183,7 @@ export function CreateProjectView({
             <label className="field-label" htmlFor="repo">
               URL Repositori GitHub
             </label>
-            <div className="input-with-icon rainbow-interactive">
+            <div className="input-with-icon">
               <FolderGit size={18} />
               <input
                 id="repo"
@@ -163,7 +197,7 @@ export function CreateProjectView({
             <label className="field-label optional" htmlFor="folders">
               Folder yang diizinkan <span>Opsional</span>
             </label>
-            <div className="input-with-icon rainbow-interactive">
+            <div className="input-with-icon">
               <FolderLock size={18} />
               <input
                 id="folders"
@@ -177,7 +211,7 @@ export function CreateProjectView({
 
           <section className="form-section">
             <div className="section-label">
-              <span>2</span>
+              <span>02</span>
               <div>
                 <h2>Pilih template</h2>
                 <p>Tentukan format dokumen yang akan dibuat</p>
@@ -190,13 +224,14 @@ export function CreateProjectView({
                   <button
                     type="button"
                     key={item.id}
-                    className={`template-card rainbow-interactive ${template === item.id ? 'active' : ''}`}
+                    className={`template-card ${template === item.id ? 'active' : ''}`}
                     onClick={() => onTemplateChange(item.id)}
                   >
                     <div className="template-icon">
                       <Icon size={18} />
                     </div>
                     <div>
+                      <span className="plan-label mb-1">{item.badge}</span>
                       <strong>{item.title}</strong>
                       <p>{item.description}</p>
                     </div>
@@ -205,11 +240,46 @@ export function CreateProjectView({
                 )
               })}
             </div>
+            <div>
+              <button
+                className="spec-toggle-pill"
+                type="button"
+                aria-expanded={showTemplateOutline}
+                aria-controls="template-outline-matrix"
+                onClick={() => setShowTemplateOutline((open) => !open)}
+              >
+                <ChevronDown
+                  size={15}
+                  className={
+                    showTemplateOutline ? 'rotate-180 transition-transform' : 'transition-transform'
+                  }
+                />
+                Matriks Bab Template ({selectedTemplate.chapters.length} Bab)
+              </button>
+              {showTemplateOutline && (
+                <div
+                  className="template-outline-matrix"
+                  id="template-outline-matrix"
+                  aria-label={`Struktur bab ${selectedTemplate.title}`}
+                >
+                  <p className="eyebrow">
+                    TEMPLATE {selectedTemplate.id} · {selectedTemplate.chapters.length} BAB
+                  </p>
+                  <ol className="template-outline-list">
+                    {selectedTemplate.chapters.map((chapter, index) => (
+                      <li key={chapter}>
+                        {String(index + 1).padStart(2, '0')} · {chapter}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
+            </div>
           </section>
 
           <section className="form-section context-section-form">
             <div className="section-label">
-              <span>3</span>
+              <span>03</span>
               <div>
                 <h2>Konteks proyek</h2>
                 <p>Unggah audio atau tuliskan penjelasan singkat</p>
@@ -238,7 +308,7 @@ export function CreateProjectView({
                       <p>{Math.max(1, Math.round(audioFile.size / 1024))} KB</p>
                     </div>
                     <button
-                      className="rainbow-interactive"
+                      className="clear-audio-button"
                       type="button"
                       onClick={() => onAudioFileSelect(null)}
                       aria-label="Hapus audio"
@@ -249,7 +319,7 @@ export function CreateProjectView({
                 ) : (
                   <div className="audio-input-actions">
                     <button
-                      className="upload-zone rainbow-interactive"
+                      className="upload-zone"
                       type="button"
                       onClick={() => audioInputRef.current?.click()}
                       disabled={isRecording || isPreparingRecording}
@@ -261,7 +331,7 @@ export function CreateProjectView({
                       <small>MP3, WAV, M4A · maks. {MAX_AUDIO_MB} MB</small>
                     </button>
                     <button
-                      className={`record-audio-button rainbow-interactive ${isRecording ? 'recording' : ''}`}
+                      className={`record-audio-button ${isRecording ? 'recording' : ''}`}
                       type="button"
                       onClick={isRecording ? onStopRecording : onStartRecording}
                       disabled={isPreparingRecording}
@@ -279,7 +349,7 @@ export function CreateProjectView({
                 <label className="field-label" htmlFor="notes">
                   Catatan teks
                 </label>
-                <div className="notes-editor-frame rainbow-interactive">
+                <div className="notes-editor-frame">
                   <textarea
                     id="notes"
                     value={notes}
@@ -300,7 +370,7 @@ export function CreateProjectView({
             </div>
             <div className="footer-actions">
               <button
-                className="help-button rainbow-interactive"
+                className="help-button"
                 type="button"
                 aria-expanded={showHelp}
                 aria-controls="setup-help-panel"
@@ -309,7 +379,7 @@ export function CreateProjectView({
                 <Info size={16} /> Bantuan
               </button>
               <button
-                className="generate-button rainbow-interactive"
+                className="generate-button"
                 type="button"
                 onClick={onGenerate}
                 disabled={isGenerating || isRecording || isPreparingRecording}
@@ -323,7 +393,7 @@ export function CreateProjectView({
           {showHelp && (
             <section className="help-panel" id="setup-help-panel" aria-label="Panduan pengisian">
               <div className="help-panel-header">
-                <strong>Panduan Pengisian & Hybrid Guardrails</strong>
+                <strong>Panduan Pengisian &amp; Hybrid Guardrails</strong>
                 <button type="button" onClick={() => setShowHelp(false)} aria-label="Tutup panduan">
                   <X size={14} />
                 </button>
@@ -345,7 +415,7 @@ export function CreateProjectView({
                 </li>
                 <li>
                   <strong>Hybrid Guardrails:</strong> Bagian <code>AUTOMATE</code> (&gt; 90%)
-                  terverifikasi otomatis, <code>AUGMENT</code> (70%–90%) diberi penanda kuning untuk
+                  terverifikasi otomatis, <code>AUGMENT</code> (70%–90%) diberi penanda untuk
                   tinjauan manusia, dan <code>NEEDS_INPUT</code> (&lt; 70%) dapat disunting langsung
                   atau dikirim ulang untuk generasi klarifikasi sebelum ekspor.
                 </li>

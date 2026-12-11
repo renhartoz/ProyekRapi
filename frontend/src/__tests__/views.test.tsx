@@ -260,6 +260,77 @@ describe('WorkspaceView', () => {
     })
     expect(onRegenerate).toHaveBeenCalledWith('sec_3', 'Mahasiswa teknik informatika.')
   })
+
+  it('toggles collapsible .spec-accordion disclosures for blocked sensitive files and audio transcript', () => {
+    const result = createSampleProjectResult({
+      security_report: {
+        scanned_files_count: 7,
+        safe_files: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'],
+        blocked_sensitive_files: ['.env', 'config/secret.key'],
+      },
+      audio_transcript: 'Transkrip demo proyek.',
+    })
+    const host = mount(
+      <WorkspaceView
+        projectResult={result}
+        activeTab="business"
+        activeSection="sec_3"
+        sectionDrafts={{ sec_3: 'Informasi target pengguna masih kurang.' }}
+        clarificationDrafts={{ sec_3: '' }}
+        readmeDraft="# Demo Repo"
+        showAllSafeFiles={false}
+        isExporting={false}
+        isSubmittingClarification={false}
+        downloadUrls={null}
+        notice=""
+        unreadCount={0}
+        profileImageUrl=""
+        onNavigate={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onTabChange={vi.fn()}
+        onSectionSelect={vi.fn()}
+        onSectionDraftChange={vi.fn()}
+        onClarificationDraftChange={vi.fn()}
+        onReadmeChange={vi.fn()}
+        onToggleSafeFiles={vi.fn()}
+        onExport={vi.fn()}
+        onRegenerateWithClarification={vi.fn()}
+        onNoticeChange={vi.fn()}
+      />,
+    )
+
+    expect(host.querySelectorAll('.safe-file')).toHaveLength(4)
+    expect(host.querySelector('.safe-list-toggle')).not.toBeNull()
+    expect(host.querySelector('.clarification-banner')).not.toBeNull()
+    expect(host.querySelector('textarea.augment-editor')).not.toBeNull()
+
+    const triggers = Array.from(
+      host.querySelectorAll('.spec-accordion-trigger'),
+    ) as HTMLButtonElement[]
+    expect(triggers).toHaveLength(2)
+    expect(triggers[0]?.getAttribute('aria-expanded')).toBe('false')
+    expect(triggers[0]?.textContent).toContain('2')
+    expect(triggers[1]?.getAttribute('aria-expanded')).toBe('false')
+    expect(triggers[1]?.textContent).toContain('Tersedia')
+    expect(host.querySelectorAll('.spec-accordion-body')).toHaveLength(0)
+
+    act(() => {
+      triggers[0]?.click()
+    })
+    expect(triggers[0]?.getAttribute('aria-expanded')).toBe('true')
+    const blockedItems = Array.from(host.querySelectorAll('.blocked-file')).map(
+      (node) => node.textContent,
+    )
+    expect(blockedItems).toEqual(['.env', 'config/secret.key'])
+
+    act(() => {
+      triggers[1]?.click()
+    })
+    expect(triggers[1]?.getAttribute('aria-expanded')).toBe('true')
+    expect(host.querySelector('#audio-transcript-disclosure')?.textContent).toContain(
+      'Transkrip demo proyek.',
+    )
+  })
 })
 
 describe('GeneratingView', () => {
@@ -279,6 +350,7 @@ describe('GeneratingView', () => {
     )
 
     const steps = () => Array.from(host.querySelectorAll('.generation-step'))
+    expect(host.querySelector('.generating-card .editorial-thumb svg')).not.toBeNull()
     expect(steps()[0]?.className).toContain('active')
 
     act(() => {
@@ -346,6 +418,85 @@ describe('CreateProjectView and AppHeader', () => {
     expect(onProfileImageError).toHaveBeenCalledTimes(1)
   })
 
+  it('toggles #template-outline-matrix showing dynamic chapter outlines per template', () => {
+    const renderCreateView = (template: 'GEMASTIK' | 'NASA_SPACE_APPS' | 'CLIENT_HANDOVER') => (
+      <CreateProjectView
+        repoUrl=""
+        allowedFolders=""
+        template={template}
+        audioFile={null}
+        notes=""
+        notice=""
+        isRecording={false}
+        isPreparingRecording={false}
+        isGenerating={false}
+        unreadCount={0}
+        profileImageUrl=""
+        onRepoUrlChange={vi.fn()}
+        onAllowedFoldersChange={vi.fn()}
+        onTemplateChange={vi.fn()}
+        onAudioFileSelect={vi.fn()}
+        onNotesChange={vi.fn()}
+        onStartRecording={vi.fn()}
+        onStopRecording={vi.fn()}
+        onGenerate={vi.fn()}
+        onNavigate={vi.fn()}
+        onProfileImageError={vi.fn()}
+      />
+    )
+
+    const host = mount(renderCreateView('GEMASTIK'))
+    expect(host.querySelector('#template-outline-matrix')).toBeNull()
+
+    const toggleButton = host.querySelector('.spec-toggle-pill') as HTMLButtonElement
+    expect(toggleButton.getAttribute('aria-expanded')).toBe('false')
+    expect(toggleButton.getAttribute('aria-controls')).toBe('template-outline-matrix')
+
+    act(() => {
+      toggleButton.click()
+    })
+
+    expect(toggleButton.getAttribute('aria-expanded')).toBe('true')
+    const matrix = () => host.querySelector('#template-outline-matrix')
+    expect(matrix()).not.toBeNull()
+    for (const chapter of [
+      'Judul & Ringkasan Eksekutif',
+      'Latar Belakang & Rumusan Masalah',
+      'Solusi & Inovasi Produk',
+      'Arsitektur Sistem & Implementasi Teknis',
+      'Dampak, Kelayakan, & Target SDGs',
+      'Kesimpulan',
+    ]) {
+      expect(matrix()?.textContent).toContain(chapter)
+    }
+
+    act(() => {
+      root?.render(renderCreateView('NASA_SPACE_APPS'))
+    })
+    for (const chapter of [
+      'Project Summary & Challenge Addressed',
+      'Solution Overview & Innovation',
+      'Technical Architecture & Data/Tech Stack',
+      'Real-World Impact & Scalability',
+      'Future Roadmap',
+    ]) {
+      expect(matrix()?.textContent).toContain(chapter)
+    }
+
+    act(() => {
+      root?.render(renderCreateView('CLIENT_HANDOVER'))
+    })
+    for (const chapter of [
+      'Ringkasan Proyek & Ruang Lingkup Deliverables',
+      'Spesifikasi Teknis & Arsitektur Sistem',
+      'Panduan Deployment, Konfigurasi Environment, & Akses',
+      'Struktur Repositori & Daftar Endpoint/Fitur Utama',
+      'Catatan Pemeliharaan & Serah Terima',
+    ]) {
+      expect(matrix()?.textContent).toContain(chapter)
+    }
+  })
+
   it('supports AppHeader directly with avatar error callback', () => {
     const onProfileImageError = vi.fn()
     const host = mount(
@@ -365,9 +516,150 @@ describe('CreateProjectView and AppHeader', () => {
     })
     expect(onProfileImageError).toHaveBeenCalledTimes(1)
   })
+
+  it('renders borderless BrandMark SVG inside .brand-mark without img and preserves avatar onError', () => {
+    const onProfileImageError = vi.fn()
+    const host = mount(
+      <AppHeader
+        activePage="dashboard"
+        onNavigate={vi.fn()}
+        unreadCount={1}
+        profileImageUrl="blob:broken"
+        onProfileImageError={onProfileImageError}
+      />,
+    )
+
+    const brandMark = host.querySelector('.brand-mark')
+    expect(brandMark).not.toBeNull()
+    expect(brandMark?.querySelector('img')).toBeNull()
+    const svg = brandMark?.querySelector('svg')
+    expect(svg).not.toBeNull()
+    expect(svg?.querySelector('rect')).toBeNull()
+    expect(host.querySelector('.rainbow-interactive')).toBeNull()
+
+    const avatarImg = host.querySelector('.avatar-button img') as HTMLImageElement
+    act(() => {
+      avatarImg.dispatchEvent(new Event('error'))
+    })
+    expect(onProfileImageError).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('PortalViews', () => {
+  it('renders landing with BrandMark, editorial illustration, stack pills, and navigates to dashboard', () => {
+    const onNavigate = vi.fn()
+    const host = mount(
+      <PortalViews
+        page="landing"
+        theme="light"
+        selectedPlan="project"
+        profileName="Tester"
+        profileEmail="tester@example.com"
+        profileRole=""
+        profileImageUrl=""
+        notifications={[]}
+        history={[]}
+        notice=""
+        onNavigate={onNavigate}
+        onThemeChange={vi.fn()}
+        onPlanSelect={vi.fn()}
+        onOpenNotification={vi.fn()}
+        onMarkAllNotificationsRead={vi.fn()}
+        onOpenHistoryItem={vi.fn()}
+        onProfileNameChange={vi.fn()}
+        onProfileEmailChange={vi.fn()}
+        onProfileRoleChange={vi.fn()}
+        onProfileImageChange={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onProfileSave={vi.fn()}
+        onNoticeChange={vi.fn()}
+      />,
+    )
+
+    expect(host.querySelector('.landing-hero-plate')).not.toBeNull()
+    expect(host.querySelector('.landing-hero-grid')).not.toBeNull()
+    expect(host.querySelector('.landing-brand-row svg')).not.toBeNull()
+    expect(host.querySelector('.landing-hero-plate .editorial-thumb svg')).not.toBeNull()
+    expect(host.querySelector('.landing-circuit-art')).toBeNull()
+    const stackPills = Array.from(host.querySelectorAll('.stack-pill')).map(
+      (node) => node.textContent,
+    )
+    expect(stackPills).toEqual(['MCP Security Filter', 'Hybrid Guardrails', 'WeasyPrint A4'])
+
+    const enterButton = host.querySelector('.landing-logo-button') as HTMLButtonElement
+    expect(enterButton.getAttribute('aria-label')).toBe('Buka Home')
+    act(() => {
+      enterButton.click()
+    })
+    expect(onNavigate).toHaveBeenCalledWith('dashboard')
+  })
+
+  it('opens Architecture & Pipeline Specification Matrix modal on dashboard and closes on Escape', () => {
+    const host = mount(
+      <PortalViews
+        page="dashboard"
+        theme="light"
+        selectedPlan="project"
+        profileName="Tester"
+        profileEmail="tester@example.com"
+        profileRole=""
+        profileImageUrl=""
+        notifications={[]}
+        history={[]}
+        notice=""
+        onNavigate={vi.fn()}
+        onThemeChange={vi.fn()}
+        onPlanSelect={vi.fn()}
+        onOpenNotification={vi.fn()}
+        onMarkAllNotificationsRead={vi.fn()}
+        onOpenHistoryItem={vi.fn()}
+        onProfileNameChange={vi.fn()}
+        onProfileEmailChange={vi.fn()}
+        onProfileRoleChange={vi.fn()}
+        onProfileImageChange={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onProfileSave={vi.fn()}
+        onNoticeChange={vi.fn()}
+      />,
+    )
+
+    expect(host.querySelector('.portal-welcome .editorial-thumb svg')).not.toBeNull()
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+
+    const specTrigger = host.querySelector('.spec-toggle-pill') as HTMLButtonElement
+    act(() => {
+      specTrigger.click()
+    })
+
+    const dialog = host.querySelector('[role="dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog?.getAttribute('aria-modal')).toBe('true')
+    expect(dialog?.getAttribute('aria-labelledby')).toBe('spec-modal-title')
+    expect(dialog?.textContent).toContain('Security Layer')
+    expect(dialog?.textContent).toContain('RAG Retrieval')
+    expect(dialog?.textContent).toContain('Hybrid Guardrails')
+    expect(dialog?.textContent).toContain('AUTOMATE')
+    expect(dialog?.textContent).toContain('AUGMENT')
+    expect(dialog?.textContent).toContain('NEEDS_INPUT')
+    expect(dialog?.textContent).toContain('GEMASTIK')
+    expect(dialog?.textContent).toContain('NASA_SPACE_APPS')
+    expect(dialog?.textContent).toContain('CLIENT_HANDOVER')
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+
+    act(() => {
+      specTrigger.click()
+    })
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull()
+    act(() => {
+      ;(host.querySelector('.modal-close-button') as HTMLButtonElement).click()
+    })
+    expect(host.querySelector('[role="dialog"]')).toBeNull()
+  })
+
   it('renders live history entries and opens clicked session', () => {
     const onOpenHistoryItem = vi.fn()
     const sampleItem: HistoryItem = {

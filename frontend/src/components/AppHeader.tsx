@@ -9,6 +9,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { Page } from '../types'
+import { BrandMark } from './BrandMark'
 
 const navigationItems = [
   { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
@@ -21,7 +22,7 @@ export interface AppHeaderProps {
   activePage: Page
   onNavigate: (page: Page) => void
   unreadCount?: number
-  logoSrc: string
+  logoSrc?: string
   profileImageUrl: string
   onProfileImageError: () => void
   variant?: 'default' | 'workspace'
@@ -32,7 +33,6 @@ export function AppHeader({
   activePage,
   onNavigate,
   unreadCount = 0,
-  logoSrc,
   profileImageUrl,
   onProfileImageError,
   variant = 'default',
@@ -45,8 +45,8 @@ export function AppHeader({
       aria-label="ProyekRapi beranda"
       onClick={() => onNavigate('dashboard')}
     >
-      <span className="brand-mark rainbow-interactive" aria-hidden="true">
-        <img src={logoSrc} alt="" />
+      <span className="brand-mark" aria-hidden="true">
+        <BrandMark size="sm" />
       </span>
       <span className="brand-name">
         Proyek<span>Rapi</span>
@@ -57,7 +57,7 @@ export function AppHeader({
   const accountButtons = (
     <>
       <button
-        className={`notification-button rainbow-interactive ${activePage === 'notifications' ? 'active' : ''}`}
+        className={`notification-button ${activePage === 'notifications' ? 'active' : ''}`}
         type="button"
         onClick={() => onNavigate('notifications')}
         aria-label={`Buka notifikasi, ${unreadCount} belum dibaca`}
@@ -66,7 +66,7 @@ export function AppHeader({
         {unreadCount > 0 && <span className="notification-indicator">{unreadCount}</span>}
       </button>
       <button
-        className={`notification-button settings-button rainbow-interactive ${activePage === 'settings' ? 'active' : ''}`}
+        className={`notification-button settings-button ${activePage === 'settings' ? 'active' : ''}`}
         type="button"
         onClick={() => onNavigate('settings')}
         aria-label="Buka pengaturan"
@@ -74,7 +74,7 @@ export function AppHeader({
         <Settings size={17} />
       </button>
       <button
-        className={`avatar-button rainbow-interactive ${activePage === 'profile' ? 'active' : ''}`}
+        className={`avatar-button ${activePage === 'profile' ? 'active' : ''}`}
         type="button"
         onClick={() => onNavigate('profile')}
         aria-label="Buka profil"
@@ -98,7 +98,7 @@ export function AppHeader({
               : activePage === item.id
           return (
             <button
-              className={`top-nav-item rainbow-interactive ${isActive ? 'active' : ''}`}
+              className={`top-nav-item ${isActive ? 'active' : ''}`}
               type="button"
               key={item.id}
               onClick={() => onNavigate(item.id)}

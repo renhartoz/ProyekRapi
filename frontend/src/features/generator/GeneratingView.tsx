@@ -1,6 +1,7 @@
 import { useEffect, useState, type PointerEvent } from 'react'
-import { Check, LoaderCircle, Sparkles } from 'lucide-react'
+import { Check, LoaderCircle } from 'lucide-react'
 import { AppHeader } from '../../components/AppHeader'
+import { PipelineOrbitIllustration } from '../../components/EditorialIllustrations'
 import type { Page } from '../../types'
 
 const STEP_ADVANCE_INTERVAL_MS = 1_200
@@ -9,22 +10,20 @@ export interface GeneratingViewProps {
   hasAudio: boolean
   isGenerating: boolean
   unreadCount: number
-  logoSrc: string
+  logoSrc?: string
   profileImageUrl: string
   onNavigate: (page: Page) => void
   onProfileImageError: () => void
-  onSpotlight: (event: PointerEvent<HTMLElement>) => void
+  onSpotlight?: (event: PointerEvent<HTMLElement>) => void
 }
 
 export function GeneratingView({
   hasAudio,
   isGenerating,
   unreadCount,
-  logoSrc,
   profileImageUrl,
   onNavigate,
   onProfileImageError,
-  onSpotlight,
 }: GeneratingViewProps) {
   const [elapsedStepIndex, setElapsedStepIndex] = useState(0)
   const [prevIsGenerating, setPrevIsGenerating] = useState(isGenerating)
@@ -63,20 +62,16 @@ export function GeneratingView({
   ]
 
   return (
-    <div className="generating-page spotlight-surface" onPointerMove={onSpotlight}>
+    <div className="generating-page">
       <AppHeader
         activePage="create"
         onNavigate={onNavigate}
         unreadCount={unreadCount}
-        logoSrc={logoSrc}
         profileImageUrl={profileImageUrl}
         onProfileImageError={onProfileImageError}
       />
       <main className="generating-card">
-        <div className="progress-orbit">
-          <LoaderCircle className="orbit-spinner" size={42} />
-          <Sparkles className="orbit-spark" size={20} />
-        </div>
+        <PipelineOrbitIllustration className="w-[220px] max-w-full" />
         <p className="eyebrow">SEDANG MEMPROSES</p>
         <h1>Menyiapkan dokumentasi Anda</h1>
         <p className="generating-subtitle">AI sedang memproses repositori dan konteks proyek.</p>
@@ -93,7 +88,7 @@ export function GeneratingView({
                   ) : isActive ? (
                     <LoaderCircle size={13} />
                   ) : (
-                    index + 1
+                    String(index + 1).padStart(2, '0')
                   )}
                 </span>
                 <p>

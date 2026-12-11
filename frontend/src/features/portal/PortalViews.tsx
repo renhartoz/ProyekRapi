@@ -1,4 +1,11 @@
-import { useRef, type ChangeEvent, type PointerEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type PointerEvent,
+} from 'react'
 import {
   ArrowRight,
   Check,
@@ -22,6 +29,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { AppHeader } from '../../components/AppHeader'
+import { BrandMark } from '../../components/BrandMark'
+import { CodeToPitchIllustration } from '../../components/EditorialIllustrations'
 import type { AppNotification, HistoryItem, Page, Plan, TemplateType, Theme } from '../../types'
 
 const featureCards = [
@@ -54,6 +63,89 @@ const templateLabels: Record<TemplateType, string> = {
   CLIENT_HANDOVER: 'Client Handover',
 }
 
+const specMatrixRows = [
+  {
+    title: 'Security Layer',
+    detail:
+      'MCP Security Filter memblokir berkas sensitif (.env, *.pem, *.key, kredensial) sebelum pengindeksan dengan isolasi folder opsional.',
+  },
+  {
+    title: 'RAG Retrieval',
+    detail:
+      'ChromaDB lokal (ONNX) memadukan konteks kode aman serta memo audio dan catatan teks untuk generasi berbasis bukti.',
+  },
+  {
+    title: 'Hybrid Guardrails',
+    detail:
+      'AUTOMATE (> 90%) terverifikasi otomatis · AUGMENT (70%–90%) perlu tinjauan manusia · NEEDS_INPUT (< 70%) memerlukan klarifikasi.',
+  },
+  {
+    title: 'Export Engine',
+    detail:
+      'WeasyPrint A4 merender proposal GEMASTIK, NASA_SPACE_APPS, dan CLIENT_HANDOVER beserta README.md terstruktur.',
+  },
+] as const
+
+interface SpecMatrixModalProps {
+  onClose: () => void
+}
+
+function SpecMatrixModal({ onClose }: SpecMatrixModalProps) {
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [onClose])
+
+  return (
+    <div
+      className="spec-modal-backdrop"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose()
+        }
+      }}
+    >
+      <div
+        className="spec-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="spec-modal-title"
+      >
+        <div className="spec-modal-header">
+          <div>
+            <p className="eyebrow">ARCHITECTURE &amp; PIPELINE MATRIX</p>
+            <h2 id="spec-modal-title">Spesifikasi Sistem ProyekRapi</h2>
+          </div>
+          <button
+            className="modal-close-button"
+            type="button"
+            aria-label="Tutup spesifikasi sistem"
+            onClick={onClose}
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <div className="spec-matrix-grid">
+          {specMatrixRows.map((row) => (
+            <article className="spec-matrix-row" key={row.title}>
+              <strong>{row.title}</strong>
+              <span>{row.detail}</span>
+            </article>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export interface PortalViewsProps {
   page: Exclude<Page, 'create' | 'workspace'>
   theme: Theme
@@ -65,9 +157,9 @@ export interface PortalViewsProps {
   notifications: AppNotification[]
   history: HistoryItem[]
   notice: string
-  appLogo: string
-  landingLogo: string
-  circuitArt: string
+  appLogo?: string
+  landingLogo?: string
+  circuitArt?: string
   onNavigate: (page: Page) => void
   onThemeChange: (theme: Theme) => void
   onPlanSelect: (plan: Plan) => void
@@ -81,7 +173,7 @@ export interface PortalViewsProps {
   onProfileImageError: () => void
   onProfileSave: () => void
   onNoticeChange: (message: string) => void
-  onSpotlight: (event: PointerEvent<HTMLElement>) => void
+  onSpotlight?: (event: PointerEvent<HTMLElement>) => void
 }
 
 export function PortalViews({
@@ -95,9 +187,6 @@ export function PortalViews({
   notifications,
   history,
   notice,
-  appLogo,
-  landingLogo,
-  circuitArt,
   onNavigate,
   onThemeChange,
   onPlanSelect,
@@ -111,48 +200,75 @@ export function PortalViews({
   onProfileImageError,
   onProfileSave,
   onNoticeChange,
-  onSpotlight,
 }: PortalViewsProps) {
   const profileImageInputRef = useRef<HTMLInputElement>(null)
+  const [showSpecModal, setShowSpecModal] = useState(false)
+  const [prevPage, setPrevPage] = useState(page)
+  const closeSpecModal = useCallback(() => setShowSpecModal(false), [])
   const unreadCount = notifications.filter((notification) => notification.unread).length
+
+  if (page !== prevPage) {
+    setPrevPage(page)
+    if (showSpecModal) {
+      setShowSpecModal(false)
+    }
+  }
 
   if (page === 'landing') {
     return (
-      <main className="landing-page spotlight-surface" onPointerMove={onSpotlight}>
-        <img className="landing-circuit-art" src={circuitArt} alt="" aria-hidden="true" />
-        <img
-          className="landing-circuit-art landing-circuit-glow"
-          src={circuitArt}
-          alt=""
-          aria-hidden="true"
-        />
-        <button
-          className="landing-logo-button"
-          type="button"
-          aria-label="Buka Home"
-          onClick={() => onNavigate('dashboard')}
-        >
-          <img className="landing-logo" src={landingLogo} alt="" />
-        </button>
+      <main className="landing-page">
+        <section className="landing-hero-plate">
+          <div className="landing-hero-grid">
+            <div>
+              <div className="landing-brand-row">
+                <span className="brand-mark" aria-hidden="true">
+                  <BrandMark size="lg" />
+                </span>
+                <span className="brand-name">
+                  Proyek<span>Rapi</span>
+                </span>
+              </div>
+              <span className="eyebrow-pill mb-3">Unified Code-to-Pitch Engine</span>
+              <h1>Ubah repositori menjadi proposal siap presentasi</h1>
+              <p>
+                Konversi repositori GitHub dan konteks suara menjadi README teknis serta proposal A4
+                terverifikasi otomatis.
+              </p>
+              <div className="stack-pill-row">
+                <span className="stack-pill">MCP Security Filter</span>
+                <span className="stack-pill">Hybrid Guardrails</span>
+                <span className="stack-pill">WeasyPrint A4</span>
+              </div>
+              <button
+                className="landing-logo-button"
+                type="button"
+                aria-label="Buka Home"
+                onClick={() => onNavigate('dashboard')}
+              >
+                Masuk ke Workspace <ArrowRight size={17} />
+              </button>
+            </div>
+            <CodeToPitchIllustration />
+          </div>
+        </section>
       </main>
     )
   }
 
   if (page === 'dashboard') {
     return (
-      <div className="portal-page spotlight-surface" onPointerMove={onSpotlight}>
+      <div className="portal-page">
         <AppHeader
           activePage="dashboard"
           onNavigate={onNavigate}
           unreadCount={unreadCount}
-          logoSrc={appLogo}
           profileImageUrl={profileImageUrl}
           onProfileImageError={onProfileImageError}
         />
         <main className="portal-main">
           <section className="portal-welcome">
             <div>
-              <p className="eyebrow">RUANG KERJA AI ANDA</p>
+              <span className="eyebrow-pill">RUANG KERJA AI ANDA</span>
               <h1>
                 Dokumentasi rapi,
                 <br />
@@ -162,26 +278,27 @@ export function PortalViews({
                 Ubah repositori dan ide proyek menjadi dokumen teknis dan proposal yang siap
                 ditinjau.
               </p>
-              <button
-                className="generate-button rainbow-interactive"
-                type="button"
-                onClick={() => onNavigate('create')}
-              >
-                Buat dokumen baru <ArrowRight size={17} />
-              </button>
-            </div>
-            <div className="welcome-visual" aria-hidden="true">
-              <div className="visual-orbit orbit-one" />
-              <div className="visual-orbit orbit-two" />
-              <div className="visual-document">
-                <FileText size={32} />
-                <span>README.md</span>
-                <i />
-                <i />
-                <i />
+              <div className="footer-actions">
+                <button
+                  className="generate-button"
+                  type="button"
+                  onClick={() => onNavigate('create')}
+                >
+                  Buat dokumen baru <ArrowRight size={17} />
+                </button>
+                <button
+                  className="spec-toggle-pill"
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={showSpecModal}
+                  onClick={() => setShowSpecModal(true)}
+                >
+                  <Info size={15} />
+                  Lihat Spesifikasi Sistem
+                </button>
               </div>
-              <div className="visual-glow" />
             </div>
+            <CodeToPitchIllustration />
           </section>
 
           <section className="feature-grid" aria-label="Fitur ProyekRapi">
@@ -189,7 +306,7 @@ export function PortalViews({
               const Icon = feature.icon
               return (
                 <button
-                  className="portal-card feature-card rainbow-interactive"
+                  className="portal-card feature-card"
                   type="button"
                   key={feature.id}
                   onClick={() => onNavigate(feature.id)}
@@ -214,7 +331,7 @@ export function PortalViews({
                   <h2>Notifikasi</h2>
                 </div>
                 <button
-                  className="text-action rainbow-interactive"
+                  className="text-action"
                   type="button"
                   onClick={() => onNavigate('notifications')}
                 >
@@ -226,7 +343,7 @@ export function PortalViews({
                   const Icon = notification.kind === 'security' ? ShieldCheck : FileText
                   return (
                     <button
-                      className={`notification-row rainbow-interactive ${notification.unread ? 'unread' : ''}`}
+                      className={`notification-row ${notification.unread ? 'unread' : ''}`}
                       type="button"
                       key={notification.id}
                       onClick={() => onOpenNotification(notification)}
@@ -266,28 +383,24 @@ export function PortalViews({
                   ? 'Revisi dokumentasi berulang untuk proyek yang terus berkembang.'
                   : 'Satu generasi dokumen teknis dan proposal dari repositori.'}
               </p>
-              <button
-                className="text-action rainbow-interactive"
-                type="button"
-                onClick={() => onNavigate('plans')}
-              >
+              <button className="text-action" type="button" onClick={() => onNavigate('plans')}>
                 Lihat semua paket <ArrowRight size={14} />
               </button>
             </article>
           </section>
         </main>
+        {showSpecModal && <SpecMatrixModal onClose={closeSpecModal} />}
       </div>
     )
   }
 
   if (page === 'plans') {
     return (
-      <div className="portal-page spotlight-surface" onPointerMove={onSpotlight}>
+      <div className="portal-page">
         <AppHeader
           activePage="plans"
           onNavigate={onNavigate}
           unreadCount={unreadCount}
-          logoSrc={appLogo}
           profileImageUrl={profileImageUrl}
           onProfileImageError={onProfileImageError}
         />
@@ -334,7 +447,7 @@ export function PortalViews({
                 </li>
               </ul>
               <button
-                className="plan-button rainbow-interactive"
+                className="plan-button"
                 type="button"
                 onClick={() => {
                   onPlanSelect('project')
@@ -381,7 +494,7 @@ export function PortalViews({
                 </li>
               </ul>
               <button
-                className="plan-button rainbow-interactive"
+                className="plan-button"
                 type="button"
                 onClick={() => {
                   onPlanSelect('monthly')
@@ -403,12 +516,11 @@ export function PortalViews({
 
   if (page === 'notifications') {
     return (
-      <div className="portal-page spotlight-surface" onPointerMove={onSpotlight}>
+      <div className="portal-page">
         <AppHeader
           activePage="notifications"
           onNavigate={onNavigate}
           unreadCount={unreadCount}
-          logoSrc={appLogo}
           profileImageUrl={profileImageUrl}
           onProfileImageError={onProfileImageError}
         />
@@ -425,7 +537,7 @@ export function PortalViews({
                 <h2>{unreadCount ? `${unreadCount} belum dibaca` : 'Semua sudah dibaca'}</h2>
               </div>
               <button
-                className="text-action rainbow-interactive"
+                className="text-action"
                 type="button"
                 onClick={onMarkAllNotificationsRead}
                 disabled={!unreadCount}
@@ -445,7 +557,7 @@ export function PortalViews({
                         : FileText
                   return (
                     <button
-                      className={`notification-row notification-page-row rainbow-interactive ${notification.unread ? 'unread' : ''}`}
+                      className={`notification-row notification-page-row ${notification.unread ? 'unread' : ''}`}
                       type="button"
                       key={notification.id}
                       onClick={() => onOpenNotification(notification)}
@@ -481,12 +593,11 @@ export function PortalViews({
 
   if (page === 'history') {
     return (
-      <div className="portal-page spotlight-surface" onPointerMove={onSpotlight}>
+      <div className="portal-page">
         <AppHeader
           activePage="history"
           onNavigate={onNavigate}
           unreadCount={unreadCount}
-          logoSrc={appLogo}
           profileImageUrl={profileImageUrl}
           onProfileImageError={onProfileImageError}
         />
@@ -508,7 +619,7 @@ export function PortalViews({
                 </div>
                 {history.map((item) => (
                   <button
-                    className="history-row rainbow-interactive"
+                    className="history-row"
                     type="button"
                     key={item.id}
                     onClick={() => onOpenHistoryItem(item)}
@@ -520,7 +631,7 @@ export function PortalViews({
                       <strong>{item.projectTitle}</strong>
                     </span>
                     <span className="history-template">{templateLabels[item.templateType]}</span>
-                    <span>
+                    <span className="status-pill justify-self-start">
                       <i
                         className={`history-status ${item.status === 'Diekspor' ? 'exported' : ''}`}
                       />
@@ -535,7 +646,7 @@ export function PortalViews({
               <div className="history-empty-state">
                 <p>Belum ada proyek yang dibuat pada sesi ini.</p>
                 <button
-                  className="generate-button rainbow-interactive"
+                  className="generate-button"
                   type="button"
                   onClick={() => onNavigate('create')}
                 >
@@ -555,12 +666,11 @@ export function PortalViews({
 
   if (page === 'settings') {
     return (
-      <div className="portal-page settings-page spotlight-surface" onPointerMove={onSpotlight}>
+      <div className="portal-page settings-page">
         <AppHeader
           activePage="settings"
           onNavigate={onNavigate}
           unreadCount={unreadCount}
-          logoSrc={appLogo}
           profileImageUrl={profileImageUrl}
           onProfileImageError={onProfileImageError}
         />
@@ -584,30 +694,30 @@ export function PortalViews({
             </p>
             <div className="theme-options" role="group" aria-label="Pilih tema warna">
               <button
-                className={`theme-option rainbow-interactive ${theme === 'light' ? 'active' : ''}`}
+                className={`theme-option ${theme === 'light' ? 'active' : ''}`}
                 type="button"
                 onClick={() => onThemeChange('light')}
                 aria-pressed={theme === 'light'}
               >
                 <Sun size={18} />
                 <span>
-                  <strong>Light</strong>
-                  <small>Putih lembut, aksen biru neon</small>
+                  <strong>Glacier &amp; Cobalt</strong>
+                  <small>Mode terang · Kertas es &amp; biru kobalt</small>
                 </span>
                 <span className="theme-option-check">
                   {theme === 'light' && <Check size={14} />}
                 </span>
               </button>
               <button
-                className={`theme-option rainbow-interactive ${theme === 'dark' ? 'active' : ''}`}
+                className={`theme-option ${theme === 'dark' ? 'active' : ''}`}
                 type="button"
                 onClick={() => onThemeChange('dark')}
                 aria-pressed={theme === 'dark'}
               >
                 <Moon size={18} />
                 <span>
-                  <strong>Dark</strong>
-                  <small>Navy, aksen neon pelangi</small>
+                  <strong>Obsidian &amp; Cobalt</strong>
+                  <small>Mode gelap · Kontras malam &amp; biru elektrik</small>
                 </span>
                 <span className="theme-option-check">
                   {theme === 'dark' && <Check size={14} />}
@@ -621,12 +731,11 @@ export function PortalViews({
   }
 
   return (
-    <div className="portal-page spotlight-surface" onPointerMove={onSpotlight}>
+    <div className="portal-page">
       <AppHeader
         activePage="profile"
         onNavigate={onNavigate}
         unreadCount={unreadCount}
-        logoSrc={appLogo}
         profileImageUrl={profileImageUrl}
         onProfileImageError={onProfileImageError}
       />
@@ -655,7 +764,7 @@ export function PortalViews({
                 onChange={onProfileImageChange}
               />
               <button
-                className="change-profile-image-button rainbow-interactive"
+                className="change-profile-image-button"
                 type="button"
                 onClick={() => profileImageInputRef.current?.click()}
               >
@@ -681,7 +790,7 @@ export function PortalViews({
             </div>
             <label className="profile-field">
               <span>Nama tampilan</span>
-              <div className="profile-input-frame rainbow-interactive">
+              <div className="profile-input-frame">
                 <input
                   value={profileName}
                   onChange={(event) => onProfileNameChange(event.target.value)}
@@ -691,7 +800,7 @@ export function PortalViews({
             </label>
             <label className="profile-field">
               <span>Email</span>
-              <div className="profile-input-frame rainbow-interactive">
+              <div className="profile-input-frame">
                 <input
                   type="email"
                   value={profileEmail}
@@ -704,7 +813,7 @@ export function PortalViews({
               <span>
                 Peran atau organisasi <small>Opsional</small>
               </span>
-              <div className="profile-input-frame rainbow-interactive">
+              <div className="profile-input-frame">
                 <input
                   value={profileRole}
                   onChange={(event) => onProfileRoleChange(event.target.value)}
@@ -714,11 +823,7 @@ export function PortalViews({
             </label>
             <div className="profile-form-footer">
               <p>Perubahan hanya tersimpan selama sesi prototype ini.</p>
-              <button
-                className="plan-button rainbow-interactive"
-                type="button"
-                onClick={onProfileSave}
-              >
+              <button className="plan-button" type="button" onClick={onProfileSave}>
                 Simpan perubahan <Check size={15} />
               </button>
             </div>
@@ -729,9 +834,9 @@ export function PortalViews({
             <Check size={15} />
             {notice}
             <button
-              className="rainbow-interactive"
               type="button"
               onClick={() => onNoticeChange('')}
+              aria-label="Tutup pemberitahuan"
             >
               <X size={14} />
             </button>
