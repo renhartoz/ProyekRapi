@@ -168,7 +168,7 @@
 
 ### Achievements
 - **Aura Tech M3 Token System & Typography (`frontend/src/index.css`, `frontend/index.html`, `frontend/public/favicon.svg`, `frontend/src/components/BrandMark.tsx`):**
-  - Replaced the Glacier & Cobalt tokens with the Aura Tech Material 3 Light (`:root` `#fcf8ff` surface, `#3510c9` / `#4e38e3` primary, `#006c49` tertiary, `#93000a` / `#ba1a1a` error) and Dark (`html[data-theme='dark']` `#111018` surface, `#c5c0ff` primary, `#4edea3` tertiary, `#ffdad6` / `#ffb4ab` error) palettes.
+  - Replaced the Glacier & Cobalt tokens with the Aura Tech Material 3 Light (`:root` `#fcf8ff` surface, `#2b00bb` primary / `#432dd7` primary-container, `#00422e` tertiary, `#ba1a1a` error / `#93000a` on-error-container) and Dark (`html[data-theme='dark']` `#111018` surface, `#c5c0ff` primary / `#dcd8ff` primary-container, `#51deaa` tertiary, `#ffb4ab` error / `#ffdad6` on-error-container) palettes.
   - Loaded `Playfair Display` (editorial display headings), `Inter` (body copy), `Space Grotesk` (technical UI labels), and `JetBrains Mono` (code/paths) in `frontend/index.html` and updated the brand monogram and favicon to Aura Tech palette tokens.
 - **3D Canvas Removal & KupasKontrak Sharp Minimalism (`frontend/src/App.tsx`, `frontend/src/App.css`, `frontend/src/components/ConfidenceGauge.tsx`, `frontend/src/features/`):**
   - Removed `GlacierMeshCanvas.tsx`, `meshGeometry.ts`, `EditorialIllustrations.tsx`, and `motionAndVisuals.test.tsx`, eliminating all `<canvas>` elements and decorative background overlays (`0` `<canvas>` nodes rendered across all routes).
@@ -195,6 +195,3 @@
 ### Next Steps
 1. Merge `feat/aura-tech-minimalist-ui` into `main` after final branch review.
 2. Complete the manual GitHub default-branch switch and `origin/feat/proyekrapi-backend` deletion, then deploy `main` to Vercel.
-
-
-
