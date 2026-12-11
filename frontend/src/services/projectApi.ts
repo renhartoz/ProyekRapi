@@ -43,6 +43,20 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
   try {
     result = JSON.parse(body)
   } catch {
+    if (response.status === 413) {
+      throw new ApiClientError(
+        'Ukuran berkas atau payload melebihi batas server. Gunakan berkas audio yang lebih kecil.',
+        413,
+        'PAYLOAD_TOO_LARGE',
+      )
+    }
+    if (response.status === 504) {
+      throw new ApiClientError(
+        'Waktu proses server habis (timeout). Coba lagi atau batasi folder repositori yang dipindai.',
+        504,
+        'GATEWAY_TIMEOUT',
+      )
+    }
     throw new ApiClientError('Backend mengembalikan respons yang tidak valid.', response.status)
   }
 

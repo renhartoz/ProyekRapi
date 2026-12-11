@@ -1,4 +1,22 @@
-export const MAX_AUDIO_BYTES = 25 * 1024 * 1024
+export const DEFAULT_MAX_AUDIO_MB = 25
+
+export function resolveMaxAudioMb(raw?: string): number {
+  const trimmed = raw?.trim() ?? ''
+  if (!trimmed) return DEFAULT_MAX_AUDIO_MB
+  const parsed = Number(trimmed)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_AUDIO_MB
+}
+
+export const MAX_AUDIO_MB = resolveMaxAudioMb(import.meta.env.VITE_MAX_AUDIO_MB)
+export const MAX_AUDIO_BYTES = Math.round(MAX_AUDIO_MB * 1024 * 1024)
+
+function resolveAudioLimit(maxAudioMb: number): { limitMb: number; limitBytes: number } {
+  const limitMb = maxAudioMb > 0 && Number.isFinite(maxAudioMb) ? maxAudioMb : MAX_AUDIO_MB
+  return {
+    limitMb,
+    limitBytes: Math.round(limitMb * 1024 * 1024),
+  }
+}
 
 const ALLOWED_AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'm4a'])
 
@@ -7,7 +25,7 @@ export type WavAudioSource = Pick<
   'numberOfChannels' | 'length' | 'sampleRate' | 'getChannelData'
 >
 
-export function validateAudioFile(file: File): string | null {
+export function validateAudioFile(file: File, maxAudioMb: number = MAX_AUDIO_MB): string | null {
   const dotIndex = file.name.lastIndexOf('.')
   const extension = dotIndex > 0 ? file.name.slice(dotIndex + 1).toLowerCase() : ''
   if (!ALLOWED_AUDIO_EXTENSIONS.has(extension)) {
@@ -16,8 +34,9 @@ export function validateAudioFile(file: File): string | null {
   if (file.size <= 0) {
     return 'Berkas audio kosong. Pilih berkas audio yang valid.'
   }
-  if (file.size > MAX_AUDIO_BYTES) {
-    return 'Ukuran memo suara maksimal 25 MB.'
+  const { limitMb, limitBytes } = resolveAudioLimit(maxAudioMb)
+  if (file.size > limitBytes) {
+    return `Ukuran memo suara maksimal ${limitMb} MB.`
   }
   return null
 }
@@ -65,14 +84,18 @@ export function audioBufferToWav(audioBuffer: WavAudioSource): Blob {
   return new Blob([buffer], { type: 'audio/wav' })
 }
 
-export async function convertRecordingToWav(recording: Blob): Promise<File> {
+export async function convertRecordingToWav(
+  recording: Blob,
+  maxAudioMb: number = MAX_AUDIO_MB,
+): Promise<File> {
   const audioContext = new AudioContext()
   try {
     const audioBuffer = await audioContext.decodeAudioData(await recording.arrayBuffer())
     const wav = audioBufferToWav(audioBuffer)
-    if (wav.size > MAX_AUDIO_BYTES) {
+    const { limitMb, limitBytes } = resolveAudioLimit(maxAudioMb)
+    if (wav.size > limitBytes) {
       throw new Error(
-        'Rekaman melebihi batas 25 MB setelah dikonversi ke WAV. Rekam memo yang lebih singkat.',
+        `Rekaman melebihi batas ${limitMb} MB setelah dikonversi ke WAV. Rekam memo yang lebih singkat.`,
       )
     }
     return new File([wav], 'memo-suara.wav', { type: 'audio/wav' })

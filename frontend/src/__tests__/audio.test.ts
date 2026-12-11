@@ -1,10 +1,33 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  DEFAULT_MAX_AUDIO_MB,
   MAX_AUDIO_BYTES,
+  MAX_AUDIO_MB,
   audioBufferToWav,
   convertRecordingToWav,
+  resolveMaxAudioMb,
   validateAudioFile,
 } from '../lib/audio'
+
+describe('resolveMaxAudioMb', () => {
+  it('defaults to 25 when input is missing, empty, non-positive, or non-finite', () => {
+    expect(DEFAULT_MAX_AUDIO_MB).toBe(25)
+    expect(MAX_AUDIO_MB).toBe(25)
+    expect(resolveMaxAudioMb(undefined)).toBe(25)
+    expect(resolveMaxAudioMb('')).toBe(25)
+    expect(resolveMaxAudioMb('   ')).toBe(25)
+    expect(resolveMaxAudioMb('0')).toBe(25)
+    expect(resolveMaxAudioMb('-5')).toBe(25)
+    expect(resolveMaxAudioMb('abc')).toBe(25)
+    expect(resolveMaxAudioMb('NaN')).toBe(25)
+    expect(resolveMaxAudioMb('Infinity')).toBe(25)
+  })
+
+  it('parses valid positive integer and decimal strings', () => {
+    expect(resolveMaxAudioMb('4')).toBe(4)
+    expect(resolveMaxAudioMb(' 4.5 ')).toBe(4.5)
+  })
+})
 
 describe('validateAudioFile', () => {
   it('defines MAX_AUDIO_BYTES as 25MB', () => {
@@ -44,6 +67,16 @@ describe('validateAudioFile', () => {
     Object.defineProperty(oversizedFile, 'size', { value: MAX_AUDIO_BYTES + 1 })
 
     expect(validateAudioFile(oversizedFile)).toBe('Ukuran memo suara maksimal 25 MB.')
+  })
+
+  it('enforces a custom maxAudioMb limit', () => {
+    const fourMbFile = new File(['a'], 'four.mp3', { type: 'audio/mpeg' })
+    Object.defineProperty(fourMbFile, 'size', { value: 4 * 1024 * 1024 })
+    expect(validateAudioFile(fourMbFile, 4)).toBeNull()
+
+    const fiveMbFile = new File(['a'], 'five.mp3', { type: 'audio/mpeg' })
+    Object.defineProperty(fiveMbFile, 'size', { value: 5 * 1024 * 1024 })
+    expect(validateAudioFile(fiveMbFile, 4)).toBe('Ukuran memo suara maksimal 4 MB.')
   })
 })
 
@@ -199,6 +232,32 @@ describe('convertRecordingToWav', () => {
 
     await expect(convertRecordingToWav(new Blob(['long'], { type: 'audio/webm' }))).rejects.toThrow(
       '25 MB',
+    )
+    expect(closeMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('enforces a custom maxAudioMb limit on converted WAV', async () => {
+    const closeMock = vi.fn().mockResolvedValue(undefined)
+    const sampleCount = (4 * 1024 * 1024) / 2 + 1
+    const largeChannel = new Float32Array(sampleCount)
+    const decodeAudioDataMock = vi.fn().mockResolvedValue({
+      numberOfChannels: 1,
+      length: sampleCount,
+      sampleRate: 16_000,
+      getChannelData: () => largeChannel,
+    })
+
+    class CustomLimitAudioContext {
+      decodeAudioData = decodeAudioDataMock
+      close = closeMock
+    }
+
+    vi.stubGlobal('AudioContext', CustomLimitAudioContext)
+
+    await expect(
+      convertRecordingToWav(new Blob(['long'], { type: 'audio/webm' }), 4),
+    ).rejects.toThrow(
+      'Rekaman melebihi batas 4 MB setelah dikonversi ke WAV. Rekam memo yang lebih singkat.',
     )
     expect(closeMock).toHaveBeenCalledTimes(1)
   })

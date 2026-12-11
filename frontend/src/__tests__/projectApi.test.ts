@@ -257,6 +257,58 @@ describe('projectApi', () => {
     })
   })
 
+  it('maps non-JSON 413 and 504 edge responses to localized ApiClientError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('FUNCTION_PAYLOAD_TOO_LARGE', { status: 413 })),
+    )
+
+    try {
+      await generateProject({
+        repoUrl: 'https://github.com/user/repo',
+        templateType: 'GEMASTIK',
+        audioFile: null,
+        textNotes: 'Catatan',
+        allowedFolders: '',
+      })
+      expect.unreachable()
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiClientError)
+      if (error instanceof ApiClientError) {
+        expect(error.status).toBe(413)
+        expect(error.errorCode).toBe('PAYLOAD_TOO_LARGE')
+        expect(error.message).toBe(
+          'Ukuran berkas atau payload melebihi batas server. Gunakan berkas audio yang lebih kecil.',
+        )
+      }
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('FUNCTION_INVOCATION_TIMEOUT', { status: 504 })),
+    )
+
+    try {
+      await generateProject({
+        repoUrl: 'https://github.com/user/repo',
+        templateType: 'GEMASTIK',
+        audioFile: null,
+        textNotes: 'Catatan',
+        allowedFolders: '',
+      })
+      expect.unreachable()
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiClientError)
+      if (error instanceof ApiClientError) {
+        expect(error.status).toBe(504)
+        expect(error.errorCode).toBe('GATEWAY_TIMEOUT')
+        expect(error.message).toBe(
+          'Waktu proses server habis (timeout). Coba lagi atau batasi folder repositori yang dipindai.',
+        )
+      }
+    }
+  })
+
   it('rejects malformed 200 OK generateProject payloads', async () => {
     vi.stubGlobal(
       'fetch',

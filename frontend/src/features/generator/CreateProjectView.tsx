@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { AppHeader } from '../../components/AppHeader'
+import { MAX_AUDIO_MB } from '../../lib/audio'
 import { isMockApi } from '../../services/projectApi'
 import type { Page, TemplateType } from '../../types'
 
@@ -257,7 +258,7 @@ export function CreateProjectView({
                         <Upload size={19} />
                       </span>
                       <strong>Unggah memo suara</strong>
-                      <small>MP3, WAV, M4A · maks. 25 MB</small>
+                      <small>MP3, WAV, M4A · maks. {MAX_AUDIO_MB} MB</small>
                     </button>
                     <button
                       className={`record-audio-button rainbow-interactive ${isRecording ? 'recording' : ''}`}
@@ -340,7 +341,7 @@ export function CreateProjectView({
                 <li>
                   <strong>Konteks Audio / Teks:</strong> Wajib mengisi minimal satu konteks: unggah
                   atau rekam memo suara (<code>.mp3</code>, <code>.wav</code>, <code>.m4a</code>{' '}
-                  maks. 25 MB) atau tulis catatan teks.
+                  maks. {MAX_AUDIO_MB} MB) atau tulis catatan teks.
                 </li>
                 <li>
                   <strong>Hybrid Guardrails:</strong> Bagian <code>AUTOMATE</code> (&gt; 90%)
