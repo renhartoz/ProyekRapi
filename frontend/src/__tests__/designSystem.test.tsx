@@ -56,7 +56,7 @@ afterEach(() => {
   container = null
 })
 
-describe('Glacier & Cobalt design system', () => {
+describe('Aura Tech design system', () => {
   it('renders BrandMark as a borderless semantic SVG with size mapping and zero hex literals', () => {
     const host = mount(
       <div>
@@ -86,8 +86,8 @@ describe('Glacier & Cobalt design system', () => {
       expect(svg.getAttribute('focusable')).toBe('false')
       expect(svg.getAttribute('viewBox')).toBe('0 0 48 48')
       expect(svg.querySelector('rect')).toBeNull()
-      expect(svg.outerHTML).toContain('var(--color-text-primary)')
-      expect(svg.outerHTML).toContain('var(--color-accent-primary)')
+      expect(svg.outerHTML).toContain('var(--color-on-surface)')
+      expect(svg.outerHTML).toContain('var(--color-primary)')
       expect(svg.outerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
       expect(svg.outerHTML).not.toMatch(/\b(?:rgb|hsl)a?\(/i)
     }
@@ -99,72 +99,135 @@ describe('Glacier & Cobalt design system', () => {
   it('serves an adaptive borderless geometric monogram in favicon.svg', () => {
     expect(faviconSvg).toContain('viewBox="0 0 48 48"')
     expect(faviconSvg).toContain('@media (prefers-color-scheme: dark)')
-    expect(faviconSvg).toContain('#090D16')
-    expect(faviconSvg).toContain('#155EEF')
-    expect(faviconSvg).toContain('#FFFFFF')
-    expect(faviconSvg).toContain('#93C5FD')
-    expect(faviconSvg.toLowerCase()).not.toContain('#863bff')
+    expect(faviconSvg.toLowerCase()).toContain('#1b1b23')
+    expect(faviconSvg.toLowerCase()).toContain('#2b00bb')
+    expect(faviconSvg.toLowerCase()).toContain('#f3effc')
+    expect(faviconSvg.toLowerCase()).toContain('#c5c0ff')
     expect(faviconSvg).not.toContain('<rect')
   })
 
-  it('defines all Glacier & Cobalt semantic tokens, typography, dark theme, and sharp scrollbars in index.css', () => {
+  it('defines all Aura Tech M3 semantic tokens, typography, dark theme, and sharp scrollbars in index.css', () => {
     const indexCss = readTextAsset('../index.css')
-    const requiredTokens = [
-      '#f4f7fb',
-      '#ffffff',
-      '#e3eefa',
-      '#000000',
-      '#090d16',
-      '#334155',
-      '#155eef',
-      '#93c5fd',
-      '#0284c7',
-      '#2563eb',
-      '#1e40af',
-      '#0369a1',
-      'Space Grotesk',
-      'Inter',
-      'JetBrains Mono',
-      '@theme',
-      ':root',
-      "html[data-theme='dark']",
-      '--color-on-accent',
-      '--color-status-automate',
-      '--color-status-automate-bg',
-      '--color-status-augment',
-      '--color-status-augment-bg',
-      '--color-status-needs-input',
-      '--color-status-needs-input-bg',
-      '--color-status-danger',
-      '--color-status-danger-bg',
-      '--shadow-brutal',
-      '--radius-structural',
-      '--radius-pill',
-      '--radius-thumb',
-      '::-webkit-scrollbar',
-      '::-webkit-scrollbar-thumb',
+    const themeMatch = indexCss.match(/@theme\s*\{([\s\S]*?)\}/)
+    const rootMatch = indexCss.match(/:root\s*\{([\s\S]*?)\}/)
+    const darkMatch = indexCss.match(/html\[data-theme='dark'\]\s*\{([\s\S]*?)\}/)
+
+    expect(themeMatch).not.toBeNull()
+    expect(rootMatch).not.toBeNull()
+    expect(darkMatch).not.toBeNull()
+
+    const m3ColorTokens = [
+      '--color-surface',
+      '--color-surface-dim',
+      '--color-surface-bright',
+      '--color-surface-container-lowest',
+      '--color-surface-container-low',
+      '--color-surface-container',
+      '--color-surface-container-high',
+      '--color-surface-container-highest',
+      '--color-surface-variant',
+      '--color-background',
+      '--color-on-surface',
+      '--color-on-surface-variant',
+      '--color-on-background',
+      '--color-inverse-surface',
+      '--color-inverse-on-surface',
+      '--color-outline',
+      '--color-outline-variant',
+      '--color-surface-tint',
+      '--color-primary',
+      '--color-on-primary',
+      '--color-primary-container',
+      '--color-on-primary-container',
+      '--color-inverse-primary',
+      '--color-primary-fixed',
+      '--color-primary-fixed-dim',
+      '--color-on-primary-fixed',
+      '--color-on-primary-fixed-variant',
+      '--color-secondary',
+      '--color-on-secondary',
+      '--color-secondary-container',
+      '--color-on-secondary-container',
+      '--color-secondary-fixed',
+      '--color-secondary-fixed-dim',
+      '--color-on-secondary-fixed',
+      '--color-on-secondary-fixed-variant',
+      '--color-tertiary',
+      '--color-on-tertiary',
+      '--color-tertiary-container',
+      '--color-on-tertiary-container',
+      '--color-tertiary-fixed',
+      '--color-tertiary-fixed-dim',
+      '--color-on-tertiary-fixed',
+      '--color-on-tertiary-fixed-variant',
+      '--color-error',
+      '--color-on-error',
+      '--color-error-container',
+      '--color-on-error-container',
     ]
 
-    for (const token of requiredTokens) {
-      expect(indexCss).toContain(token)
+    for (const token of m3ColorTokens) {
+      expect(themeMatch?.[1]).toContain(`${token}:`)
+      expect(rootMatch?.[1]).toContain(`${token}:`)
+      expect(darkMatch?.[1]).toContain(`${token}:`)
+    }
+
+    const requiredSnippets = [
+      '#fcf8ff',
+      '#111018',
+      '#1b1b23',
+      '#f3effc',
+      '#2b00bb',
+      '#c5c0ff',
+      '#432dd7',
+      '#dcd8ff',
+      '#735c00',
+      '#fdd02d',
+      '#00422e',
+      '#71fbc5',
+      '#ba1a1a',
+      '#ffb4ab',
+      '--font-display',
+      'Playfair Display',
+      '--font-sans',
+      'Inter',
+      '--font-label',
+      'Space Grotesk',
+      '--font-mono',
+      'JetBrains Mono',
+      '--shadow-ambient',
+      '--shadow-ambient-hover',
+      '--radius-sharp',
+      '::-webkit-scrollbar',
+      '::-webkit-scrollbar-thumb',
+      'width: 8px',
+      'border-radius: 0px',
+      'var(--color-surface-container-high)',
+      'var(--color-surface)',
+    ]
+
+    for (const snippet of requiredSnippets) {
+      expect(indexCss).toContain(snippet)
     }
   })
 
   it('loads Google Fonts and adaptive theme-color meta tags in index.html', () => {
     expect(indexHtml).toContain('https://fonts.googleapis.com')
     expect(indexHtml).toContain('https://fonts.gstatic.com')
-    expect(indexHtml).toContain('Space+Grotesk')
+    expect(indexHtml).toContain('Playfair+Display')
     expect(indexHtml).toContain('Inter')
+    expect(indexHtml).toContain('Space+Grotesk')
     expect(indexHtml).toContain('JetBrains+Mono')
     expect(indexHtml).toContain('display=swap')
     expect(indexHtml).toContain('/favicon.svg')
-    expect(indexHtml).toContain('#F4F7FB')
-    expect(indexHtml).toContain('#070B14')
+    expect(indexHtml.toLowerCase()).toContain('#fcf8ff')
+    expect(indexHtml.toLowerCase()).toContain('#111018')
   })
 
-  it('initializes App theme to light by default and respects persisted dark mode', () => {
-    mount(<App />)
+  it('initializes App theme to light by default, respects persisted dark mode, and renders zero canvas elements', () => {
+    const lightHost = mount(<App />)
     expect(document.documentElement.dataset.theme).toBe('light')
+    expect(lightHost.querySelectorAll('canvas')).toHaveLength(0)
 
     act(() => {
       root?.unmount()
@@ -174,11 +237,12 @@ describe('Glacier & Cobalt design system', () => {
     container = null
 
     window.localStorage.setItem('proyeksi-rapi-theme', 'dark')
-    mount(<App />)
+    const darkHost = mount(<App />)
     expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(darkHost.querySelectorAll('canvas')).toHaveLength(0)
   })
 
-  it('defines --color-accent-hover in light and dark themes and preserves active pill hover contrast in App.css', () => {
+  it('defines primary container hover tokens in light and dark themes and preserves active pill hover contrast in App.css', () => {
     const indexCss = readTextAsset('../index.css')
     const appCss = readTextAsset('../App.css')
 
@@ -186,9 +250,11 @@ describe('Glacier & Cobalt design system', () => {
     const rootMatch = indexCss.match(/:root\s*\{([\s\S]*?)\}/)
     const darkMatch = indexCss.match(/html\[data-theme='dark'\]\s*\{([\s\S]*?)\}/)
 
-    expect(themeMatch?.[1]).toMatch(/--color-accent-hover:\s*#1e40af;/)
-    expect(rootMatch?.[1]).toMatch(/--color-accent-hover:\s*#1e40af;/)
-    expect(darkMatch?.[1]).toMatch(/--color-accent-hover:\s*#93c5fd;/)
+    expect(themeMatch?.[1]).toMatch(/--color-primary-container:\s*#432dd7;/)
+    expect(rootMatch?.[1]).toMatch(/--color-primary-container:\s*#432dd7;/)
+    expect(darkMatch?.[1]).toMatch(/--color-primary-container:\s*#dcd8ff;/)
+    expect(rootMatch?.[1]).toMatch(/--color-accent-hover:\s*var\(--color-primary-container\);/)
+    expect(darkMatch?.[1]).toMatch(/--color-accent-hover:\s*var\(--color-primary-container\);/)
 
     const activeHoverRuleMatch = appCss.match(
       /\.top-nav-item\.active:hover:not\(:disabled\),[\s\S]*?\.avatar-button\.active:hover:not\(:disabled\)[^{]*\{([\s\S]*?)\}/,

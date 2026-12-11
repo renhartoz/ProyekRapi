@@ -30,7 +30,6 @@ import {
 } from 'lucide-react'
 import { AppHeader } from '../../components/AppHeader'
 import { BrandMark } from '../../components/BrandMark'
-import { CodeToPitchIllustration } from '../../components/EditorialIllustrations'
 import type { AppNotification, HistoryItem, Page, Plan, TemplateType, Theme } from '../../types'
 
 const featureCards = [
@@ -309,7 +308,6 @@ export function PortalViews({
                 Masuk ke Workspace <ArrowRight size={17} />
               </button>
             </div>
-            <CodeToPitchIllustration />
           </div>
         </section>
       </main>
@@ -360,7 +358,6 @@ export function PortalViews({
                 </button>
               </div>
             </div>
-            <CodeToPitchIllustration />
           </section>
 
           <section className="feature-grid" aria-label="Fitur ProyekRapi">

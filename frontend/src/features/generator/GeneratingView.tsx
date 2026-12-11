@@ -1,7 +1,6 @@
 import { useEffect, useState, type PointerEvent } from 'react'
 import { Check, LoaderCircle } from 'lucide-react'
 import { AppHeader } from '../../components/AppHeader'
-import { PipelineOrbitIllustration } from '../../components/EditorialIllustrations'
 import type { Page } from '../../types'
 
 const STEP_ADVANCE_INTERVAL_MS = 1_200
@@ -71,7 +70,7 @@ export function GeneratingView({
         onProfileImageError={onProfileImageError}
       />
       <main className="generating-card">
-        <PipelineOrbitIllustration className="w-[220px] max-w-full" />
+        <LoaderCircle className="generating-spinner" size={32} aria-hidden="true" />
         <p className="eyebrow">SEDANG MEMPROSES</p>
         <h1>Menyiapkan dokumentasi Anda</h1>
         <p className="generating-subtitle">AI sedang memproses repositori dan konteks proyek.</p>

@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" fill="none">
   <style>
     .mark-primary {
-      fill: #090D16;
+      fill: #1b1b23;
     }
     .mark-accent {
-      fill: #155EEF;
+      fill: #2b00bb;
     }
     @media (prefers-color-scheme: dark) {
       .mark-primary {
-        fill: #FFFFFF;
+        fill: #f3effc;
       }
       .mark-accent {
-        fill: #93C5FD;
+        fill: #c5c0ff;
       }
     }
   </style>

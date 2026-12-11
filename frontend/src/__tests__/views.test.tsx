@@ -483,7 +483,8 @@ describe('GeneratingView', () => {
     )
 
     const steps = () => Array.from(host.querySelectorAll('.generation-step'))
-    expect(host.querySelector('.generating-card .editorial-thumb svg')).not.toBeNull()
+    expect(host.querySelector('.generating-card svg.generating-spinner')).not.toBeNull()
+    expect(host.querySelector('.editorial-thumb')).toBeNull()
     expect(steps()[0]?.className).toContain('active')
 
     act(() => {
@@ -679,7 +680,7 @@ describe('CreateProjectView and AppHeader', () => {
 })
 
 describe('PortalViews', () => {
-  it('renders landing with BrandMark, editorial illustration, stack pills, and navigates to dashboard', () => {
+  it('renders landing with BrandMark, stack pills, zero canvas or editorial-thumb, and navigates to dashboard', () => {
     const onNavigate = vi.fn()
     const host = mount(
       <PortalViews
@@ -711,8 +712,9 @@ describe('PortalViews', () => {
 
     expect(host.querySelector('.landing-hero-plate')).not.toBeNull()
     expect(host.querySelector('.landing-hero-grid')).not.toBeNull()
-    expect(host.querySelector('.landing-brand-row svg')).not.toBeNull()
-    expect(host.querySelector('.landing-hero-plate .editorial-thumb svg')).not.toBeNull()
+    expect(host.querySelector('.landing-hero-plate .landing-brand-row svg')).not.toBeNull()
+    expect(host.querySelector('canvas')).toBeNull()
+    expect(host.querySelector('.editorial-thumb')).toBeNull()
     expect(host.querySelector('.landing-circuit-art')).toBeNull()
     const stackPills = Array.from(host.querySelectorAll('.stack-pill')).map(
       (node) => node.textContent,
@@ -758,7 +760,8 @@ describe('PortalViews', () => {
 
     const host = mount(renderDashboard('dashboard'))
 
-    expect(host.querySelector('.portal-welcome .editorial-thumb svg')).not.toBeNull()
+    expect(host.querySelector('.portal-welcome .editorial-thumb')).toBeNull()
+    expect(host.querySelector('.portal-welcome h1')).not.toBeNull()
     expect(host.querySelector('[role="dialog"]')).toBeNull()
 
     const specTrigger = host.querySelector('.spec-toggle-pill') as HTMLButtonElement

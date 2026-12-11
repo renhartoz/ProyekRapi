@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { GlacierMeshCanvas } from './components/GlacierMeshCanvas'
 import { CreateProjectView } from './features/generator/CreateProjectView'
 import { GeneratingView } from './features/generator/GeneratingView'
 import { PortalViews } from './features/portal/PortalViews'
@@ -846,12 +845,7 @@ function App() {
     />
   )
 
-  return (
-    <>
-      <GlacierMeshCanvas />
-      <div className="app-shell-layer">{activeView}</div>
-    </>
-  )
+  return activeView
 }
 
 export default App
