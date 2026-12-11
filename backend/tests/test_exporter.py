@@ -1,3 +1,4 @@
+import io
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,6 +9,7 @@ from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.schemas.project import ExportBusinessSection, ExportProjectRequest, TemplateType
 from app.services.exporter import (
+    CompiledExport,
     DocumentExporter,
     _write_staged_files,
     render_clean_html,
@@ -286,3 +288,35 @@ def test_export_pdf_strips_duplicate_leading_section_title(tmp_path: Path) -> No
     pdf_text = "\n".join(page.extract_text() or "" for page in PdfReader(artifacts.pdf_path).pages)
     assert pdf_text.count(title) == 1
     assert "Isi paragraf pertama yang rapi." in pdf_text
+
+
+def test_compile_produces_pdf_and_readme_bytes_without_disk_writes(tmp_path: Path) -> None:
+    export_dir = tmp_path / "exports"
+    settings = Settings(_env_file=None, export_dir=str(export_dir))
+    exporter = DocumentExporter(settings=settings)
+    req = ExportProjectRequest(
+        job_id="job_in_memory",
+        template_type=TemplateType.GEMASTIK,
+        project_title="ProyekRapi AI",
+        technical_readme="# ProyekRapi AI\n\n## Architecture\n- FastAPI",
+        business_sections=[
+            ExportBusinessSection(
+                section_id="sec_1",
+                title="Bab 1: Judul & Ringkasan Eksekutif",
+                content="Automated **in-memory** export without disk writes.",
+            )
+        ],
+    )
+    compiled = exporter.compile(req)
+    assert isinstance(compiled, CompiledExport)
+    assert not export_dir.exists()
+    assert compiled.pdf_filename == "job_in_memory_proposal.pdf"
+    assert compiled.readme_filename == "job_in_memory_README.md"
+    assert compiled.pdf_bytes.startswith(b"%PDF-")
+    assert compiled.readme_bytes == b"# ProyekRapi AI\n\n## Architecture\n- FastAPI\n"
+    pdf_text = "\n".join(
+        page.extract_text() or "" for page in PdfReader(io.BytesIO(compiled.pdf_bytes)).pages
+    )
+    assert "PROPOSAL GEMASTIK" in pdf_text
+    assert "ProyekRapi AI" in pdf_text
+    assert "Automated in-memory export without disk writes." in pdf_text

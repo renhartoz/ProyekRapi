@@ -112,6 +112,8 @@ Mengirimkan draf yang sudah ditinjau/disunting pengguna di Frontend untuk dikomp
 
 ```
 
+Nilai `pdf_url` dan `readme_url` merujuk ke `/api/v1/downloads/{filename}` pada mode penyimpanan `local`, atau URL HTTPS Vercel Blob yang persisten pada mode `vercel_blob`.
+
 ### Standar Error Response (Semua Endpoint)
 
 Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend dapat menampilkan *toast/alert* yang jelas:

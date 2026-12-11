@@ -18,6 +18,7 @@ dependencies = [
     "markdown>=3.7",
     "weasyprint>=63",
     "pypdf>=5.0",
+    "vercel-blob>=0.6.3",
 ]
 
 [dependency-groups]

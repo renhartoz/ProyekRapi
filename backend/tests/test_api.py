@@ -9,6 +9,8 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from vercel._internal.core.session import get_active_session
+from vercel.blob import BlobServiceOptions, PutResult
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
@@ -17,13 +19,17 @@ from app.mcp_server.github_api import CommitSummary, RepoTreePayload
 from app.schemas.project import (
     AutonomyMode,
     BusinessSectionOutput,
+    ExportBusinessSection,
+    ExportProjectRequest,
     GenerateProjectResponse,
     ProjectOutputs,
     SecurityReport,
     TemplateType,
 )
+from app.services.exporter import DocumentExporter
 from app.services.pipeline import ProjectPipeline
 from app.services.rag import RetrievedChunk
+from app.services.storage import ExportStorage
 
 
 @pytest.mark.asyncio
@@ -636,3 +642,308 @@ def test_root_probe_and_cors_origin_regex(tmp_path: Path) -> None:
             },
         )
         assert blocked_resp.headers.get("access-control-allow-origin") is None
+
+
+@pytest.mark.asyncio
+async def test_export_storage_vercel_blob_uploads_and_returns_blob_urls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL_BLOB_READ_WRITE_TOKEN", raising=False)
+    monkeypatch.delenv("BLOB_STORE_ID", raising=False)
+    monkeypatch.delenv("VERCEL_OIDC_TOKEN", raising=False)
+
+    export_dir = tmp_path / "exports"
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(export_dir),
+        export_storage="vercel_blob",
+        blob_read_write_token="vercel_blob_rw_store123_secret456",
+    )
+
+    recorded_calls: list[dict[str, object]] = []
+    session_tokens: list[tuple[str, str]] = []
+
+    async def fake_put_blob(
+        pathname: str,
+        body: bytes | bytearray | memoryview,
+        *,
+        access: str,
+        content_length: int | None = None,
+        content_type: str | None = None,
+        add_random_suffix: bool = False,
+        allow_overwrite: bool = False,
+        cache_control_max_age: int | None = None,
+    ) -> PutResult:
+        raw_body = bytes(body)
+        recorded_calls.append(
+            {
+                "pathname": pathname,
+                "body": raw_body,
+                "access": access,
+                "content_length": content_length,
+                "content_type": content_type,
+                "add_random_suffix": add_random_suffix,
+                "allow_overwrite": allow_overwrite,
+                "cache_control_max_age": cache_control_max_age,
+            }
+        )
+        options = get_active_session().get_service_option(BlobServiceOptions)
+        assert options is not None
+        creds = options.credentials_factory()
+        assert not isinstance(creds, type(None))
+        if hasattr(creds, "__await__"):
+            resolved = await creds
+        else:
+            resolved = creds
+        session_tokens.append((resolved.token, resolved.store_id))
+
+        if pathname.endswith(".pdf"):
+            return PutResult(
+                url="https://store123.public.blob.vercel-storage.com/exports/job_blob123_proposal-abc.pdf",
+                download_url="https://store123.public.blob.vercel-storage.com/exports/job_blob123_proposal-abc.pdf?download=1",
+                pathname="exports/job_blob123_proposal-abc.pdf",
+                content_type="application/pdf",
+                content_disposition='inline; filename="job_blob123_proposal.pdf"',
+                etag='"etag-pdf"',
+            )
+        return PutResult(
+            url="https://store123.public.blob.vercel-storage.com/exports/job_blob123_README-xyz.md",
+            download_url="https://store123.public.blob.vercel-storage.com/exports/job_blob123_README-xyz.md?download=1",
+            pathname="exports/job_blob123_README-xyz.md",
+            content_type="text/markdown; charset=utf-8",
+            content_disposition='inline; filename="job_blob123_README.md"',
+            etag='"etag-readme"',
+        )
+
+    monkeypatch.setattr("vercel.blob.put_blob", fake_put_blob)
+
+    app = create_app(settings=settings)
+    assert isinstance(app.state.export_storage, ExportStorage)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects/export",
+            json={
+                "job_id": "job_blob123",
+                "template_type": "GEMASTIK",
+                "project_title": "ProyekRapi AI",
+                "technical_readme": "# ProyekRapi AI",
+                "business_sections": [
+                    {
+                        "section_id": "sec_1",
+                        "title": "Bab 1: Judul & Ringkasan Eksekutif",
+                        "content": "Teks final untuk Vercel Blob.",
+                    }
+                ],
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "download_urls": {
+            "pdf_url": "https://store123.public.blob.vercel-storage.com/exports/job_blob123_proposal-abc.pdf",
+            "readme_url": "https://store123.public.blob.vercel-storage.com/exports/job_blob123_README-xyz.md",
+        }
+    }
+    assert not export_dir.exists()
+    assert len(recorded_calls) == 2
+
+    pdf_call = recorded_calls[0]
+    assert pdf_call["pathname"] == "exports/job_blob123_proposal.pdf"
+    assert isinstance(pdf_call["body"], bytes)
+    assert pdf_call["body"].startswith(b"%PDF-")
+    assert pdf_call["access"] == "public"
+    assert pdf_call["content_type"] == "application/pdf"
+    assert pdf_call["add_random_suffix"] is True
+
+    readme_call = recorded_calls[1]
+    assert readme_call["pathname"] == "exports/job_blob123_README.md"
+    assert readme_call["body"] == b"# ProyekRapi AI\n"
+    assert readme_call["access"] == "public"
+    assert readme_call["content_type"] == "text/markdown; charset=utf-8"
+    assert readme_call["add_random_suffix"] is True
+
+    assert session_tokens == [
+        ("vercel_blob_rw_store123_secret456", "store123"),
+        ("vercel_blob_rw_store123_secret456", "store123"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_export_storage_vercel_blob_allows_oidc_without_read_write_token(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL_BLOB_READ_WRITE_TOKEN", raising=False)
+    monkeypatch.setenv("BLOB_STORE_ID", "store_oidc123")
+    monkeypatch.setenv("VERCEL_OIDC_TOKEN", "oidc-jwt-token")
+
+    export_dir = tmp_path / "exports"
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(export_dir),
+        export_storage="vercel_blob",
+    )
+    session_options_seen: list[object] = []
+
+    async def fake_put_blob(
+        pathname: str,
+        body: bytes | bytearray | memoryview,
+        *,
+        access: str,
+        content_length: int | None = None,
+        content_type: str | None = None,
+        add_random_suffix: bool = False,
+        allow_overwrite: bool = False,
+        cache_control_max_age: int | None = None,
+    ) -> PutResult:
+        session_options_seen.append(get_active_session().get_service_option(BlobServiceOptions))
+        return PutResult(
+            url=f"https://oidc123.public.blob.vercel-storage.com/{pathname}",
+            download_url=f"https://oidc123.public.blob.vercel-storage.com/{pathname}?download=1",
+            pathname=pathname,
+            content_type=content_type or "application/octet-stream",
+            content_disposition="inline",
+            etag='"etag"',
+        )
+
+    monkeypatch.setattr("vercel.blob.put_blob", fake_put_blob)
+
+    storage = ExportStorage(settings=settings, exporter=DocumentExporter(settings=settings))
+    urls = await storage.publish(
+        ExportProjectRequest(
+            job_id="job_oidc1",
+            template_type=TemplateType.GEMASTIK,
+            project_title="OIDC App",
+            technical_readme="# OIDC App",
+            business_sections=[
+                ExportBusinessSection(
+                    section_id="sec_1",
+                    title="Bab 1",
+                    content="OIDC body",
+                )
+            ],
+        )
+    )
+
+    assert (
+        urls.pdf_url
+        == "https://oidc123.public.blob.vercel-storage.com/exports/job_oidc1_proposal.pdf"
+    )
+    assert (
+        urls.readme_url
+        == "https://oidc123.public.blob.vercel-storage.com/exports/job_oidc1_README.md"
+    )
+    assert session_options_seen == [None, None]
+    assert not export_dir.exists()
+
+
+@pytest.mark.asyncio
+async def test_export_storage_vercel_blob_fails_fast_when_credentials_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL_BLOB_READ_WRITE_TOKEN", raising=False)
+    monkeypatch.delenv("BLOB_STORE_ID", raising=False)
+    monkeypatch.delenv("VERCEL_OIDC_TOKEN", raising=False)
+
+    export_dir = tmp_path / "exports"
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(export_dir),
+        export_storage="vercel_blob",
+        blob_read_write_token="",
+        blob_store_id="",
+    )
+    put_mock = AsyncMock()
+    monkeypatch.setattr("vercel.blob.put_blob", put_mock)
+
+    storage = ExportStorage(settings=settings, exporter=DocumentExporter(settings=settings))
+    req = ExportProjectRequest(
+        job_id="job_missing_creds",
+        template_type=TemplateType.GEMASTIK,
+        project_title="ProyekRapi AI",
+        technical_readme="# ProyekRapi AI",
+        business_sections=[
+            ExportBusinessSection(
+                section_id="sec_1",
+                title="Bab 1",
+                content="Konten",
+            )
+        ],
+    )
+    with pytest.raises(AppError) as exc_info:
+        await storage.publish(req)
+    assert exc_info.value.status_code == 500
+    assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
+    assert put_mock.await_count == 0
+
+    app = create_app(settings=settings)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post("/api/v1/projects/export", json=req.model_dump(mode="json"))
+
+    assert resp.status_code == 500
+    assert resp.json() == {
+        "error_code": "INTERNAL_SERVER_ERROR",
+        "message": "Vercel Blob credentials are not configured.",
+    }
+    assert put_mock.await_count == 0
+    assert not export_dir.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "upstream_error",
+    [
+        RuntimeError("upstream rejected vercel_blob_rw_store123_secret999"),
+        OSError("connection reset for vercel_blob_rw_store123_secret999"),
+    ],
+)
+async def test_export_storage_vercel_blob_wraps_upstream_upload_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    upstream_error: Exception,
+) -> None:
+    export_dir = tmp_path / "exports"
+    secret_token = "vercel_blob_rw_store123_secret999"
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(export_dir),
+        export_storage="vercel_blob",
+        blob_read_write_token=secret_token,
+    )
+    monkeypatch.setattr("vercel.blob.put_blob", AsyncMock(side_effect=upstream_error))
+
+    app = create_app(settings=settings)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects/export",
+            json={
+                "job_id": "job_blob_err",
+                "template_type": "GEMASTIK",
+                "project_title": "ProyekRapi AI",
+                "technical_readme": "# ProyekRapi AI",
+                "business_sections": [
+                    {
+                        "section_id": "sec_1",
+                        "title": "Bab 1",
+                        "content": "Konten",
+                    }
+                ],
+            },
+        )
+
+    assert resp.status_code == 500
+    body = resp.json()
+    assert body["error_code"] == "INTERNAL_SERVER_ERROR"
+    assert secret_token not in body["message"]
+    assert "upstream rejected" not in body["message"]
+    assert "connection reset" not in body["message"]
+    assert not export_dir.exists()

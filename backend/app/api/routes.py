@@ -1,4 +1,3 @@
-import asyncio
 import re
 from pathlib import Path
 from typing import Annotated
@@ -9,14 +8,13 @@ from fastapi.responses import FileResponse
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.schemas.project import (
-    DownloadUrls,
     ExportProjectRequest,
     ExportProjectResponse,
     GenerateProjectResponse,
     TemplateType,
 )
-from app.services.exporter import DocumentExporter
 from app.services.pipeline import ProjectPipeline
+from app.services.storage import ExportStorage
 
 DOWNLOAD_FILENAME_PATTERN: re.Pattern[str] = re.compile(
     r"^[a-zA-Z0-9_-]{1,64}_(proposal\.pdf|README\.md)$"
@@ -74,16 +72,9 @@ async def export_project(
     request: Request,
     payload: ExportProjectRequest,
 ) -> ExportProjectResponse:
-    settings: Settings = request.app.state.settings
-    exporter: DocumentExporter = request.app.state.exporter
-    artifacts = await asyncio.to_thread(exporter.export, payload)
-    base_url = settings.base_url.rstrip("/")
-    return ExportProjectResponse(
-        download_urls=DownloadUrls(
-            pdf_url=f"{base_url}/api/v1/downloads/{artifacts.pdf_filename}",
-            readme_url=f"{base_url}/api/v1/downloads/{artifacts.readme_filename}",
-        )
-    )
+    export_storage: ExportStorage = request.app.state.export_storage
+    download_urls = await export_storage.publish(payload)
+    return ExportProjectResponse(download_urls=download_urls)
 
 
 @router.get("/downloads/{filename}")

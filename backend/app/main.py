@@ -6,6 +6,7 @@ from app.api.routes import router
 from app.core.config import Settings, get_settings
 from app.services.exporter import DocumentExporter
 from app.services.pipeline import ProjectPipeline
+from app.services.storage import ExportStorage
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -21,6 +22,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = resolved_settings
     application.state.pipeline = ProjectPipeline(settings=resolved_settings)
     application.state.exporter = DocumentExporter(settings=resolved_settings)
+    application.state.export_storage = ExportStorage(
+        settings=resolved_settings,
+        exporter=application.state.exporter,
+    )
     register_error_handlers(application)
     application.include_router(router, prefix="/api/v1")
 

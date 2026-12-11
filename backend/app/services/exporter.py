@@ -38,6 +38,14 @@ RESIDUAL_HASH_PATTERN = re.compile(r"^#{2,}\s*|^#\s+", re.MULTILINE)
 
 
 @dataclass(frozen=True)
+class CompiledExport:
+    pdf_bytes: bytes
+    readme_bytes: bytes
+    pdf_filename: str
+    readme_filename: str
+
+
+@dataclass(frozen=True)
 class ExportArtifacts:
     pdf_path: Path
     readme_path: Path
@@ -231,15 +239,11 @@ class DocumentExporter:
             )
         return Markup(css_path.read_text(encoding="utf-8"))
 
-    def export(self, request: ExportProjectRequest) -> ExportArtifacts:
+    def compile(self, request: ExportProjectRequest) -> CompiledExport:
         self._validate_job_id(request.job_id)
 
-        export_dir = Path(self._settings.export_dir).resolve()
         readme_filename = f"{request.job_id}_README.md"
         pdf_filename = f"{request.job_id}_proposal.pdf"
-        readme_path = self._resolve_output_path(export_dir, readme_filename)
-        pdf_path = self._resolve_output_path(export_dir, pdf_filename)
-
         readme_text = (
             request.technical_readme
             if request.technical_readme.endswith("\n")
@@ -280,13 +284,6 @@ class DocumentExporter:
                     error_code=ErrorCode.INTERNAL_SERVER_ERROR,
                     message="Failed to compile export PDF",
                 )
-            export_dir.mkdir(parents=True, exist_ok=True)
-            _write_staged_files(
-                [
-                    (pdf_path, pdf_bytes),
-                    (readme_path, readme_text.encode("utf-8")),
-                ]
-            )
         except AppError:
             raise
         except (TemplateError, OSError, ValueError) as exc:
@@ -297,9 +294,40 @@ class DocumentExporter:
                 message="Failed to compile export PDF",
             ) from exc
 
+        return CompiledExport(
+            pdf_bytes=pdf_bytes,
+            readme_bytes=readme_text.encode("utf-8"),
+            pdf_filename=pdf_filename,
+            readme_filename=readme_filename,
+        )
+
+    def export(self, request: ExportProjectRequest) -> ExportArtifacts:
+        compiled = self.compile(request)
+        export_dir = Path(self._settings.export_dir).resolve()
+        pdf_path = self._resolve_output_path(export_dir, compiled.pdf_filename)
+        readme_path = self._resolve_output_path(export_dir, compiled.readme_filename)
+
+        try:
+            export_dir.mkdir(parents=True, exist_ok=True)
+            _write_staged_files(
+                [
+                    (pdf_path, compiled.pdf_bytes),
+                    (readme_path, compiled.readme_bytes),
+                ]
+            )
+        except AppError:
+            raise
+        except OSError as exc:
+            logger.exception("Failed to export PDF for job_id=%s", request.job_id)
+            raise AppError(
+                status_code=500,
+                error_code=ErrorCode.INTERNAL_SERVER_ERROR,
+                message="Failed to compile export PDF",
+            ) from exc
+
         return ExportArtifacts(
             pdf_path=pdf_path,
             readme_path=readme_path,
-            pdf_filename=pdf_filename,
-            readme_filename=readme_filename,
+            pdf_filename=compiled.pdf_filename,
+            readme_filename=compiled.readme_filename,
         )
