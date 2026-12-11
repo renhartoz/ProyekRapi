@@ -358,6 +358,18 @@ export function PortalViews({
                 </button>
               </div>
             </div>
+            <div className="welcome-visual" aria-hidden="true">
+              <div className="visual-orbit orbit-one" />
+              <div className="visual-orbit orbit-two" />
+              <div className="visual-document-back" />
+              <div className="visual-document">
+                <FileText size={30} />
+                <span>README.md</span>
+                <i />
+                <i />
+                <i />
+              </div>
+            </div>
           </section>
 
           <section className="feature-grid" aria-label="Fitur ProyekRapi">

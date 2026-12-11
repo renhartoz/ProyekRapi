@@ -188,7 +188,6 @@ describe('Aura Tech design system', () => {
       '#ba1a1a',
       '#ffb4ab',
       '--font-display',
-      'Playfair Display',
       '--font-sans',
       'Inter',
       '--font-label',
@@ -209,12 +208,13 @@ describe('Aura Tech design system', () => {
     for (const snippet of requiredSnippets) {
       expect(indexCss).toContain(snippet)
     }
+    expect(indexCss).not.toContain('Playfair Display')
   })
 
   it('loads Google Fonts and adaptive theme-color meta tags in index.html', () => {
     expect(indexHtml).toContain('https://fonts.googleapis.com')
     expect(indexHtml).toContain('https://fonts.gstatic.com')
-    expect(indexHtml).toContain('Playfair+Display')
+    expect(indexHtml).not.toContain('Playfair+Display')
     expect(indexHtml).toContain('Inter')
     expect(indexHtml).toContain('Space+Grotesk')
     expect(indexHtml).toContain('JetBrains+Mono')

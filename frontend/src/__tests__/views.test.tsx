@@ -1001,6 +1001,13 @@ describe('PortalViews', () => {
       />,
     )
 
+    const welcomeVisual = host.querySelector('.portal-welcome .welcome-visual')
+    expect(welcomeVisual).not.toBeNull()
+    expect(welcomeVisual?.getAttribute('aria-hidden')).toBe('true')
+    const visualDoc = welcomeVisual?.querySelector('.visual-document')
+    expect(visualDoc).not.toBeNull()
+    expect(visualDoc?.textContent).toContain('README.md')
+
     const featureCards = Array.from(host.querySelectorAll('.feature-card')) as HTMLButtonElement[]
     expect(featureCards).toHaveLength(3)
 
