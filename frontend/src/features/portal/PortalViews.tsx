@@ -277,37 +277,37 @@ export function PortalViews({
   if (page === 'landing') {
     return (
       <main className="landing-page">
-        <section className="landing-hero-plate">
-          <div className="landing-hero-grid">
-            <div>
-              <div className="landing-brand-row">
-                <span className="brand-mark" aria-hidden="true">
-                  <BrandMark size="lg" />
-                </span>
-                <span className="brand-name">
-                  Proyek<span>Rapi</span>
-                </span>
-              </div>
-              <span className="eyebrow-pill mb-3">Unified Code-to-Pitch Engine</span>
-              <h1>Ubah repositori menjadi proposal siap presentasi</h1>
-              <p>
-                Konversi repositori GitHub dan konteks suara menjadi README teknis serta proposal A4
-                terverifikasi otomatis.
-              </p>
-              <div className="stack-pill-row">
-                <span className="stack-pill">MCP Security Filter</span>
-                <span className="stack-pill">Hybrid Guardrails</span>
-                <span className="stack-pill">WeasyPrint A4</span>
-              </div>
-              <button
-                className="landing-logo-button"
-                type="button"
-                aria-label="Buka Home"
-                onClick={() => onNavigate('dashboard')}
-              >
-                Masuk ke Workspace <ArrowRight size={17} />
-              </button>
+        <section className="landing-hero-plate text-center">
+          <div className="landing-hero-grid flex flex-col items-center">
+            <div className="landing-brand-row justify-center">
+              <span className="brand-mark" aria-hidden="true">
+                <BrandMark size="lg" />
+              </span>
+              <span className="brand-name">
+                Proyek<span>Rapi</span>
+              </span>
             </div>
+            <span className="eyebrow-pill mb-4">Unified Code-to-Pitch Engine</span>
+            <h1 className="mx-auto max-w-[20ch]">
+              Ubah repositori menjadi proposal siap presentasi
+            </h1>
+            <p className="mx-auto">
+              Konversi repositori GitHub dan konteks suara menjadi README teknis serta proposal A4
+              terverifikasi otomatis.
+            </p>
+            <div className="stack-pill-row justify-center">
+              <span className="stack-pill">MCP Security Filter</span>
+              <span className="stack-pill">Hybrid Guardrails</span>
+              <span className="stack-pill">WeasyPrint A4</span>
+            </div>
+            <button
+              className="landing-logo-button"
+              type="button"
+              aria-label="Buka Home"
+              onClick={() => onNavigate('dashboard')}
+            >
+              Masuk ke Workspace <ArrowRight size={17} />
+            </button>
           </div>
         </section>
       </main>
@@ -762,8 +762,8 @@ export function PortalViews({
               >
                 <Sun size={18} />
                 <span>
-                  <strong>Glacier &amp; Cobalt</strong>
-                  <small>Mode terang · Kertas es &amp; biru kobalt</small>
+                  <strong>Aura Terang</strong>
+                  <small>Mode terang · Violet &amp; Slate</small>
                 </span>
                 <span className="theme-option-check">
                   {theme === 'light' && <Check size={14} />}
@@ -777,8 +777,8 @@ export function PortalViews({
               >
                 <Moon size={18} />
                 <span>
-                  <strong>Obsidian &amp; Cobalt</strong>
-                  <small>Mode gelap · Kontras malam &amp; biru elektrik</small>
+                  <strong>Aura Gelap</strong>
+                  <small>Mode gelap · Obsidian &amp; Violet</small>
                 </span>
                 <span className="theme-option-check">
                   {theme === 'dark' && <Check size={14} />}

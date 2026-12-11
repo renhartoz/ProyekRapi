@@ -70,7 +70,24 @@ export function GeneratingView({
         onProfileImageError={onProfileImageError}
       />
       <main className="generating-card">
-        <LoaderCircle className="generating-spinner" size={32} aria-hidden="true" />
+        <svg
+          className="generating-ring generating-spinner"
+          width="44"
+          height="44"
+          viewBox="0 0 44 44"
+          fill="none"
+          aria-hidden="true"
+        >
+          <circle
+            cx="22"
+            cy="22"
+            r="18"
+            stroke="currentColor"
+            strokeOpacity="0.2"
+            strokeWidth="2"
+          />
+          <path d="M22 4a18 18 0 0 1 18 18" stroke="currentColor" strokeWidth="2" />
+        </svg>
         <p className="eyebrow">SEDANG MEMPROSES</p>
         <h1>Menyiapkan dokumentasi Anda</h1>
         <p className="generating-subtitle">AI sedang memproses repositori dan konteks proyek.</p>

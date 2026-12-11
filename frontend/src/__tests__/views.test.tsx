@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { AppHeader } from '../components/AppHeader'
+import { ConfidenceGauge } from '../components/ConfidenceGauge'
 import { CreateProjectView } from '../features/generator/CreateProjectView'
 import { GeneratingView } from '../features/generator/GeneratingView'
 import { PortalViews } from '../features/portal/PortalViews'
@@ -463,6 +464,64 @@ describe('WorkspaceView', () => {
     expect(scrollContainer?.contains(contextPanel?.querySelector('.panel-heading') ?? null)).toBe(
       false,
     )
+    expect(confidenceSummary?.querySelector('[role="progressbar"]')).not.toBeNull()
+    expect(confidenceSummary?.querySelector('circle.confidence-gauge-progress')).not.toBeNull()
+    expect(confidenceSummary?.querySelector('.confidence-track')).toBeNull()
+    expect(host.querySelector('textarea.normal-editor.automate')).not.toBeNull()
+  })
+})
+
+describe('ConfidenceGauge', () => {
+  it('renders accessible progressbar, clamped values, SVG ring, and all semantic tier classes', () => {
+    const host = mount(<ConfidenceGauge score={94} />)
+
+    const gauge = host.querySelector('.confidence-gauge[role="progressbar"]')
+    expect(gauge).not.toBeNull()
+    expect(gauge?.getAttribute('aria-label')).toBe('Confidence keseluruhan')
+    expect(gauge?.getAttribute('aria-valuemin')).toBe('0')
+    expect(gauge?.getAttribute('aria-valuemax')).toBe('100')
+    expect(gauge?.getAttribute('aria-valuenow')).toBe('94')
+    expect(gauge?.querySelector('svg.confidence-gauge-svg')).not.toBeNull()
+    expect(gauge?.querySelector('circle.confidence-gauge-track')).not.toBeNull()
+    expect(gauge?.querySelector('circle.confidence-gauge-progress.automate')).not.toBeNull()
+    expect(gauge?.textContent).toContain('94%')
+    expect(gauge?.textContent).toContain('Confidence keseluruhan')
+    expect(gauge?.textContent).toContain('Siap Ekspor')
+
+    act(() => {
+      root?.render(<ConfidenceGauge score={82} />)
+    })
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('82')
+    expect(host.querySelector('circle.confidence-gauge-progress.augment')).not.toBeNull()
+    expect(host.textContent).toContain('82%')
+    expect(host.textContent).toContain('Perlu Tinjauan')
+
+    act(() => {
+      root?.render(<ConfidenceGauge score={58} />)
+    })
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('58')
+    expect(host.querySelector('circle.confidence-gauge-progress.needs-input')).not.toBeNull()
+    expect(host.textContent).toContain('58%')
+    expect(host.textContent).toContain('Perlu Klarifikasi')
+
+    act(() => {
+      root?.render(<ConfidenceGauge score={132} autonomyMode="NEEDS_INPUT" />)
+    })
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100')
+    expect(host.querySelector('circle.confidence-gauge-progress.needs-input')).not.toBeNull()
+    expect(host.textContent).toContain('100%')
+
+    act(() => {
+      root?.render(<ConfidenceGauge score={-12} />)
+    })
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
+    expect(host.querySelector('circle.confidence-gauge-progress.needs-input')).not.toBeNull()
+    expect(host.textContent).toContain('0%')
+
+    act(() => {
+      root?.render(<ConfidenceGauge score={Number.NaN} />)
+    })
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
   })
 })
 
@@ -484,6 +543,7 @@ describe('GeneratingView', () => {
 
     const steps = () => Array.from(host.querySelectorAll('.generation-step'))
     expect(host.querySelector('.generating-card svg.generating-spinner')).not.toBeNull()
+    expect(host.querySelector('.generating-card svg.generating-ring')).not.toBeNull()
     expect(host.querySelector('.editorial-thumb')).toBeNull()
     expect(steps()[0]?.className).toContain('active')
 
@@ -959,6 +1019,51 @@ describe('PortalViews', () => {
       createCard?.click()
     })
     expect(onNavigate).toHaveBeenCalledWith('create')
+  })
+
+  it('renders Aura Terang and Aura Gelap theme cards in settings', () => {
+    const onThemeChange = vi.fn()
+    const host = mount(
+      <PortalViews
+        page="settings"
+        theme="light"
+        selectedPlan="project"
+        profileName="Tester"
+        profileEmail="tester@example.com"
+        profileRole=""
+        profileImageUrl=""
+        notifications={[]}
+        history={[]}
+        notice=""
+        onNavigate={vi.fn()}
+        onThemeChange={onThemeChange}
+        onPlanSelect={vi.fn()}
+        onOpenNotification={vi.fn()}
+        onMarkAllNotificationsRead={vi.fn()}
+        onOpenHistoryItem={vi.fn()}
+        onProfileNameChange={vi.fn()}
+        onProfileEmailChange={vi.fn()}
+        onProfileRoleChange={vi.fn()}
+        onProfileImageChange={vi.fn()}
+        onProfileImageError={vi.fn()}
+        onProfileSave={vi.fn()}
+        onNoticeChange={vi.fn()}
+      />,
+    )
+
+    const themeButtons = Array.from(host.querySelectorAll('.theme-option')) as HTMLButtonElement[]
+    expect(themeButtons).toHaveLength(2)
+    expect(themeButtons[0]?.textContent).toContain('Aura Terang')
+    expect(themeButtons[0]?.textContent).toContain('Violet & Slate')
+    expect(themeButtons[1]?.textContent).toContain('Aura Gelap')
+    expect(themeButtons[1]?.textContent).toContain('Obsidian & Violet')
+    expect(host.textContent).not.toContain('Glacier')
+    expect(host.textContent).not.toContain('Cobalt')
+
+    act(() => {
+      themeButtons[1]?.click()
+    })
+    expect(onThemeChange).toHaveBeenCalledWith('dark')
   })
 })
 

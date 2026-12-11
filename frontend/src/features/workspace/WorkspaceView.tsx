@@ -16,6 +16,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { AppHeader } from '../../components/AppHeader'
+import { ConfidenceGauge } from '../../components/ConfidenceGauge'
 import {
   downloadFile,
   isSectionNeedsInputResolved,
@@ -318,13 +319,10 @@ export function WorkspaceView({
           </div>
 
           <section className="confidence-summary">
-            <div>
-              <span>Confidence keseluruhan</span>
-              <strong>{projectResult.overall_confidence}%</strong>
-            </div>
-            <div className="confidence-track">
-              <span style={{ width: `${projectResult.overall_confidence}%` }} />
-            </div>
+            <ConfidenceGauge
+              score={projectResult.overall_confidence}
+              autonomyMode={projectResult.autonomy_mode}
+            />
           </section>
         </aside>
 
@@ -449,7 +447,7 @@ export function WorkspaceView({
                           </div>
                         </div>
                         <textarea
-                          className="augment-editor"
+                          className="augment-editor needs-input"
                           value={sectionDrafts[currentSection.section_id] ?? currentSection.content}
                           onChange={(event) =>
                             onSectionDraftChange(currentSection.section_id, event.target.value)
@@ -502,7 +500,9 @@ export function WorkspaceView({
                     ) : (
                       <textarea
                         className={
-                          currentSection.mode === 'AUGMENT' ? 'augment-editor' : 'normal-editor'
+                          currentSection.mode === 'AUGMENT'
+                            ? 'augment-editor augment'
+                            : 'normal-editor automate'
                         }
                         value={sectionDrafts[currentSection.section_id] ?? currentSection.content}
                         onChange={(event) =>
