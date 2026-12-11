@@ -164,4 +164,37 @@
 1. Merge `feat/glacier-cobalt-ui` into `main` and execute the 3-step manual GitHub default-branch switch and `origin/feat/proyekrapi-backend` deletion above.
 2. Deploy updated `main` to the separate Vercel Backend Container and Frontend SPA projects.
 
+## Aura Tech Minimalist UI/UX & Readability Audit
+
+### Achievements
+- **Aura Tech M3 Token System & Typography (`frontend/src/index.css`, `frontend/index.html`, `frontend/public/favicon.svg`, `frontend/src/components/BrandMark.tsx`):**
+  - Replaced the Glacier & Cobalt tokens with the Aura Tech Material 3 Light (`:root` `#fcf8ff` surface, `#3510c9` / `#4e38e3` primary, `#006c49` tertiary, `#93000a` / `#ba1a1a` error) and Dark (`html[data-theme='dark']` `#111018` surface, `#c5c0ff` primary, `#4edea3` tertiary, `#ffdad6` / `#ffb4ab` error) palettes.
+  - Loaded `Playfair Display` (editorial display headings), `Inter` (body copy), `Space Grotesk` (technical UI labels), and `JetBrains Mono` (code/paths) in `frontend/index.html` and updated the brand monogram and favicon to Aura Tech palette tokens.
+- **3D Canvas Removal & KupasKontrak Sharp Minimalism (`frontend/src/App.tsx`, `frontend/src/App.css`, `frontend/src/components/ConfidenceGauge.tsx`, `frontend/src/features/`):**
+  - Removed `GlacierMeshCanvas.tsx`, `meshGeometry.ts`, `EditorialIllustrations.tsx`, and `motionAndVisuals.test.tsx`, eliminating all `<canvas>` elements and decorative background overlays (`0` `<canvas>` nodes rendered across all routes).
+  - Enforced sharp `0px` (`--radius-sharp`) geometry, `1px` structural borders (`--color-outline-variant`), tonal surface layering, and `line-height >= 1.6` across all document editors and section bodies in `frontend/src/App.css`.
+  - Added the circular SVG `ConfidenceGauge` (`role="progressbar"`, `AUTOMATE` / `AUGMENT` / `NEEDS_INPUT` semantic states) pinned in `.confidence-summary` below the scrollable `.context-panel-scroll` rail in `WorkspaceView.tsx`, and refined `PortalViews.tsx` and `GeneratingView.tsx` to Aura Tech minimalism.
+- **Automated WCAG 2.1 & Live Headless Chrome CDP Readability Audit (`frontend/src/__tests__/readabilityAudit.test.ts`):**
+  - Added `readabilityAudit.test.ts` verifying W3C WCAG 2.1 relative-luminance contrast ratios across all Light (`:root`) and Dark (`html[data-theme='dark']`) semantic token pairs (`>= 4.5:1`) and alpha-composited banners (`>= 7.0:1`), plus CSS layout invariants.
+  - Ran a live Headless Chrome CDP DOM, layout, overflow, and computed-contrast audit across `1440×900` (Light & Dark), `1024×768` (Light), `768×1024` (Light), and `375×812` (Light & Dark) covering Landing, Dashboard (with `SpecMatrixModal`), CreateProject (with `#template-outline-matrix` & `#setup-help-panel`), Workspace (Business + Technical tabs with expanded `Berkas Sensitif Diblokir` & `Transkrip Audio`), and Settings:
+    - **Overflow & Canvas:** `scrollWidth <= innerWidth` (`0` overflows) and `canvasCount === 0` across all 19 audited route/viewport/theme states.
+    - **Computed WCAG Contrast:** `0` violations across all checked visible elements; lowest observed ratios were `7.24:1` on Workspace `.env` blocked-file badges (Light & Dark), `8.47:1` on Dashboard/CreateProject secondary text (Light), `9.33:1` on Landing body copy (Light), `9.91:1` on Dark eyebrow pills, and `10.1:1` on Dark notification indicators; forced-hover active `Home` nav pill measured `10.01:1` (Light) and `11.17:1` (Dark).
+    - **Geometry & Readability (`1440×900`):** Dashboard `.feature-card-top` icon/label rows aligned (`3px` delta, `0` overlapping cards), `SpecMatrixModal` fit cleanly inside viewport, `.context-panel-scroll` `overflowY === 'auto'`, `.spec-accordion` min height `211.78px`, `.safe-file svg` width `14px`, `.confidence-gauge` visible in viewport (`bottom: 859px <= 900px`), `.section-nav` gap `14px`, and Business/Technical editor `lineHeight / fontSize === 1.65`.
+- **Verification & Static Policy Audit:**
+  - **Static Policy:** `0` prose comments across all 23 files in `frontend/src/` (only zero-prose tool directives) and 33 Python files in `backend/`; `0` hardcoded hex/rgb/hsl literals across all 17 non-test files in `frontend/src/` outside `frontend/src/index.css`; `0` `console.*`, `0` `any`, and `0` `dangerouslySetInnerHTML`.
+  - **Frontend (`frontend/`):** `npm run typecheck` clean, `npm run lint` (`oxlint --type-aware`, 23 files / 104 rules) `0` warnings / `0` errors, `npm run format:check` clean, **92/92 `Vitest` tests passing** (6 test files), `npm run build` clean (`dist/assets/index-BOfJSrTY.css 54.10 kB`, `dist/assets/index-DcE3ySeA.js 296.28 kB`).
+  - **Backend (`backend/`):** `uv lock --check` clean, **88/88 `pytest` tests passing**, `ruff check .` clean, `ruff format --check .` clean (33 files).
+
+### Current Progress
+- Tasks 1–5 complete on branch `feat/aura-tech-minimalist-ui` with live Headless Chrome CDP audit, static policy checks, 92 frontend Vitest tests, and 88 backend pytest tests all passing.
+
+### Blockers
+- None for code.
+- Manual 3-step GitHub remote branch cleanup (`origin/feat/proyekrapi-backend`) remains documented in the previous section.
+
+### Next Steps
+1. Merge `feat/aura-tech-minimalist-ui` into `main` after final branch review.
+2. Complete the manual GitHub default-branch switch and `origin/feat/proyekrapi-backend` deletion, then deploy `main` to Vercel.
+
+
 
