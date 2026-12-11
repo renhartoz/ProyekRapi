@@ -128,3 +128,38 @@
 1. Merge `feat/vercel-separate-hosting` into `main` and push to `origin`.
 2. Provision the two Vercel projects (Backend Container + Public Blob store, Frontend Vite SPA) using the runbook above and complete the post-deploy smoke verification checklist.
 
+## Branch Hygiene & Glacier & Cobalt Neo-Editorial UI/UX Refinement
+
+### Achievements
+- **Branch Audit (`origin/feat/proyekrapi-backend`):** Verified `origin/feat/proyekrapi-backend` (`a1182bd`) is 100% merged into `main` (`git merge-base --is-ancestor origin/feat/proyekrapi-backend main` -> `0`, `git log main..origin/feat/proyekrapi-backend` -> 0 unmerged commits). Documented the 3-step manual GitHub default-branch switch and remote branch deletion because `remotes/origin/HEAD` points to `origin/feat/proyekrapi-backend`, `gh` CLI is unavailable, and HTTPS push requires interactive authentication.
+- **Semantic Token System, Typography & Brand Identity (`frontend/src/index.css`, `frontend/index.html`, `frontend/public/favicon.svg`, `frontend/src/components/BrandMark.tsx`):**
+  - Established the Glacier & Cobalt Neo-Editorial token system in `frontend/src/index.css` via `@theme` + `:root` (light default) and `html[data-theme='dark']` (obsidian-cobalt companion), with `Space Grotesk`, `Inter`, and `JetBrains Mono` typography loaded in `frontend/index.html`.
+  - Replaced legacy raster branding with a borderless theme-adaptive geometric monogram (`frontend/public/favicon.svg` + `frontend/src/components/BrandMark.tsx`).
+- **Interactive 3D Glacier Mesh Canvas & Semantic Vector Illustrations (`frontend/src/lib/meshGeometry.ts`, `frontend/src/components/GlacierMeshCanvas.tsx`, `frontend/src/components/EditorialIllustrations.tsx`):**
+  - Built a full-viewport 3D HTML5 Canvas parametric folded ribbon / point-lattice background with pure unit-tested projection math (`meshGeometry.ts`), HiDPI scaling, depth sorting, responsive mobile scaling, live CSS variable sync, `pointer-events: none`, and `prefers-reduced-motion` static single-frame fallback.
+  - Added `2px`-stroke semantic SVG vector illustrations (`CodeToPitchIllustration`, `PipelineOrbitIllustration`) framed in `18px`-radius containers.
+- **Stylesheet & Bundle Overhaul (`frontend/src/App.css`):**
+  - Replaced the legacy rainbow-glow stylesheet with a compact neo-editorial token-driven stylesheet (`5,483` lines -> `2,518` lines), cutting built CSS from `87.4 kB` to `46.39 kB` (`7.80 kB` gzip) and dropping `~550 KB` of legacy PNG/circuit assets from `dist/assets/`.
+  - Confirmed 0 hardcoded hex/rgb/hsl color literals in `frontend/src/` outside `frontend/src/index.css`, and 0 legacy `rainbow-border-rotate`, `circuit-rainbow-pulse`, `rainbow-interactive`, or `spotlight-surface` styling classes in application code.
+- **Editorial View Refinement & Collapsible Specification Matrices (`frontend/src/features/`):**
+  - Added `SpecMatrixModal` on Dashboard (`PortalViews.tsx`), `#template-outline-matrix` on `CreateProjectView.tsx`, and `.spec-accordion` disclosures on `WorkspaceView.tsx` while preserving all `.docs/guide.md` API contracts, uppercase autonomy modes, uppercase template IDs, and existing E2E DOM hooks.
+- **Verification & Policy Audit:**
+  - **Static Policy Audit:** 0 hardcoded hex/rgb/hsl color literals across all 18 non-test files in `frontend/src/` (excluding `frontend/src/index.css`); across all 25 files in `frontend/src/`, 0 prose comments (only tool directives `// @vitest-environment jsdom` and `/// <reference types="vite/client" />`), 0 `console.*`, 0 `dangerouslySetInnerHTML`, and 0 `any` annotations; across all 33 `.py` files in `backend/`, 0 comments, 0 docstrings, and 0 `print()` calls; 0 secrets or build artifacts tracked in `git ls-files` (`102` tracked files).
+  - **Frontend (`frontend/`):** `npm run typecheck` clean, `npm run lint` (`oxlint --type-aware`, 25 files / 104 rules) 0 warnings / 0 errors, `npm run format:check` clean, **86/86 `Vitest` tests passing** across 6 test files, `npm run build` clean (`dist/assets/index-66lVHkMY.css 46.39 kB`, `dist/assets/index-DThFCDCL.js 303.06 kB`).
+  - **Backend (`backend/`):** `uv lock --check` clean, **88/88 `pytest` tests passing**, `ruff check .` clean, `ruff format --check .` clean (33 files).
+
+### Current Progress
+- Tasks 1–6 complete on branch `feat/glacier-cobalt-ui` with all static policy audits, frontend checks (86 Vitest), and backend checks (88 pytest) passing.
+
+### Blockers
+- None for code.
+- **Manual Remote Branch Cleanup Required:** Because `remotes/origin/HEAD` points to `origin/feat/proyekrapi-backend`, `gh` CLI is unavailable, and HTTPS push requires interactive auth, complete these 3 steps manually when authenticated to GitHub:
+  1. Push `main` and switch the default branch in GitHub (`Settings -> Branches` -> `main`): `git push -u origin main`
+  2. Delete the merged remote branch: `git push origin --delete feat/proyekrapi-backend`
+  3. Refresh local remote HEAD and prune: `git remote set-head origin main && git fetch --prune`
+
+### Next Steps
+1. Merge `feat/glacier-cobalt-ui` into `main` and execute the 3-step manual GitHub default-branch switch and `origin/feat/proyekrapi-backend` deletion above.
+2. Deploy updated `main` to the separate Vercel Backend Container and Frontend SPA projects.
+
+
