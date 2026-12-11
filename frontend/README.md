@@ -42,3 +42,20 @@ npm run build
 - Backend harus mengaktifkan CORS untuk `http://localhost:3000`.
 
 Pilihan tema tersimpan di `localStorage` browser. Riwayat proyek, notifikasi aktivitas, dan perubahan profil berlaku selama sesi browser aktif.
+
+## Deployment (Vercel)
+
+Frontend dideploy sebagai proyek Vercel terpisah dari backend:
+
+- **Root Directory**: `frontend`
+- **Framework Preset**: `Vite`
+- **Konfigurasi SPA & Header Keamanan**: `frontend/vercel.json` (menangani rewrite rute ke `/index.html` serta header `X-Content-Type-Options`, `Referrer-Policy`, dan `X-Frame-Options`).
+- **Environment Variables**:
+
+```env
+VITE_API_MODE=api
+VITE_API_BASE_URL=https://<backend-project>.vercel.app/api/v1
+VITE_MAX_AUDIO_MB=4
+```
+
+- `VITE_MAX_AUDIO_MB=4` menyesuaikan batas ukuran payload HTTP (`4194304` byte) pada Vercel Hobby tier agar file audio tidak memicu `413 Payload Too Large`.

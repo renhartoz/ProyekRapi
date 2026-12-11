@@ -68,3 +68,63 @@
 ### Next Steps
 1. Merge `feat/frontend-integration-fixes` into `main` after final branch review.
 2. Push updated `main` to `origin` when ready.
+
+## Separate Vercel Hosting Setup (Backend Container + Frontend SPA)
+
+### Achievements
+- **Task 1 — Stateless Backend Config, Root Health & CORS Regex (`backend/app/core/config.py`, `backend/app/main.py`, `backend/app/services/rag.py`):**
+  - Added `CORS_ORIGIN_REGEX` support alongside `CORS_ORIGINS` for Vercel Preview deployment origins.
+  - Added root `GET /` health probe returning `200 {"service":"proyekrapi-api","status":"ok"}`.
+  - Added `CHROMA_MODE=ephemeral` (in-memory `chromadb.EphemeralClient` avoiding local disk writes) and `EMBEDDING_PROVIDER=gemini` using `gemini-embedding-001` (`GEMINI_API_KEY`, `GEMINI_EMBEDDING_MODEL=gemini-embedding-001`).
+- **Task 2 — Stateless Vercel Blob Export Storage (`backend/app/services/storage.py`, `backend/app/services/exporter.py`, `backend/app/api/routes.py`):**
+  - Added `vercel-blob>=0.6.3` (`vercel-blob==0.6.3` pinned in `backend/uv.lock` and `backend/requirements.txt`) with async `put_blob` upload under `EXPORT_STORAGE=vercel_blob` (supporting `BLOB_READ_WRITE_TOKEN` and Vercel OIDC) and local disk fallback under `EXPORT_STORAGE=local`.
+- **Task 3 — Backend Vercel Container Packaging (`backend/Dockerfile`, `backend/.dockerignore`, `backend/vercel.json`, `backend/.env.example`):**
+  - Configured `backend/vercel.json` (`"framework": "container"`) and `backend/Dockerfile` (`python:3.12-slim` + `uv:0.7`, `EMBEDDING_PROVIDER=gemini`, `GEMINI_EMBEDDING_MODEL=gemini-embedding-001`, `CHROMA_MODE=ephemeral`, `EXPORT_STORAGE=vercel_blob`, WeasyPrint native libraries & fonts), verified via local Docker smoke test; `backend/.dockerignore` excludes `.env`, `.env.*`, `data/`, `.venv/`, `tests/`, and `scripts/`.
+- **Task 4 — Frontend Vercel SPA Config & Edge Resilience (`frontend/vercel.json`, `frontend/src/lib/audio.ts`, `frontend/src/services/projectApi.ts`, `frontend/src/features/generator/CreateProjectView.tsx`, `frontend/.env.example`):**
+  - Added `frontend/vercel.json` (SPA fallback rewrites to `/index.html` and security headers), configurable `VITE_MAX_AUDIO_MB` audio size limit, and user-friendly `413` / `504` edge error handling.
+- **Task 5 — Policy Audit & Full-Stack Verification:**
+  - Policy audit clean across all 33 `.py` files in `backend/` (0 comments, 0 docstrings, 0 `print()` calls), all 19 `.ts`/`.tsx`/`.css` files in `frontend/src/` (0 prose comments, 0 `console.*`, 0 `dangerouslySetInnerHTML`, 0 `any`), and 95 tracked files in `git ls-files` (0 secrets, `.env`, `data/`, `.venv/`, `node_modules/`, `dist/`, or `.superpowers/`).
+  - Backend verification (`backend/`): `uv lock --check` clean, **88/88 `pytest` tests passing**, `ruff check .` clean, `ruff format --check .` clean (33 files).
+  - Frontend verification (`frontend/`): `npm run typecheck` clean, `npm run lint` (`oxlint --type-aware`, 19 files / 104 rules) 0 warnings / 0 errors, `npm run format:check` clean, **67/67 `Vitest` tests passing** (4 test files), `npm run build` clean.
+
+### Vercel Deployment Runbook
+
+1. **Project 1 — Backend Container (`backend/`):**
+   - Import the GitHub repository in Vercel, set **Root Directory** to `backend`, and confirm Framework auto-detects **Container** (via `backend/vercel.json` and `backend/Dockerfile`).
+   - In Vercel Dashboard -> **Storage**, create a **Vercel Blob Store** with **Public** access and link it to the Backend project (auto-injects `BLOB_READ_WRITE_TOKEN`).
+   - Configure Environment Variables on the Backend project:
+     - `GROQ_API_KEY=<your-groq-key>`
+     - `GITHUB_TOKEN=<your-github-pat>`
+     - `GEMINI_API_KEY=<your-gemini-key>`
+     - `EMBEDDING_PROVIDER=gemini`
+     - `GEMINI_EMBEDDING_MODEL=gemini-embedding-001`
+     - `CHROMA_MODE=ephemeral`
+     - `EXPORT_STORAGE=vercel_blob`
+     - `MAX_AUDIO_BYTES=4194304`
+     - `BASE_URL=https://<backend-project>.vercel.app`
+     - `CORS_ORIGINS=https://<frontend-project>.vercel.app`
+     - `CORS_ORIGIN_REGEX=^https://<frontend-project>-[a-z0-9-]+\.vercel\.app$` *(optional, for Preview URLs)*
+
+2. **Project 2 — Frontend SPA (`frontend/`):**
+   - Import the same GitHub repository as a second Vercel project, set **Root Directory** to `frontend`, and set **Framework Preset** to `Vite` (`frontend/vercel.json` handles SPA rewrites and security headers).
+   - Configure Environment Variables on the Frontend project:
+     - `VITE_API_MODE=api`
+     - `VITE_API_BASE_URL=https://<backend-project>.vercel.app/api/v1`
+     - `VITE_MAX_AUDIO_MB=4`
+
+3. **Post-Deploy Smoke Verification Checklist:**
+   - `GET https://<backend-project>.vercel.app/` -> `200 {"service":"proyekrapi-api","status":"ok"}`
+   - `GET https://<backend-project>.vercel.app/api/v1/health` -> `200 {"status":"ok"}`
+   - `OPTIONS https://<backend-project>.vercel.app/api/v1/projects/generate` with `Origin: https://<frontend-project>.vercel.app` -> `200` with matching `access-control-allow-origin`
+   - Execute one full end-to-end flow (`generate` -> `export` -> download `Proposal.pdf` and `README.md`) from the live Frontend URL to confirm Vercel Blob download URLs resolve and WeasyPrint PDF generation renders cleanly.
+
+### Current Progress
+- Tasks 1–5 complete on branch `feat/vercel-separate-hosting` with all policy audits, backend checks (88 pytest), and frontend checks (67 Vitest + typecheck + oxlint + prettier + build) passing.
+
+### Blockers
+- None.
+
+### Next Steps
+1. Merge `feat/vercel-separate-hosting` into `main` and push to `origin`.
+2. Provision the two Vercel projects (Backend Container + Public Blob store, Frontend Vite SPA) using the runbook above and complete the post-deploy smoke verification checklist.
+
