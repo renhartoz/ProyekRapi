@@ -85,6 +85,11 @@ def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"{AUTHORIZATION_SCHEME} {token}"}
 
 
+def resolve_idempotency_key(value: str | None) -> str:
+    normalized = (value or "").strip()
+    return normalized or f"{IDEMPOTENCY_PREFIX}-{uuid.uuid4()}"
+
+
 def _response_detail(response: httpx.Response) -> str:
     text = response.text.strip().replace("\n", " ")
     return text[:500] if text else "<empty body>"
@@ -205,12 +210,14 @@ async def run_async_smoke_test(
     notes: str,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     token: str | None = None,
+    idempotency_key: str | None = None,
     sleep: Callable[[float], Awaitable[object]] | None = None,
     clock: Callable[[], float] | None = None,
 ) -> int:
     token_value = resolve_token(token)
+    key = resolve_idempotency_key(idempotency_key)
     headers = _auth_headers(token_value)
-    headers["Idempotency-Key"] = f"{IDEMPOTENCY_PREFIX}-{uuid.uuid4()}"
+    headers["Idempotency-Key"] = key
     payload: dict[str, object] = {
         "repo_url": repo_url,
         "template_type": template,
@@ -219,10 +226,11 @@ async def run_async_smoke_test(
     sleep_fn = sleep if sleep is not None else asyncio.sleep
     clock_fn = clock if clock is not None else time.monotonic
     logger.info(
-        "Async smoke start: base_url=%s template=%s auth=%s",
+        "Async smoke start: base_url=%s template=%s auth=%s idempotency_key=%s",
         base_url.rstrip("/"),
         template,
         "provided" if token_value != DEV_TOKEN else "dev",
+        key,
     )
 
     async with httpx.AsyncClient(
@@ -273,6 +281,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             f"{TOKEN_ENV_VAR} environment variable, then the dev token."
         ),
     )
+    parser.add_argument(
+        "--idempotency-key",
+        default=None,
+        help=(
+            "Stable Idempotency-Key for safe retries. Defaults to a new random "
+            f"{IDEMPOTENCY_PREFIX}-<uuid> per run."
+        ),
+    )
     return parser.parse_args(list(argv) if argv is not None else None)
 
 
@@ -291,6 +307,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 notes=args.notes,
                 timeout_seconds=args.timeout,
                 token=args.token,
+                idempotency_key=args.idempotency_key,
             )
         )
     except SmokeTestFailure as exc:

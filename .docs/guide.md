@@ -344,7 +344,7 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 
 | Variabel | Nilai Lokal | Keterangan |
 | ----- | ----- | ----- |
-| `ENVIRONMENT` | `development` | `development`, `test`, atau `production`. Pada `production`, backend gagal menyala (*fail-fast*) bila ada kunci wajib yang kosong, `AUTH_MODE` bukan `clerk`, `EXPORT_STORAGE` bukan `r2`, atau `CORS_ORIGINS` kosong/`http://localhost:3000`. |
+| `ENVIRONMENT` | `development` | `development`, `test`, atau `production`. Pada `production`, backend gagal menyala (*fail-fast*) bila ada kunci wajib yang kosong, `AUTH_MODE` bukan `clerk`, `EXPORT_STORAGE` bukan `r2`, `VECTOR_STORE` bukan `postgres`, `EMBEDDING_PROVIDER` bukan `gemini`, atau `CORS_ORIGINS` kosong/`http://localhost:3000`. |
 | `AUTH_MODE` | `dev` | `dev` untuk melewati autentikasi Clerk di lokal, `clerk` untuk produksi. |
 | `DATABASE_URL` | *(kosong)* | URL Neon untuk runtime: `postgresql+asyncpg://user:pass@host/db?ssl=require`. asyncpg memakai parameter `ssl`, bukan `sslmode`; backend menerjemahkan `sslmode` lama ke `ssl` dan mempertahankan parameter query lain. |
 | `DATABASE_DIRECT_URL` | *(kosong)* | URL Neon langsung (non-pooled) untuk `alembic upgrade head`: `postgresql://user:pass@host/db?sslmode=require`. Alembic memakai driver sinkron psycopg 3. |

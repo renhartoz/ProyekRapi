@@ -18,6 +18,7 @@ from scripts.async_smoke_test import (
     main,
     parse_args,
     redact_url,
+    resolve_idempotency_key,
     resolve_token,
     run_async_smoke_test,
 )
@@ -45,6 +46,7 @@ def test_parse_args_defaults_and_overrides() -> None:
     assert defaults.notes.strip() != ""
     assert defaults.timeout == DEFAULT_TIMEOUT_SECONDS
     assert defaults.token is None
+    assert defaults.idempotency_key is None
 
     custom = parse_args(
         [
@@ -60,6 +62,8 @@ def test_parse_args_defaults_and_overrides() -> None:
             "45",
             "--token",
             "cli-token",
+            "--idempotency-key",
+            "stable-smoke-key",
         ]
     )
     assert custom.base_url == "https://backend.example.com"
@@ -68,6 +72,14 @@ def test_parse_args_defaults_and_overrides() -> None:
     assert custom.notes == "Async smoke notes"
     assert custom.timeout == 45.0
     assert custom.token == "cli-token"
+    assert custom.idempotency_key == "stable-smoke-key"
+
+
+def test_resolve_idempotency_key_defaults_random_and_trims() -> None:
+    assert resolve_idempotency_key("  stable-key  ") == "stable-key"
+    generated = resolve_idempotency_key(None)
+    assert generated.startswith("async-smoke-")
+    assert len(generated) > len("async-smoke-")
 
 
 def test_resolve_token_prefers_flag_then_environment_then_dev() -> None:
@@ -192,6 +204,59 @@ async def test_polling_uses_bounded_backoff_until_completed(
     assert "super-secret-signature" not in caplog.text
     assert "X-Amz-Signature=REDACTED" in caplog.text
     assert "test-token" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_provided_idempotency_key_is_reused_across_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen_keys: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/api/v1/projects":
+            seen_keys.append(request.headers["Idempotency-Key"])
+            return httpx.Response(
+                202,
+                json={"job_id": "job-replay", "project_id": "project-replay", "status": "QUEUED"},
+            )
+        if request.method == "GET" and request.url.path == "/api/v1/jobs/job-replay":
+            return httpx.Response(
+                200,
+                json={
+                    "job_id": "job-replay",
+                    "project_id": "project-replay",
+                    "status": "COMPLETED",
+                    "step": "COMPLETED",
+                    "progress": 100,
+                    "result_available": True,
+                },
+            )
+        if request.url.path == "/api/v1/projects/project-replay/exports":
+            return httpx.Response(
+                200,
+                json={
+                    "download_urls": {
+                        "pdf_url": "http://localhost:8000/api/v1/downloads/a.pdf",
+                        "readme_url": "http://localhost:8000/api/v1/downloads/a.md",
+                    }
+                },
+            )
+        return httpx.Response(404)
+
+    _patch_async_client(monkeypatch, handler)
+    for _ in range(2):
+        exit_code = await run_async_smoke_test(
+            base_url="http://smoke",
+            repo_url="https://github.com/octocat/Hello-World",
+            template="GEMASTIK",
+            notes="Async notes",
+            token="test-token",
+            idempotency_key="stable-smoke-key",
+            clock=lambda: 0.0,
+        )
+        assert exit_code == 0
+
+    assert seen_keys == ["stable-smoke-key", "stable-smoke-key"]
 
 
 @pytest.mark.asyncio

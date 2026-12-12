@@ -162,9 +162,10 @@ without changing the default error-reporting behavior.
 
 **InlineDispatcher (development/test only):** when `ENVIRONMENT` is not `production`,
 `create_app` runs jobs in-process with `InlineDispatcher` instead of Inngest, so no
-Inngest keys are needed locally. It requires `DATABASE_URL`; without a database the
-dispatch is skipped and the job remains `QUEUED` (the async create endpoint also requires
-a database). Production always uses `InngestDispatcher`.
+Inngest keys are needed locally. Both the inline dispatcher and the async project/vector
+paths require `DATABASE_URL`; without it the async create and vector calls fail with a
+safe `500 INTERNAL_SERVER_ERROR` and no job is persisted or dispatched. Production always
+uses `InngestDispatcher`.
 
 ### 1.7 Xendit (billing — Phase 4, reserved)
 
@@ -348,11 +349,22 @@ Use `--token '<Clerk JWT>'` instead of the environment variable if preferred. In
 authenticator ignores. Never paste a real Clerk JWT into logs or issue trackers; the
 script never prints the token.
 
+By default each run sends a fresh random `Idempotency-Key` (`async-smoke-<uuid>`).
+Pass `--idempotency-key <stable-value>` and reuse that value when retrying, otherwise a
+rerun creates a second project and consumes another quota unit. A replay returns `202`
+with the existing job's current status, which may be `QUEUED`, `RUNNING`, `COMPLETED`,
+or `FAILED`; the script then polls or exits according to that status. The key is logged
+so operators can reuse it.
+
+`backend/scripts/smoke_test.py` remains available for the legacy synchronous
+`POST /api/v1/projects/generate` path; use `backend/scripts/async_smoke_test.py` for the
+Phase 2 async path.
+
 Expected sequence and statuses:
 
-1. `POST /api/v1/projects` -> `202 Accepted` with `status: QUEUED`, `job_id`, and
-   `project_id`. The request sends a unique `Idempotency-Key` (`async-smoke-<uuid>`) so a
-   retried script cannot create a duplicate project or charge.
+1. `POST /api/v1/projects` -> `202 Accepted` with `status: QUEUED` on a first run,
+   `job_id`, and `project_id`. On an idempotent replay the body carries the existing
+   job's status, which can already be `RUNNING`, `COMPLETED`, or `FAILED`.
 2. `GET /api/v1/jobs/{job_id}` polled with bounded exponential backoff (1s initial, 1.5x
    factor, 10s cap) until the `--timeout` deadline. Progress moves through `QUEUED` and
    `RUNNING` step transitions (`SCANNING` -> `FILTERING` -> `EMBEDDING` -> `RETRIEVING` ->
