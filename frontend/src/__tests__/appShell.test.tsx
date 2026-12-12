@@ -78,7 +78,7 @@ describe('Sidebar', () => {
       />,
     )
 
-    expect(host.textContent).toContain('Langganan Bulanan')
+    expect(host.textContent).toContain('Pro Bulanan')
     expect(host.textContent).toContain('Budi Santoso')
     expect(host.textContent).toContain('Lihat profil')
   })

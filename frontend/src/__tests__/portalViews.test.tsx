@@ -139,10 +139,10 @@ describe('PlansView', () => {
     const { host, props } = renderPortal('plans')
 
     expect(host.querySelector('h1')?.textContent).toBe('Pilih cara kerja yang cocok untukmu')
-    expect(host.textContent).toContain('Paket Penyelesaian Proyek')
-    expect(host.textContent).toContain('Langganan Bulanan')
-    expect(host.textContent).toContain('Rp25.000')
-    expect(host.textContent).toContain('Rp50.000')
+    expect(host.textContent).toContain('Paket Proyek')
+    expect(host.textContent).toContain('Pro Bulanan')
+    expect(host.textContent).toContain('Rp29.000')
+    expect(host.textContent).toContain('Rp99.000')
 
     act(() => {
       findButton(host, 'Gunakan paket ini').click()
@@ -160,7 +160,7 @@ describe('PlansView', () => {
   it('marks the currently selected plan as active', () => {
     const { host } = renderPortal('plans', { selectedPlan: 'monthly' })
     const cards = Array.from(host.querySelectorAll('[data-slot="card"]'))
-    const monthlyCard = cards.find((card) => card.textContent?.includes('Langganan Bulanan'))
+    const monthlyCard = cards.find((card) => card.textContent?.includes('Pro Bulanan'))
     expect(monthlyCard?.textContent).toContain('Paket aktif')
     expect(monthlyCard?.className).toContain('ring-primary')
   })
@@ -279,7 +279,7 @@ describe('ProfileView', () => {
     expect(host.textContent).toContain('Budi')
     expect(host.textContent).toContain('pengguna@email.com')
     expect(host.textContent).toContain('Mahasiswa')
-    expect(host.textContent).toContain('Paket Penyelesaian Proyek')
+    expect(host.textContent).toContain('Paket Proyek')
   })
 
   it('wires the file input through the change-photo button', () => {

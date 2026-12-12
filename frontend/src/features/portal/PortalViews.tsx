@@ -1,5 +1,13 @@
 import type { ChangeEvent, PointerEvent } from 'react'
-import type { AppNotification, HistoryItem, Page, Plan, Theme } from '../../types'
+import type {
+  AppNotification,
+  BillingPlan,
+  BillingStatus,
+  HistoryItem,
+  Page,
+  Plan,
+  Theme,
+} from '../../types'
 import { HistoryView } from './HistoryView'
 import { NotificationsView } from './NotificationsView'
 import { PlansView } from './PlansView'
@@ -17,6 +25,12 @@ export interface PortalViewsProps {
   notifications: AppNotification[]
   history: HistoryItem[]
   notice: string
+  billingPlans?: BillingPlan[]
+  billingStatus?: BillingStatus | null
+  isApiMode?: boolean
+  isBillingBusy?: boolean
+  onCheckout?: (plan: 'pro' | 'project_pack') => void
+  onCancel?: () => void
   appLogo?: string
   circuitArt?: string
   onNavigate: (page: Page) => void
@@ -50,6 +64,12 @@ export function PortalViews(props: PortalViewsProps) {
         onThemeChange={props.onThemeChange}
         onPlanSelect={props.onPlanSelect}
         onProfileImageError={props.onProfileImageError}
+        billingPlans={props.billingPlans}
+        billingStatus={props.billingStatus}
+        isApiMode={props.isApiMode}
+        isBillingBusy={props.isBillingBusy}
+        onCheckout={props.onCheckout}
+        onCancel={props.onCancel}
       />
     )
   }
