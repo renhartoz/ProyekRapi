@@ -61,8 +61,11 @@ psycopg 3, which accepts `sslmode` directly.
 **pgvector (Phase 2 note):** Phase 1 uses local/ONNX embeddings
 (`EMBEDDING_PROVIDER=chroma_onnx`) or Gemini embeddings, and does not create vector
 columns. In Phase 2, run `CREATE EXTENSION IF NOT EXISTS vector;` on the Neon database
-before adding vector columns/migrations. The `/api/v1/health/vector` probe is a Phase 2
-concern (it is listed as public in the contract but not yet implemented).
+before adding vector columns/migrations. Set `VECTOR_STORE=postgres` in production; the
+backend refuses to start with `VECTOR_STORE=chroma` or `EMBEDDING_PROVIDER=chroma_onnx`
+because `document_chunks.embedding` is `vector(768)` and ONNX embeddings are 384
+dimensions. The `GET /api/v1/health/vector` probe reports backend, dimension, chunk count,
+and latency without exposing credentials.
 
 ### 1.3 Cloudflare R2 (private exports)
 
@@ -219,8 +222,8 @@ The backend also sends its own `Content-Security-Policy` header via
 | `SENTRY_TRACES_SAMPLE_RATE` | no | `0.1` | Sentry performance sample rate |
 | `GROQ_API_KEY` | yes | `""` | GroqCloud key |
 | `GITHUB_TOKEN` | no | `""` | PAT for private repos / rate limits |
-| `EMBEDDING_PROVIDER` | no | `chroma_onnx` | `chroma_onnx` or `gemini` |
-| `GEMINI_API_KEY` | yes if `gemini` | `""` | required when `EMBEDDING_PROVIDER=gemini` |
+| `EMBEDDING_PROVIDER` | yes (gemini) | `chroma_onnx` | production requires `gemini`; ONNX is 384-dim |
+| `GEMINI_API_KEY` | yes | `""` | required in production |
 | `GEMINI_EMBEDDING_MODEL` | no | `gemini-embedding-001` | |
 | `GROQ_SYNTHESIS_MODEL` | no | `qwen/qwen3.8-27b` | |
 | `GROQ_SYNTHESIS_FALLBACK_MODEL` | no | `openai/gpt-oss-120b` | |
@@ -234,6 +237,7 @@ The backend also sends its own `Content-Security-Policy` header via
 | `BLOB_STORE_ID` | no | `""` | Vercel Blob OIDC path |
 | `CHROMA_MODE` | no | `persistent` | `ephemeral` on containers |
 | `CHROMA_DIR` | no | `data/chroma` | local persistence path |
+| `VECTOR_STORE` | yes (postgres) | `postgres` | production requires `postgres`; `chroma` is development-only |
 | `MAX_AUDIO_BYTES` | no | `26214400` | `4194304` (4 MiB) on Vercel Hobby |
 
 ### Frontend

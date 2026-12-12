@@ -5,7 +5,9 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from types import TracebackType
 from typing import Protocol, Self
-from uuid import uuid4
+from uuid import UUID, uuid4
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
@@ -15,9 +17,10 @@ from app.mcp_server.github_api import CommitSummary, RepoTreePayload, parse_gith
 from app.schemas.project import GenerateProjectResponse, SecurityReport, TemplateType
 from app.schemas.projects import JobStep
 from app.services.llm import LLMOrchestrator
-from app.services.rag import RAGEngine, RetrievedChunk
+from app.services.rag import RetrievedChunk
 from app.services.security import SecurityFilter
 from app.services.stt import STTService
+from app.services.vector_store import VectorStore, build_vector_store
 
 logger = logging.getLogger(__name__)
 
@@ -114,8 +117,9 @@ class ProjectPipeline:
     _settings: Settings
     _security: SecurityFilter
     _stt: STTService
-    _rag: RAGEngine | None
-    _rag_lock: asyncio.Lock
+    _vector_store: VectorStore | None
+    _vector_store_lock: asyncio.Lock
+    _session_factory: async_sessionmaker[AsyncSession] | None
     _llm: LLMOrchestrator
     _mcp_client_factory: Callable[[str], GitHubMCPClientProtocol]
 
@@ -124,15 +128,17 @@ class ProjectPipeline:
         settings: Settings,
         security_filter: SecurityFilter | None = None,
         stt_service: STTService | None = None,
-        rag_engine: RAGEngine | None = None,
+        vector_store: VectorStore | None = None,
         llm_orchestrator: LLMOrchestrator | None = None,
         mcp_client_factory: Callable[[str], GitHubMCPClientProtocol] | None = None,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
     ) -> None:
         self._settings = settings
         self._security = security_filter if security_filter is not None else SecurityFilter()
         self._stt = stt_service if stt_service is not None else STTService(settings=settings)
-        self._rag = rag_engine
-        self._rag_lock = asyncio.Lock()
+        self._vector_store = vector_store
+        self._vector_store_lock = asyncio.Lock()
+        self._session_factory = session_factory
         self._llm = llm_orchestrator if llm_orchestrator is not None else LLMOrchestrator(settings)
         self._mcp_client_factory = (
             mcp_client_factory
@@ -140,12 +146,16 @@ class ProjectPipeline:
             else lambda token: GitHubMCPClient(github_token=token)
         )
 
-    async def _get_rag(self) -> RAGEngine:
-        if self._rag is None:
-            async with self._rag_lock:
-                if self._rag is None:
-                    self._rag = await asyncio.to_thread(RAGEngine, self._settings)
-        return self._rag
+    async def _get_vector_store(self) -> VectorStore:
+        if self._vector_store is None:
+            async with self._vector_store_lock:
+                if self._vector_store is None:
+                    self._vector_store = await asyncio.to_thread(
+                        build_vector_store,
+                        self._settings,
+                        self._session_factory,
+                    )
+        return self._vector_store
 
     async def _extract_repo_context(
         self,
@@ -217,10 +227,11 @@ class ProjectPipeline:
             repo_summary=repo_summary,
         )
 
-    def _retrieve_chunks(
+    async def _retrieve_chunks(
         self,
-        rag: RAGEngine,
-        job_id: str,
+        store: VectorStore,
+        project_id: UUID,
+        job_id: UUID,
         spec: TemplateSpec,
         repo_summary: str,
         business_context: str,
@@ -228,12 +239,17 @@ class ProjectPipeline:
         readme_query = (
             f"architecture tech stack setup environment endpoints dependencies {repo_summary[:400]}"
         ).strip()
-        readme_chunks = rag.query(job_id, readme_query, top_k=12)
+        readme_chunks = await store.query(project_id, job_id, readme_query, top_k=12)
         section_chunks: dict[str, list[RetrievedChunk]] = {}
         context_hint = business_context[:300]
         for section in spec.sections:
             section_query = f"{section.title} {section.guidance} {context_hint}".strip()
-            section_chunks[section.section_id] = rag.query(job_id, section_query, top_k=6)
+            section_chunks[section.section_id] = await store.query(
+                project_id,
+                job_id,
+                section_query,
+                top_k=6,
+            )
         return readme_chunks, section_chunks
 
     async def generate(
@@ -245,6 +261,8 @@ class ProjectPipeline:
         text_notes: str | None = None,
         allowed_folders: str | None = None,
         progress_callback: Callable[[JobStep, int], None] | None = None,
+        project_id: UUID | None = None,
+        job_id: UUID | None = None,
     ) -> GenerateProjectResponse:
         def report(step: JobStep, progress: int) -> None:
             if progress_callback is not None:
@@ -260,7 +278,7 @@ class ProjectPipeline:
                 "Minimal satu sumber konteks (file audio atau catatan teks) harus diisi.",
             )
 
-        job_id = f"job_{uuid4().hex[:8]}"
+        job_ref = f"job_{uuid4().hex[:8]}"
         parsed_folders = self._security.parse_allowed_folders(allowed_folders)
         spec = get_template_spec(template_type)
 
@@ -289,27 +307,36 @@ class ProjectPipeline:
         extracted_repo = repo_task.result()
         audio_transcript = stt_task.result() if stt_task is not None else ""
         business_context = _build_business_context(audio_transcript, cleaned_notes)
-        rag = await self._get_rag()
         report(JobStep.FILTERING, 30)
 
+        readme_chunks: list[RetrievedChunk] = []
+        section_chunks: dict[str, list[RetrievedChunk]] = {}
+        store: VectorStore | None = None
+        vector_enabled = project_id is not None and job_id is not None
+
+        if not vector_enabled:
+            logger.warning("Vector retrieval skipped because project_id and job_id are absent")
+
         try:
-            report(JobStep.EMBEDDING, 45)
-            await asyncio.to_thread(
-                rag.index_project,
-                job_id,
-                extracted_repo.safe_files,
-                extracted_repo.repo_summary,
-                business_context,
-            )
-            report(JobStep.RETRIEVING, 60)
-            readme_chunks, section_chunks = await asyncio.to_thread(
-                self._retrieve_chunks,
-                rag,
-                job_id,
-                spec,
-                extracted_repo.repo_summary,
-                business_context,
-            )
+            if vector_enabled and project_id is not None and job_id is not None:
+                store = await self._get_vector_store()
+                report(JobStep.EMBEDDING, 45)
+                await store.index_project(
+                    project_id,
+                    job_id,
+                    extracted_repo.safe_files,
+                    extracted_repo.repo_summary,
+                    business_context,
+                )
+                report(JobStep.RETRIEVING, 60)
+                readme_chunks, section_chunks = await self._retrieve_chunks(
+                    store,
+                    project_id,
+                    job_id,
+                    spec,
+                    extracted_repo.repo_summary,
+                    business_context,
+                )
             report(JobStep.GENERATING_README, 70)
             report(JobStep.GENERATING_SECTIONS, 80)
             outputs, overall_confidence, autonomy_mode = await self._llm.generate_outputs(
@@ -321,14 +348,19 @@ class ProjectPipeline:
             )
             report(JobStep.VERIFYING, 90)
         finally:
-            try:
-                await asyncio.to_thread(rag.cleanup_collection, job_id)
-            except Exception:
-                logger.warning("Failed to cleanup collection for job_id=%s", job_id, exc_info=True)
+            if store is not None and job_id is not None:
+                try:
+                    await store.cleanup_job(job_id)
+                except Exception:
+                    logger.warning(
+                        "Failed to cleanup vector chunks for job_id=%s",
+                        job_id,
+                        exc_info=True,
+                    )
 
         report(JobStep.PERSISTING, 97)
         return GenerateProjectResponse(
-            job_id=job_id,
+            job_id=job_ref,
             status="COMPLETED",
             overall_confidence=overall_confidence,
             autonomy_mode=autonomy_mode,

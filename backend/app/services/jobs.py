@@ -145,6 +145,8 @@ async def run_job(
                 text_notes=str(payload.get("text_notes") or ""),
                 allowed_folders=str(payload.get("allowed_folders") or ""),
                 progress_callback=report,
+                project_id=project_id,
+                job_id=job_id,
             )
         finally:
             await progress_queue.join()

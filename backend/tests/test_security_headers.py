@@ -39,6 +39,9 @@ def _production_settings() -> Settings:
         inngest_event_key="inngest-event-key",
         inngest_signing_key="inngest-signing-key",
         cors_origins="https://app.example.com",
+        embedding_provider="gemini",
+        gemini_api_key="gemini-key",
+        vector_store="postgres",
     )
 
 

@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     blob_store_id: str = ""
     chroma_mode: Literal["persistent", "ephemeral"] = "persistent"
     chroma_dir: str = "data/chroma"
+    vector_store: Literal["postgres", "chroma"] = "postgres"
     max_audio_bytes: int = 25 * 1024 * 1024
 
     @property
@@ -98,6 +99,10 @@ class Settings(BaseSettings):
             problems.append("auth_mode (must be 'clerk')")
         if self.export_storage != "r2":
             problems.append("export_storage (must be 'r2')")
+        if self.vector_store != "postgres":
+            problems.append("vector_store (must be 'postgres')")
+        if self.embedding_provider != "gemini":
+            problems.append("embedding_provider (must be 'gemini')")
         cors_origins = self.cors_origins_list
         if not cors_origins or "http://localhost:3000" in cors_origins:
             problems.append("cors_origins (must list production origins)")

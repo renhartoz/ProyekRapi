@@ -64,12 +64,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         production=resolved_settings.environment == "production",
     )
     application.state.settings = resolved_settings
-    application.state.pipeline = ProjectPipeline(settings=resolved_settings)
-    application.state.exporter = DocumentExporter(settings=resolved_settings)
-    application.state.export_storage = ExportStorage(
-        settings=resolved_settings,
-        exporter=application.state.exporter,
-    )
     if resolved_settings.database_url:
         application.state.engine, application.state.session_factory = create_engine_and_session(
             resolved_settings
@@ -77,6 +71,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     else:
         application.state.engine = None
         application.state.session_factory = None
+    application.state.pipeline = ProjectPipeline(
+        settings=resolved_settings,
+        session_factory=application.state.session_factory,
+    )
+    application.state.exporter = DocumentExporter(settings=resolved_settings)
+    application.state.export_storage = ExportStorage(
+        settings=resolved_settings,
+        exporter=application.state.exporter,
+    )
     application.state.rate_limiter = RateLimiter(resolved_settings)
     application.state.entitlements = EntitlementService(
         resolved_settings, application.state.session_factory

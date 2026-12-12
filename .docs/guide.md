@@ -171,7 +171,7 @@ Aturan penyimpanan (`local`, `r2`, `vercel_blob`) sama dengan endpoint ekspor la
 
 Memulai pemindaian repositori, transkripsi audio, dan generasi draf awal.
 
-Endpoint ini dipertahankan untuk satu rilis selama migrasi ke alur async. Endpoint tetap mengonsumsi kuota dan **tidak** membuat job async; frontend baru wajib memakai `POST /api/v1/projects`.
+Endpoint ini dipertahankan untuk satu rilis selama migrasi ke alur async. Endpoint tetap mengonsumsi kuota dan **tidak** membuat job async; frontend baru wajib memakai `POST /api/v1/projects`. Karena tidak memiliki `project_id`/`job_id` tersimpan, endpoint legacy tidak mengindeks chunk ke vector store; pengambilan konteks RAG hanya tersedia pada alur async.
 
 * **Method & URL:** `POST /api/v1/projects/generate`
 
@@ -341,6 +341,7 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 | `AUTH_MODE` | `dev` | `dev` untuk melewati autentikasi Clerk di lokal, `clerk` untuk produksi. |
 | `DATABASE_URL` | *(kosong)* | URL Neon untuk runtime: `postgresql+asyncpg://user:pass@host/db?ssl=require`. asyncpg memakai parameter `ssl`, bukan `sslmode`; backend menerjemahkan `sslmode` lama ke `ssl` dan mempertahankan parameter query lain. |
 | `DATABASE_DIRECT_URL` | *(kosong)* | URL Neon langsung (non-pooled) untuk `alembic upgrade head`: `postgresql://user:pass@host/db?sslmode=require`. Alembic memakai driver sinkron psycopg 3. |
+| `VECTOR_STORE` | `postgres` | `postgres` atau `chroma`. `postgres` menyimpan embedding di tabel `document_chunks` (pgvector, `vector(768)`); `chroma` hanya untuk lokal. Pada `ENVIRONMENT=production`, wajib `postgres` dan `EMBEDDING_PROVIDER` wajib `gemini` (ONNX 384 dimensi tidak cocok dengan kolom 768). |
 | `EXPORT_STORAGE` | `local` | `local`, `r2`, atau `vercel_blob`. Mode `r2` memakai kunci `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, dan `R2_ENDPOINT`; mode `local` menyimpan ke `EXPORT_DIR` per direktori pengguna. Pada `ENVIRONMENT=production`, wajib `r2` — mode `local` dan `vercel_blob` membuat backend gagal menyala (*fail-fast*). |
 | `SENTRY_DSN` | *(kosong)* | DSN Sentry opsional. Saat kosong, backend dan frontend tidak menginisialisasi Sentry. |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | Sampel performance Sentry (0.0–1.0). |
@@ -366,6 +367,25 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 * `database`: `configured` bila `DATABASE_URL` diisi, selain itu `not_configured`.
 * `storage`: `configured` bila memakai penyimpanan selain lokal (R2/Vercel Blob), selain itu `local`.
 * `auth`: `clerk` atau `dev`.
+
+**Health check vector (`GET /api/v1/health/vector`):** Publik, tidak memerlukan autentikasi, dan tidak pernah mengembalikan kredensial. Endpoint menghitung jumlah chunk pada backend vektor aktif dan mengukur latensi probe.
+
+```
+{
+  "status": "ok",
+  "backend": "postgres",
+  "dimension": 768,
+  "chunk_count": 128,
+  "latency_ms": 4
+}
+```
+
+* `status`: `ok` bila backend dapat dijangkau, `error` bila tidak.
+* `backend`: `postgres` atau `chroma`.
+* `dimension`: `768` untuk pgvector; `768` untuk Gemini/`384` untuk ONNX pada Chroma.
+* `chunk_count`: jumlah baris `document_chunks` (Postgres) atau jumlah chunk Chroma.
+* `latency_ms`: durasi probe dalam milidetik.
+* Saat gagal, respons tetap memakai bentuk di atas dengan `status: "error"`, `chunk_count: 0`, dan `code: "VECTOR_STORE_UNAVAILABLE"`; detail exception dan koneksi tidak diekspos.
 
 **Security headers, request ID & observability:**
 

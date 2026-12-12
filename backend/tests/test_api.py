@@ -5,6 +5,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 from unittest.mock import AsyncMock, MagicMock
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -31,6 +32,7 @@ from app.services.exporter import DocumentExporter
 from app.services.pipeline import ProjectPipeline
 from app.services.rag import RetrievedChunk
 from app.services.storage import ExportStorage
+from app.services.vector_store import VectorHealth
 
 
 @pytest.mark.asyncio
@@ -202,6 +204,56 @@ async def test_app_error_handler_preserves_invalid_repo_error(tmp_path: Path) ->
         }
 
 
+class _FakeVectorStore:
+    def __init__(self) -> None:
+        self.indexed: list[dict[str, object]] = []
+        self.queried: list[tuple[UUID, UUID, str, int, list[str] | None]] = []
+        self.cleaned: list[UUID] = []
+
+    async def index_project(
+        self,
+        project_id: UUID,
+        job_id: UUID,
+        safe_files: dict[str, str],
+        repo_summary: str,
+        business_context: str,
+    ) -> int:
+        self.indexed.append(
+            {
+                "project_id": project_id,
+                "job_id": job_id,
+                "safe_files": dict(safe_files),
+                "repo_summary": repo_summary,
+                "business_context": business_context,
+            }
+        )
+        return len(safe_files)
+
+    async def query(
+        self,
+        project_id: UUID,
+        job_id: UUID,
+        query_text: str,
+        top_k: int = 6,
+        kinds: list[str] | None = None,
+    ) -> list[RetrievedChunk]:
+        self.queried.append((project_id, job_id, query_text, top_k, kinds))
+        return [
+            RetrievedChunk(
+                source="src/app.py",
+                kind="code",
+                content='APP = "ok"',
+                distance=0.1,
+            )
+        ]
+
+    async def cleanup_job(self, job_id: UUID) -> None:
+        self.cleaned.append(job_id)
+
+    async def health(self) -> VectorHealth:
+        return VectorHealth(backend="postgres", dimension=768, chunk_count=0, latency_ms=0)
+
+
 class _FakeMCPClient:
     fetched_batches: list[list[str]]
 
@@ -283,48 +335,9 @@ async def test_pipeline_security_gate_blocks_env_before_fetch_and_sanitizes_befo
 
     mock_stt = MagicMock()
     mock_stt.transcribe = AsyncMock(return_value="Transkrip wawancara pengguna.")
-
-    indexed_calls: list[dict[str, object]] = []
-    query_calls: list[tuple[str, int]] = []
-    cleaned_jobs: list[str] = []
-
-    mock_rag = MagicMock()
-
-    def fake_index(
-        job_id: str,
-        safe_files: dict[str, str],
-        repo_summary: str,
-        business_context: str,
-    ) -> int:
-        indexed_calls.append(
-            {
-                "job_id": job_id,
-                "safe_files": dict(safe_files),
-                "repo_summary": repo_summary,
-                "business_context": business_context,
-            }
-        )
-        return len(safe_files)
-
-    def fake_query(
-        job_id: str,
-        query_text: str,
-        top_k: int = 6,
-        kinds: list[str] | None = None,
-    ) -> list[RetrievedChunk]:
-        query_calls.append((query_text, top_k))
-        return [
-            RetrievedChunk(
-                source="src/app.py",
-                kind="code",
-                content='APP = "ok"',
-                distance=0.1,
-            )
-        ]
-
-    mock_rag.index_project.side_effect = fake_index
-    mock_rag.query.side_effect = fake_query
-    mock_rag.cleanup_collection.side_effect = lambda job_id: cleaned_jobs.append(job_id)
+    fake_store = _FakeVectorStore()
+    project_id = uuid4()
+    job_id = uuid4()
 
     fake_outputs = ProjectOutputs(
         technical_readme="# Demo",
@@ -345,7 +358,7 @@ async def test_pipeline_security_gate_blocks_env_before_fetch_and_sanitizes_befo
     pipeline = ProjectPipeline(
         settings=settings,
         stt_service=mock_stt,
-        rag_engine=mock_rag,
+        vector_store=fake_store,
         llm_orchestrator=mock_llm,
         mcp_client_factory=lambda _token: _FakeMCPClient(fetched_batches),
     )
@@ -357,6 +370,8 @@ async def test_pipeline_security_gate_blocks_env_before_fetch_and_sanitizes_befo
         audio_bytes=b"fake-audio",
         text_notes="Catatan tambahan",
         allowed_folders=None,
+        project_id=project_id,
+        job_id=job_id,
     )
 
     all_fetched = [path for batch in fetched_batches for path in batch]
@@ -365,8 +380,11 @@ async def test_pipeline_security_gate_blocks_env_before_fetch_and_sanitizes_befo
     assert "logs/secret_dump.txt" not in all_fetched
     assert fetched_batches == [[".gitignore"], ["src/app.py", "src/embedded_key.txt"]]
 
-    assert len(indexed_calls) == 1
-    safe_files_indexed = indexed_calls[0]["safe_files"]
+    assert len(fake_store.indexed) == 1
+    indexed_call = fake_store.indexed[0]
+    assert indexed_call["project_id"] == project_id
+    assert indexed_call["job_id"] == job_id
+    safe_files_indexed = indexed_call["safe_files"]
     assert isinstance(safe_files_indexed, dict)
     assert ".gitignore" not in safe_files_indexed
     assert "src/embedded_key.txt" not in safe_files_indexed
@@ -385,9 +403,10 @@ async def test_pipeline_security_gate_blocks_env_before_fetch_and_sanitizes_befo
         "secrets/private.key",
         "src/embedded_key.txt",
     ]
-    assert query_calls[0][1] == 12
-    assert all(top_k == 6 for _, top_k in query_calls[1:])
-    assert cleaned_jobs == [response.job_id]
+    assert fake_store.queried[0][2] and fake_store.queried[0][3] == 12
+    assert all(call[3] == 6 for call in fake_store.queried[1:])
+    assert all(call[0] == project_id and call[1] == job_id for call in fake_store.queried)
+    assert fake_store.cleaned == [job_id]
 
 
 @pytest.mark.asyncio
@@ -399,12 +418,9 @@ async def test_pipeline_cleanup_runs_on_llm_failure_and_prioritizes_rate_limit(
         export_dir=str(tmp_path / "exports"),
         chroma_dir=str(tmp_path / "chroma"),
     )
-    cleaned_jobs: list[str] = []
-    mock_rag = MagicMock()
-    mock_rag.index_project.return_value = 1
-    mock_rag.query.return_value = []
-    mock_rag.cleanup_collection.side_effect = lambda job_id: cleaned_jobs.append(job_id)
-
+    fake_store = _FakeVectorStore()
+    project_id = uuid4()
+    job_id = uuid4()
     mock_llm = MagicMock()
     mock_llm.generate_outputs = AsyncMock(
         side_effect=AppError(429, ErrorCode.RATE_LIMIT_EXCEEDED, "Groq rate limit")
@@ -412,7 +428,7 @@ async def test_pipeline_cleanup_runs_on_llm_failure_and_prioritizes_rate_limit(
 
     pipeline = ProjectPipeline(
         settings=settings,
-        rag_engine=mock_rag,
+        vector_store=fake_store,
         llm_orchestrator=mock_llm,
         mcp_client_factory=lambda _token: _FakeMCPClient([]),
     )
@@ -422,10 +438,12 @@ async def test_pipeline_cleanup_runs_on_llm_failure_and_prioritizes_rate_limit(
             repo_url="https://github.com/acme/demo",
             template_type=TemplateType.NASA_SPACE_APPS,
             text_notes="Pitch notes",
+            project_id=project_id,
+            job_id=job_id,
         )
     assert llm_exc.value.status_code == 429
     assert llm_exc.value.error_code == ErrorCode.RATE_LIMIT_EXCEEDED
-    assert len(cleaned_jobs) == 1
+    assert fake_store.cleaned == [job_id]
 
     mock_stt = MagicMock()
     mock_stt.transcribe = AsyncMock(
@@ -439,7 +457,7 @@ async def test_pipeline_cleanup_runs_on_llm_failure_and_prioritizes_rate_limit(
     failing_pipeline = ProjectPipeline(
         settings=settings,
         stt_service=mock_stt,
-        rag_engine=mock_rag,
+        vector_store=fake_store,
         llm_orchestrator=mock_llm,
         mcp_client_factory=lambda _token: _FailingMCPClient([]),
     )
@@ -449,9 +467,41 @@ async def test_pipeline_cleanup_runs_on_llm_failure_and_prioritizes_rate_limit(
             template_type=TemplateType.CLIENT_HANDOVER,
             audio_filename="note.mp3",
             audio_bytes=b"abc",
+            project_id=project_id,
+            job_id=job_id,
         )
     assert parallel_exc.value.status_code == 429
     assert parallel_exc.value.error_code == ErrorCode.RATE_LIMIT_EXCEEDED
+
+
+@pytest.mark.asyncio
+async def test_pipeline_without_project_ids_skips_vector_store(tmp_path: Path) -> None:
+    settings = Settings(
+        _env_file=None,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    fake_store = _FakeVectorStore()
+    fake_outputs = ProjectOutputs(technical_readme="# Demo", business_sections=[])
+    mock_llm = MagicMock()
+    mock_llm.generate_outputs = AsyncMock(return_value=(fake_outputs, 88.0, AutonomyMode.AUGMENT))
+    pipeline = ProjectPipeline(
+        settings=settings,
+        vector_store=fake_store,
+        llm_orchestrator=mock_llm,
+        mcp_client_factory=lambda _token: _FakeMCPClient([]),
+    )
+
+    response = await pipeline.generate(
+        repo_url="https://github.com/acme/demo",
+        template_type=TemplateType.GEMASTIK,
+        text_notes="Legacy context",
+    )
+
+    assert response.job_id.startswith("job_")
+    assert fake_store.indexed == []
+    assert fake_store.queried == []
+    assert fake_store.cleaned == []
 
 
 @pytest.mark.asyncio
@@ -583,7 +633,7 @@ async def test_generate_rejects_traversal_allowed_folders_with_400_invalid_input
 
 
 @pytest.mark.asyncio
-async def test_pipeline_cold_get_rag_initializes_once_off_event_loop_under_concurrency(
+async def test_pipeline_cold_vector_store_initializes_once_off_event_loop_under_concurrency(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -596,19 +646,23 @@ async def test_pipeline_cold_get_rag_initializes_once_off_event_loop_under_concu
     init_threads: list[int] = []
     created_instances: list[MagicMock] = []
 
-    def fake_rag_engine(cfg: Settings) -> MagicMock:
+    def fake_build_vector_store(cfg: Settings, session_factory: object) -> MagicMock:
         assert cfg is settings
+        assert session_factory is None
         init_threads.append(threading.get_ident())
         time.sleep(0.05)
         instance = MagicMock()
         created_instances.append(instance)
         return instance
 
-    monkeypatch.setattr("app.services.pipeline.RAGEngine", fake_rag_engine)
+    monkeypatch.setattr(
+        "app.services.pipeline.build_vector_store",
+        fake_build_vector_store,
+    )
     pipeline = ProjectPipeline(settings=settings)
 
-    results = await asyncio.gather(*(pipeline._get_rag() for _ in range(5)))
-    cached = await pipeline._get_rag()
+    results = await asyncio.gather(*(pipeline._get_vector_store() for _ in range(5)))
+    cached = await pipeline._get_vector_store()
 
     assert len(created_instances) == 1
     assert len(init_threads) == 1

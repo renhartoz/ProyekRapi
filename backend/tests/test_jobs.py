@@ -78,9 +78,11 @@ class _Pipeline:
         self.delay = delay
         self.calls = 0
         self.progress: list[tuple[JobStep, int]] = []
+        self.kwargs: dict[str, object] = {}
 
     async def generate(self, **kwargs) -> GenerateProjectResponse:
         self.calls += 1
+        self.kwargs = dict(kwargs)
         callback = kwargs.get("progress_callback")
         if callback is not None:
             for step, progress in (
@@ -135,6 +137,8 @@ async def test_run_job_persists_result_sections_events_and_progress(session_fact
 
     pipeline = _Pipeline()
     await run_job(job_id, session_factory=session_factory, pipeline=pipeline)
+    assert pipeline.kwargs["project_id"] == project_id
+    assert pipeline.kwargs["job_id"] == job_id
 
     async with session_factory() as session:
         job = await JobRepository(session).get_by_id(job_id)

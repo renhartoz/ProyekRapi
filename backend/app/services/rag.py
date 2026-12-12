@@ -26,6 +26,19 @@ GEMINI_EMBED_BATCH_SIZE: int = 100
 UPSERT_BATCH_SIZE: int = 200
 CHUNK_SIZE: int = 3000
 CHUNK_OVERLAP: int = 300
+EMBEDDING_DIMENSION: int = 768
+ONNX_EMBEDDING_DIMENSION: int = 384
+
+_SPLITTER = RecursiveCharacterTextSplitter(
+    chunk_size=CHUNK_SIZE,
+    chunk_overlap=CHUNK_OVERLAP,
+)
+
+
+def split_text(text: str) -> list[str]:
+    if text.strip() == "":
+        return []
+    return _SPLITTER.split_text(text)
 
 
 @dataclass(frozen=True)
@@ -109,10 +122,6 @@ class RAGEngine:
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._splitter = RecursiveCharacterTextSplitter(
-            chunk_size=CHUNK_SIZE,
-            chunk_overlap=CHUNK_OVERLAP,
-        )
         self._embedding_function = self._build_embedding_function(settings)
         chroma_settings = chromadb.config.Settings(anonymized_telemetry=False)
         if settings.chroma_mode == "ephemeral":
@@ -142,9 +151,19 @@ class RAGEngine:
         return f"proyekrapi_{job_id}"
 
     def chunk_text(self, text: str) -> list[str]:
-        if text.strip() == "":
-            return []
-        return self._splitter.split_text(text)
+        return split_text(text)
+
+    @property
+    def dimension(self) -> int:
+        if self._settings.embedding_provider == "gemini":
+            return EMBEDDING_DIMENSION
+        return ONNX_EMBEDDING_DIMENSION
+
+    def count_chunks(self) -> int:
+        total = 0
+        for collection in self._client.list_collections():
+            total += self._client.get_collection(name=collection.name).count()
+        return total
 
     def _append_source_chunks(
         self,

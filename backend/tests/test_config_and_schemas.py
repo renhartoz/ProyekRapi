@@ -35,6 +35,7 @@ def test_settings_vercel_deployment_defaults() -> None:
     settings = Settings(_env_file=None)
     assert settings.cors_origin_regex == ""
     assert settings.chroma_mode == "persistent"
+    assert settings.vector_store == "postgres"
     assert settings.gemini_embedding_model == "gemini-embedding-001"
     assert settings.export_storage == "local"
     assert settings.blob_read_write_token == ""
@@ -77,6 +78,9 @@ def _production_settings_kwargs() -> dict[str, str]:
         "inngest_signing_key": "inngest-signing-key",
         "export_storage": "r2",
         "cors_origins": "https://app.example.com",
+        "embedding_provider": "gemini",
+        "gemini_api_key": "gemini-key",
+        "vector_store": "postgres",
     }
 
 
@@ -140,13 +144,32 @@ def test_validate_required_rejects_empty_or_localhost_cors_in_production() -> No
 
 def test_validate_required_requires_gemini_api_key_when_embedding_provider_is_gemini() -> None:
     kwargs = _production_settings_kwargs()
-    kwargs["embedding_provider"] = "gemini"
+    kwargs["gemini_api_key"] = ""
     with pytest.raises(RuntimeError) as exc_info:
         Settings(_env_file=None, **kwargs).validate_required()
     assert "gemini_api_key" in str(exc_info.value)
 
-    kwargs["gemini_api_key"] = "gemini-key"
-    Settings(_env_file=None, **kwargs).validate_required()
+
+def test_validate_required_rejects_chroma_vector_store_in_production() -> None:
+    kwargs = _production_settings_kwargs()
+    kwargs["vector_store"] = "chroma"
+    with pytest.raises(RuntimeError) as exc_info:
+        Settings(_env_file=None, **kwargs).validate_required()
+    assert "vector_store (must be 'postgres')" in str(exc_info.value)
+
+
+def test_validate_required_rejects_onnx_embeddings_in_production() -> None:
+    kwargs = _production_settings_kwargs()
+    kwargs["embedding_provider"] = "chroma_onnx"
+    with pytest.raises(RuntimeError) as exc_info:
+        Settings(_env_file=None, **kwargs).validate_required()
+    assert "embedding_provider (must be 'gemini')" in str(exc_info.value)
+
+
+def test_validate_required_allows_chroma_in_development_only() -> None:
+    settings = Settings(_env_file=None, environment="development", vector_store="chroma")
+    settings.validate_required()
+    assert settings.vector_store == "chroma"
 
 
 def test_generate_response_matches_guide_contract() -> None:
