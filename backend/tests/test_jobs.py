@@ -3,6 +3,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from inngest import Event
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -425,22 +426,19 @@ async def test_inline_dispatcher_runs_job_to_completion(session_factory) -> None
 
 @pytest.mark.asyncio
 async def test_inngest_dispatcher_sends_idempotent_event() -> None:
-    sent: list[dict[str, object]] = []
+    sent: list[Event] = []
 
     class _Client:
-        async def send(self, event: dict[str, object]) -> list[str]:
+        async def send(self, event: Event) -> list[str]:
             sent.append(event)
             return ["evt_1"]
 
     job_id = uuid.uuid4()
     await InngestDispatcher(_Client()).dispatch(job_id)
-    assert sent == [
-        {
-            "id": f"job-{job_id}",
-            "name": "proyekrapi/job.requested",
-            "data": {"job_id": str(job_id)},
-        }
-    ]
+    assert len(sent) == 1
+    assert sent[0].id == f"job-{job_id}"
+    assert sent[0].name == "proyekrapi/job.requested"
+    assert sent[0].data == {"job_id": str(job_id)}
 
 
 @pytest.mark.asyncio

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from inngest import Inngest
+from inngest import Event, Inngest
 from pydantic import ValidationError
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -51,11 +51,11 @@ class InngestDispatcher:
 
     async def dispatch(self, job_id: uuid.UUID) -> None:
         await self._client.send(
-            {
-                "id": f"job-{job_id}",
-                "name": JOB_REQUESTED_EVENT,
-                "data": {"job_id": str(job_id)},
-            }
+            Event(
+                id=f"job-{job_id}",
+                name=JOB_REQUESTED_EVENT,
+                data={"job_id": str(job_id)},
+            )
         )
 
 
