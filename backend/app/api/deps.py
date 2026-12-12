@@ -4,6 +4,8 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppError, ErrorCode
+from app.services.entitlements import EntitlementService
+from app.services.rate_limit import RateLimiter
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
@@ -16,3 +18,11 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
         )
     async with session_factory() as session:
         yield session
+
+
+def get_rate_limiter(request: Request) -> RateLimiter:
+    return request.app.state.rate_limiter
+
+
+def get_entitlements(request: Request) -> EntitlementService:
+    return request.app.state.entitlements

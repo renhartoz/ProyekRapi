@@ -1,9 +1,10 @@
 import uuid
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Job, Project, ProjectSection, User
+from app.db.models import Job, Project, ProjectSection, UsageEvent, User
 
 
 class UserRepository:
@@ -170,3 +171,34 @@ class JobRepository:
             job.error = error
         await self.session.commit()
         return job
+
+
+class UsageEventRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def record(
+        self,
+        user_id: uuid.UUID,
+        kind: str,
+        amount: int = 1,
+        payload: dict[str, object] | None = None,
+    ) -> UsageEvent:
+        event = UsageEvent(user_id=user_id, kind=kind, amount=amount, payload=payload)
+        self.session.add(event)
+        await self.session.commit()
+        return event
+
+    async def count(
+        self,
+        user_id: uuid.UUID,
+        kind: str,
+        since: datetime | None = None,
+    ) -> int:
+        query = select(func.coalesce(func.sum(UsageEvent.amount), 0)).where(
+            UsageEvent.user_id == user_id,
+            UsageEvent.kind == kind,
+        )
+        if since is not None:
+            query = query.where(UsageEvent.created_at >= since)
+        return int(await self.session.scalar(query) or 0)

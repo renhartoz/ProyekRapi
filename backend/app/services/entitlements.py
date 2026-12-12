@@ -1,0 +1,134 @@
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.auth import CurrentUser
+from app.core.config import Settings
+from app.db.repositories import UsageEventRepository
+
+
+class Plan(StrEnum):
+    FREE = "free"
+    PRO = "pro"
+    PROJECT_PACK = "project_pack"
+
+
+class UsageKind(StrEnum):
+    PROJECT = "project"
+    EXPORT = "export"
+
+
+@dataclass(frozen=True)
+class PlanLimits:
+    projects: int
+    exports: int
+    resets_monthly: bool
+
+
+PLAN_LIMITS: dict[Plan, PlanLimits] = {
+    Plan.FREE: PlanLimits(projects=3, exports=10, resets_monthly=True),
+    Plan.PRO: PlanLimits(projects=20, exports=100, resets_monthly=True),
+    Plan.PROJECT_PACK: PlanLimits(projects=1, exports=3, resets_monthly=False),
+}
+
+
+def current_period(now: datetime | None = None) -> tuple[datetime, datetime]:
+    current = now if now is not None else datetime.now(UTC)
+    start = current.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if start.month == 12:
+        end = start.replace(year=start.year + 1, month=1)
+    else:
+        end = start.replace(month=start.month + 1)
+    return start, end
+
+
+@dataclass(frozen=True)
+class UsageSummary:
+    plan: Plan
+    period_start: datetime
+    period_end: datetime
+    projects_used: int
+    projects_limit: int
+    exports_used: int
+    exports_limit: int
+
+
+class EntitlementService:
+    def __init__(
+        self,
+        settings: Settings,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+    ) -> None:
+        self.settings = settings
+        self.session_factory = session_factory
+
+    def plan_for(self, user: CurrentUser) -> Plan:
+        try:
+            return Plan(user.plan)
+        except ValueError:
+            return Plan.FREE
+
+    def limits_for(self, user: CurrentUser) -> PlanLimits:
+        plan = self.plan_for(user)
+        if plan is Plan.PRO:
+            return PlanLimits(
+                projects=self.settings.monthly_project_limit,
+                exports=self.settings.monthly_export_limit,
+                resets_monthly=True,
+            )
+        return PLAN_LIMITS[plan]
+
+    def _user_id(self, user: CurrentUser) -> uuid.UUID:
+        return uuid.UUID(user.id)
+
+    async def _count(self, user: CurrentUser, kind: UsageKind, since: datetime | None) -> int:
+        if self.session_factory is None:
+            return 0
+        async with self.session_factory() as session:
+            repository = UsageEventRepository(session)
+            return await repository.count(self._user_id(user), kind.value, since=since)
+
+    async def _record(self, user: CurrentUser, kind: UsageKind) -> None:
+        if self.session_factory is None:
+            return
+        async with self.session_factory() as session:
+            repository = UsageEventRepository(session)
+            await repository.record(self._user_id(user), kind.value)
+
+    async def _used(self, user: CurrentUser, kind: UsageKind) -> int:
+        limits = self.limits_for(user)
+        start, _ = current_period()
+        since = start if limits.resets_monthly else None
+        return await self._count(user, kind, since)
+
+    async def can_create_project(self, user: CurrentUser) -> bool:
+        return await self._used(user, UsageKind.PROJECT) < self.limits_for(user).projects
+
+    async def can_export(self, user: CurrentUser) -> bool:
+        return await self._used(user, UsageKind.EXPORT) < self.limits_for(user).exports
+
+    async def consume_project(self, user: CurrentUser) -> None:
+        await self._record(user, UsageKind.PROJECT)
+
+    async def consume_export(self, user: CurrentUser) -> None:
+        await self._record(user, UsageKind.EXPORT)
+
+    async def usage(self, user: CurrentUser) -> UsageSummary:
+        plan = self.plan_for(user)
+        limits = self.limits_for(user)
+        start, end = current_period()
+        since = start if limits.resets_monthly else None
+        projects_used = await self._count(user, UsageKind.PROJECT, since)
+        exports_used = await self._count(user, UsageKind.EXPORT, since)
+        return UsageSummary(
+            plan=plan,
+            period_start=start,
+            period_end=end,
+            projects_used=projects_used,
+            projects_limit=limits.projects,
+            exports_used=exports_used,
+            exports_limit=limits.exports,
+        )

@@ -32,6 +32,8 @@ class Settings(BaseSettings):
 
     sentry_dsn: str = ""
     rate_limit_enabled: bool = True
+    monthly_project_limit: int = 20
+    monthly_export_limit: int = 100
 
     groq_api_key: str = ""
     github_token: str = ""

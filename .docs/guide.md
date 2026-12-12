@@ -134,6 +134,30 @@ Mengembalikan profil pengguna yang sedang login. Wajib menyertakan header `Autho
 
 Pada `AUTH_MODE=dev`, endpoint ini mengembalikan pengguna lokal deterministik (`clerk_user_id: "dev_user"`) tanpa header autentikasi.
 
+### Endpoint 4: Kuota & Entitlement Pengguna
+
+Mengembalikan plan aktif, batas periode berjalan, dan sisa kuota proyek/ekspor pengguna yang sedang login. Wajib menyertakan header `Authorization: Bearer <Clerk JWT>` kecuali pada `AUTH_MODE=dev`.
+
+* **Method & URL:** `GET /api/v1/usage`
+
+**Response Sukses (`200 OK`):**
+
+```
+{
+  "plan": "free",
+  "period_start": "2026-12-01T00:00:00Z",
+  "period_end": "2027-01-01T00:00:00Z",
+  "projects": { "used": 0, "limit": 3, "remaining": 3 },
+  "exports": { "used": 0, "limit": 10, "remaining": 10 }
+}
+```
+
+* `plan`: `free`, `pro`, atau `project_pack`.
+* `period_start`/`period_end`: batas periode kalender UTC berjalan (awal/akhir bulan).
+* `projects`/`exports`: pemakaian (`used`), batas (`limit`), dan sisa kuota (`remaining`) pada periode berjalan. Kuota `free`/`pro` dihitung bulanan; `project_pack` bersifat satu kali (1 proyek, 3 ekspor) dan tidak reset bulanan.
+
+Pada `AUTH_MODE=dev` tanpa database, endpoint ini tetap mengembalikan plan default (`free`) dengan pemakaian nol.
+
 ### Standar Error Response (Semua Endpoint)
 
 Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend dapat menampilkan *toast/alert* yang jelas:
@@ -146,7 +170,7 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 
 ```
 
-*Kode Error Baku:* `INVALID_REPO_URL` (400), `MISSING_CONTEXT` (400), `RATE_LIMIT_EXCEEDED` (429), `UNAUTHORIZED` (401), `INTERNAL_SERVER_ERROR` (500).
+*Kode Error Baku:* `INVALID_REPO_URL` (400), `MISSING_CONTEXT` (400), `RATE_LIMIT_EXCEEDED` (429), `RATE_LIMITER_UNAVAILABLE` (503), `UNAUTHORIZED` (401), `INTERNAL_SERVER_ERROR` (500).
 
 ## Production Access & Health
 

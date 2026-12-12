@@ -1,5 +1,6 @@
 from app.api.routes.health import health_router
 from app.api.routes.me import me_router
 from app.api.routes.projects import router
+from app.api.routes.usage import usage_router
 
-__all__ = ["router", "health_router", "me_router"]
+__all__ = ["router", "health_router", "me_router", "usage_router"]
