@@ -112,7 +112,11 @@ Mengirimkan draf yang sudah ditinjau/disunting pengguna di Frontend untuk dikomp
 
 ```
 
-Nilai `pdf_url` dan `readme_url` merujuk ke `/api/v1/downloads/{filename}` pada mode penyimpanan `local`, atau URL HTTPS Vercel Blob yang persisten pada mode `vercel_blob`.
+Nilai `pdf_url` dan `readme_url` bergantung pada `EXPORT_STORAGE`:
+
+* `local`: mengembalikan `/api/v1/downloads/{filename}`. Berkas disimpan di bawah direktori pengguna yang terautentikasi (`EXPORT_DIR/{user_id}/`) dan hanya dapat diunduh oleh pengguna yang sama.
+* `r2`: mengembalikan *signed URL* Cloudflare R2 (kedaluwarsa 600 detik) untuk key `exports/{user_id}/{filename}`.
+* `vercel_blob`: mengembalikan URL HTTPS Vercel Blob yang persisten (dipertahankan sementara selama jendela migrasi ke R2).
 
 ### Endpoint 3: Informasi Pengguna Terautentikasi
 
@@ -182,6 +186,7 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 | ----- | ----- | ----- |
 | `ENVIRONMENT` | `development` | `development`, `test`, atau `production`. Pada `production`, backend gagal menyala (*fail-fast*) bila ada kunci wajib yang kosong atau `AUTH_MODE` bukan `clerk`. |
 | `AUTH_MODE` | `dev` | `dev` untuk melewati autentikasi Clerk di lokal, `clerk` untuk produksi. |
+| `EXPORT_STORAGE` | `local` | `local`, `r2`, atau `vercel_blob`. Mode `r2` memakai kunci `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, dan `R2_ENDPOINT`; mode `local` menyimpan ke `EXPORT_DIR` per direktori pengguna. |
 
 **Health check (`GET /api/v1/health`):** Mengembalikan status proses tanpa menghubungi layanan eksternal.
 

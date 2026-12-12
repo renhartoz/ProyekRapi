@@ -2,6 +2,7 @@ import asyncio
 import logging
 import os
 from contextlib import AsyncExitStack
+from pathlib import Path
 
 import vercel.api
 import vercel.blob
@@ -13,12 +14,18 @@ from vercel.blob import (
 )
 from vercel.oidc.aio import get_vercel_oidc_token
 
+from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.schemas.project import DownloadUrls, ExportProjectRequest
 from app.services.exporter import CompiledExport, DocumentExporter
+from app.services.object_storage import LocalObjectStorage, R2ObjectStorage
 
 logger = logging.getLogger(__name__)
+
+SIGNED_URL_EXPIRY_SECONDS = 600
+PDF_CONTENT_TYPE = "application/pdf"
+README_CONTENT_TYPE = "text/markdown; charset=utf-8"
 
 
 def _extract_store_id_from_rw_token(token: str) -> str:
@@ -110,14 +117,59 @@ class ExportStorage:
             readme_url=readme_result.url,
         )
 
-    async def publish(self, request: ExportProjectRequest) -> DownloadUrls:
-        if self._settings.export_storage == "local":
-            artifacts = await asyncio.to_thread(self._exporter.export, request)
-            base_url = self._settings.base_url.rstrip("/")
-            return DownloadUrls(
-                pdf_url=f"{base_url}/api/v1/downloads/{artifacts.pdf_filename}",
-                readme_url=f"{base_url}/api/v1/downloads/{artifacts.readme_filename}",
+    async def _publish_local(
+        self, request: ExportProjectRequest, user: CurrentUser
+    ) -> DownloadUrls:
+        storage = LocalObjectStorage(Path(self._settings.export_dir) / str(user.id))
+        compiled = await asyncio.to_thread(self._exporter.compile, request)
+        await asyncio.to_thread(
+            storage.put, compiled.pdf_filename, compiled.pdf_bytes, PDF_CONTENT_TYPE
+        )
+        await asyncio.to_thread(
+            storage.put, compiled.readme_filename, compiled.readme_bytes, README_CONTENT_TYPE
+        )
+        base_url = self._settings.base_url.rstrip("/")
+        return DownloadUrls(
+            pdf_url=f"{base_url}/api/v1/downloads/{compiled.pdf_filename}",
+            readme_url=f"{base_url}/api/v1/downloads/{compiled.readme_filename}",
+        )
+
+    async def _publish_r2(self, request: ExportProjectRequest, user: CurrentUser) -> DownloadUrls:
+        storage = R2ObjectStorage(self._settings)
+        compiled = await asyncio.to_thread(self._exporter.compile, request)
+        pdf_key = f"exports/{user.id}/{compiled.pdf_filename}"
+        readme_key = f"exports/{user.id}/{compiled.readme_filename}"
+        try:
+            await asyncio.to_thread(storage.put, pdf_key, compiled.pdf_bytes, PDF_CONTENT_TYPE)
+            await asyncio.to_thread(
+                storage.put, readme_key, compiled.readme_bytes, README_CONTENT_TYPE
             )
+            pdf_url = await asyncio.to_thread(
+                storage.signed_get_url, pdf_key, SIGNED_URL_EXPIRY_SECONDS
+            )
+            readme_url = await asyncio.to_thread(
+                storage.signed_get_url, readme_key, SIGNED_URL_EXPIRY_SECONDS
+            )
+        except AppError:
+            raise
+        except Exception as exc:
+            logger.exception(
+                "Failed to upload exported documents to storage for job_id=%s",
+                request.job_id,
+            )
+            raise AppError(
+                status_code=500,
+                error_code=ErrorCode.INTERNAL_SERVER_ERROR,
+                message="Failed to upload exported documents to storage.",
+            ) from exc
+        return DownloadUrls(pdf_url=pdf_url, readme_url=readme_url)
+
+    async def publish(self, request: ExportProjectRequest, user: CurrentUser) -> DownloadUrls:
+        if self._settings.export_storage == "local":
+            return await self._publish_local(request, user)
+
+        if self._settings.export_storage == "r2":
+            return await self._publish_r2(request, user)
 
         if self._settings.export_storage != "vercel_blob":
             raise AppError(

@@ -71,7 +71,7 @@ async def export_project(
     _current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> ExportProjectResponse:
     export_storage: ExportStorage = request.app.state.export_storage
-    download_urls = await export_storage.publish(payload)
+    download_urls = await export_storage.publish(payload, _current_user)
     return ExportProjectResponse(download_urls=download_urls)
 
 
@@ -79,7 +79,7 @@ async def export_project(
 async def download_artifact(
     request: Request,
     filename: str,
-    _current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> FileResponse:
     if not DOWNLOAD_FILENAME_PATTERN.fullmatch(filename):
         raise AppError(
@@ -90,8 +90,15 @@ async def download_artifact(
 
     settings: Settings = request.app.state.settings
     export_dir = Path(settings.export_dir).resolve()
-    target = (export_dir / filename).resolve()
-    if not target.is_relative_to(export_dir):
+    user_dir = (export_dir / str(current_user.id)).resolve()
+    if not user_dir.is_relative_to(export_dir):
+        raise AppError(
+            400,
+            ErrorCode.INVALID_INPUT,
+            "Invalid download path.",
+        )
+    target = (user_dir / filename).resolve()
+    if not target.is_relative_to(user_dir):
         raise AppError(
             400,
             ErrorCode.INVALID_INPUT,

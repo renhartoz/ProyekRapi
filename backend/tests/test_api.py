@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from vercel._internal.core.session import get_active_session
 from vercel.blob import BlobServiceOptions, PutResult
 
+from app.core.auth import DEV_USER_ID, CurrentUser
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.main import create_app
@@ -835,7 +836,8 @@ async def test_export_storage_vercel_blob_allows_oidc_without_read_write_token(
                     content="OIDC body",
                 )
             ],
-        )
+        ),
+        CurrentUser(id=DEV_USER_ID, clerk_user_id="dev_user"),
     )
 
     assert (
@@ -886,7 +888,7 @@ async def test_export_storage_vercel_blob_fails_fast_when_credentials_missing(
         ],
     )
     with pytest.raises(AppError) as exc_info:
-        await storage.publish(req)
+        await storage.publish(req, CurrentUser(id=DEV_USER_ID, clerk_user_id="dev_user"))
     assert exc_info.value.status_code == 500
     assert exc_info.value.error_code == ErrorCode.INTERNAL_SERVER_ERROR
     assert put_mock.await_count == 0

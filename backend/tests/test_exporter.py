@@ -2,11 +2,14 @@ import io
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 import pytest
 from pypdf import PdfReader
 
+from app.core.auth import CurrentUser, get_current_user
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
+from app.main import create_app
 from app.schemas.project import ExportBusinessSection, ExportProjectRequest, TemplateType
 from app.services.exporter import (
     CompiledExport,
@@ -320,3 +323,57 @@ def test_compile_produces_pdf_and_readme_bytes_without_disk_writes(tmp_path: Pat
     assert "PROPOSAL GEMASTIK" in pdf_text
     assert "ProyekRapi AI" in pdf_text
     assert "Automated in-memory export without disk writes." in pdf_text
+
+
+@pytest.mark.asyncio
+async def test_download_route_scopes_files_to_authenticated_user(tmp_path: Path) -> None:
+    settings = Settings(_env_file=None, export_dir=str(tmp_path / "exports"))
+    app = create_app(settings=settings)
+
+    async def _as_user_a() -> CurrentUser:
+        return CurrentUser(id="user-a", clerk_user_id="clerk_user_a")
+
+    async def _as_user_b() -> CurrentUser:
+        return CurrentUser(id="user-b", clerk_user_id="clerk_user_b")
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        app.dependency_overrides[get_current_user] = _as_user_a
+        resp = await client.post(
+            "/api/v1/projects/export",
+            json={
+                "job_id": "job_scoped",
+                "template_type": "GEMASTIK",
+                "project_title": "ProyekRapi AI",
+                "technical_readme": "# ProyekRapi AI",
+                "business_sections": [
+                    {"section_id": "sec_1", "title": "Bab 1", "content": "Teks final."}
+                ],
+            },
+        )
+        assert resp.status_code == 200
+        assert resp.json()["download_urls"]["pdf_url"] == (
+            "http://localhost:8000/api/v1/downloads/job_scoped_proposal.pdf"
+        )
+
+        own = await client.get("/api/v1/downloads/job_scoped_proposal.pdf")
+        assert own.status_code == 200
+        assert own.content.startswith(b"%PDF-")
+
+        app.dependency_overrides[get_current_user] = _as_user_b
+        denied = await client.get("/api/v1/downloads/job_scoped_proposal.pdf")
+        assert denied.status_code == 404
+        assert denied.json()["error_code"] == "NOT_FOUND"
+
+    app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_download_route_rejects_path_traversal_filename(tmp_path: Path) -> None:
+    settings = Settings(_env_file=None, export_dir=str(tmp_path / "exports"))
+    app = create_app(settings=settings)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get("/api/v1/downloads/..%2F..%2F.env")
+        assert resp.status_code in {400, 404}
+        assert "error_code" in resp.json()

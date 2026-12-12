@@ -7,7 +7,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from starlette.requests import Request
 
-from app.core.auth import CurrentUser, get_current_user, verify_clerk_token
+from app.core.auth import DEV_USER_ID, CurrentUser, get_current_user, verify_clerk_token
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.db.base import Base
@@ -254,8 +254,9 @@ async def test_download_requires_token_in_clerk_mode(tmp_path) -> None:
 @pytest.mark.asyncio
 async def test_download_works_in_dev_mode_without_auth(tmp_path) -> None:
     export_dir = tmp_path / "exports"
-    export_dir.mkdir(parents=True, exist_ok=True)
-    (export_dir / "job_auth123_proposal.pdf").write_bytes(b"%PDF-1.4\n")
+    user_dir = export_dir / DEV_USER_ID
+    user_dir.mkdir(parents=True, exist_ok=True)
+    (user_dir / "job_auth123_proposal.pdf").write_bytes(b"%PDF-1.4\n")
     settings = Settings(
         _env_file=None,
         environment="development",

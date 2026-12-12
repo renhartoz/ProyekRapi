@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
     cors_origin_regex: str = ""
     export_dir: str = "data/exports"
-    export_storage: Literal["local", "vercel_blob"] = "local"
+    export_storage: Literal["local", "vercel_blob", "r2"] = "local"
     blob_read_write_token: str = ""
     blob_store_id: str = ""
     chroma_mode: Literal["persistent", "ephemeral"] = "persistent"

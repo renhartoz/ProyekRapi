@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.auth import DEV_USER_ID
 from app.core.config import Settings
 from app.main import create_app
 from app.schemas.project import (
@@ -17,6 +18,7 @@ from app.schemas.project import (
     SecurityReport,
     TemplateType,
 )
+from app.services.exporter import CompiledExport
 
 
 def _build_fake_generate_response() -> GenerateProjectResponse:
@@ -142,8 +144,8 @@ def test_run_smoke_test_in_process_end_to_end(
         text_notes="Smoke test notes",
         allowed_folders=None,
     )
-    assert (tmp_path / "exports" / "job_smoke123_proposal.pdf").is_file()
-    assert (tmp_path / "exports" / "job_smoke123_README.md").is_file()
+    assert (tmp_path / "exports" / DEV_USER_ID / "job_smoke123_proposal.pdf").is_file()
+    assert (tmp_path / "exports" / DEV_USER_ID / "job_smoke123_README.md").is_file()
 
     log_output = caplog.text
     assert "job_smoke123" in log_output
@@ -300,19 +302,15 @@ async def test_run_smoke_test_rejects_missing_audio_and_invalid_pdf_signature(
     exports_dir = tmp_path / "exports"
     exports_dir.mkdir(parents=True, exist_ok=True)
 
-    def fake_export(_payload: object) -> object:
-        (exports_dir / "job_smoke123_proposal.pdf").write_bytes(b"not-a-pdf")
-        (exports_dir / "job_smoke123_README.md").write_text("# Demo", encoding="utf-8")
-        return type(
-            "FakeArtifacts",
-            (),
-            {
-                "pdf_filename": "job_smoke123_proposal.pdf",
-                "readme_filename": "job_smoke123_README.md",
-            },
-        )()
+    def fake_compile(_request: object) -> CompiledExport:
+        return CompiledExport(
+            pdf_bytes=b"not-a-pdf",
+            readme_bytes=b"# Demo\n",
+            pdf_filename="job_smoke123_proposal.pdf",
+            readme_filename="job_smoke123_README.md",
+        )
 
-    monkeypatch.setattr(app.state.exporter, "export", fake_export)
+    monkeypatch.setattr(app.state.exporter, "compile", fake_compile)
 
     with pytest.raises(RuntimeError, match="does not begin with %PDF-"):
         await run_smoke_test(
