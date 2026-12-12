@@ -170,6 +170,16 @@ async function startGeneration(host: HTMLElement): Promise<void> {
   await flushMicrotasks()
 }
 
+function attachAudioMemo(host: HTMLElement): File {
+  const input = host.querySelector('input[type="file"]') as HTMLInputElement
+  const file = new File(['audio-bytes'], 'memo.wav', { type: 'audio/wav' })
+  Object.defineProperty(input, 'files', { value: [file], configurable: true })
+  act(() => {
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  return file
+}
+
 async function flushMicrotasks(): Promise<void> {
   await act(async () => {
     for (let index = 0; index < 12; index += 1) await Promise.resolve()
@@ -562,5 +572,120 @@ describe('App async generation lifecycle', () => {
 
     expect(keys[2]).toBeDefined()
     expect(keys[2]).not.toBe(keys[0])
+  })
+
+  it('processes audio submissions through the legacy synchronous path without creating an async project', async () => {
+    const legacyResult = buildResult({ job_id: 'job_audio_1' })
+    let resolveGenerate!: (value: Response) => void
+    const pendingGenerate = new Promise<Response>((resolve) => {
+      resolveGenerate = resolve
+    })
+    const fetchMock = vi.fn((input: RequestInfo | URL, _init?: RequestInit) => {
+      if (String(input).endsWith('/projects/generate')) return pendingGenerate
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount()
+    openCreatePage(host)
+    fillForm(host, 'https://github.com/user/audio', 'Catatan dengan audio')
+    attachAudioMemo(host)
+    await startGeneration(host)
+
+    expect(host.querySelector('.generating-page')).not.toBeNull()
+    expect(host.textContent).toContain('Memo suara masih diproses melalui alur sinkron')
+    expect(host.querySelector('.generation-step')).toBeNull()
+    expect(host.querySelector('[role="progressbar"]')).toBeNull()
+
+    await act(async () => {
+      resolveGenerate(jsonResponse(legacyResult))
+    })
+    await flushMicrotasks()
+
+    expect(host.querySelector('.workspace-page')).not.toBeNull()
+    const generateCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).endsWith('/projects/generate'),
+    )
+    expect(generateCall).toBeDefined()
+    const body = generateCall?.[1]?.body as FormData
+    expect((body.get('audio_file') as File).name).toBe('memo.wav')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/projects'))).toBe(false)
+  })
+
+  it('returns to create and keeps the idempotency key when the completed project detail fails to load', async () => {
+    const keys: string[] = []
+    let detailCalls = 0
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/projects') && init?.method === 'POST') {
+        keys.push(headerValue(init, 'Idempotency-Key'))
+        return createAccepted('job_detail_1', 'project_detail_1')
+      }
+      if (url.endsWith('/jobs/job_detail_1')) {
+        return jsonResponse(
+          jobStatus('job_detail_1', 'project_detail_1', {
+            status: 'COMPLETED',
+            step: 'COMPLETED',
+            progress: 100,
+            resultAvailable: true,
+          }),
+        )
+      }
+      if (url.endsWith('/projects/project_detail_1')) {
+        detailCalls += 1
+        if (detailCalls === 1) {
+          return jsonResponse(
+            { error_code: 'INTERNAL_SERVER_ERROR', message: 'Kolom draft rusak di database.' },
+            500,
+          )
+        }
+        return jsonResponse(buildDetail(buildResult({ job_id: 'job_detail_1' })))
+      }
+      return new Response('{}', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount()
+    openCreatePage(host)
+    fillForm(host, 'https://github.com/user/detail', 'Catatan detail')
+    await startGeneration(host)
+
+    expect(host.querySelector('.setup-page')).not.toBeNull()
+    expect(formError(host)).toContain('detail proyek gagal dimuat')
+    expect(formError(host)).not.toContain('Kolom draft rusak')
+    expect(keys).toHaveLength(1)
+
+    await startGeneration(host)
+    await flushMicrotasks()
+
+    expect(host.querySelector('.workspace-page')).not.toBeNull()
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).toBe(keys[0])
+  })
+
+  it('maps non-401 job status errors to a fixed Indonesian notice', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/projects') && init?.method === 'POST') {
+        return createAccepted('job_missing_1', 'project_missing_1')
+      }
+      if (url.endsWith('/jobs/job_missing_1')) {
+        return jsonResponse(
+          { error_code: 'NOT_FOUND', message: 'Job internal tidak ditemukan.' },
+          404,
+        )
+      }
+      return new Response('{}', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount()
+    openCreatePage(host)
+    fillForm(host, 'https://github.com/user/missing', 'Catatan hilang')
+    await startGeneration(host)
+
+    expect(host.querySelector('.setup-page')).not.toBeNull()
+    expect(formError(host)).toContain('Status pekerjaan tidak dapat dipantau saat ini.')
+    expect(formError(host)).not.toContain('Job internal tidak ditemukan.')
   })
 })

@@ -35,11 +35,31 @@ import type {
 } from './types'
 
 const JOB_FAILED_NOTICE = 'Proses pembuatan dokumen gagal di server. Silakan coba lagi.'
+const JOB_STATUS_FAILED_NOTICE =
+  'Status pekerjaan tidak dapat dipantau saat ini. Silakan coba lagi sebentar lagi.'
+const DETAIL_LOAD_FAILED_NOTICE =
+  'Dokumen selesai diproses tetapi detail proyek gagal dimuat. Silakan coba lagi.'
 const SESSION_EXPIRED_NOTICE = 'Sesi Anda berakhir. Silakan masuk kembali untuk melanjutkan.'
+const AUDIO_SYNC_NOTICE =
+  'Memo suara masih diproses melalui alur sinkron karena input audio belum tersedia di alur pekerjaan asinkron.'
+
+function createIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `idem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}
 
 function describeGenerationFailure(error: unknown): string {
   if (error instanceof ApiClientError && error.status === 401) return SESSION_EXPIRED_NOTICE
   return error instanceof Error ? error.message : 'Dokumen gagal dibuat.'
+}
+
+function describeAsyncFailure(error: unknown, phase: 'create' | 'status' | 'detail'): string {
+  if (error instanceof ApiClientError && error.status === 401) return SESSION_EXPIRED_NOTICE
+  if (phase === 'status') return JOB_STATUS_FAILED_NOTICE
+  if (phase === 'detail') return DETAIL_LOAD_FAILED_NOTICE
+  return describeGenerationFailure(error)
 }
 
 function buildSubmissionFingerprint(input: {
@@ -174,6 +194,7 @@ function App() {
   const [isPreparingRecording, setIsPreparingRecording] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
   const [jobStatus, setJobStatus] = useState<JobStatusResponse | null>(null)
+  const [syncGenerationNotice, setSyncGenerationNotice] = useState('')
   const [isExporting, setIsExporting] = useState(false)
   const [isSubmittingClarification, setIsSubmittingClarification] = useState(false)
   const [downloadUrls, setDownloadUrls] = useState<ExportProjectResult['download_urls'] | null>(
@@ -253,6 +274,7 @@ function App() {
     workspaceSessionRef.current += 1
     setIsGenerating(false)
     setJobStatus(null)
+    setSyncGenerationNotice('')
   }
 
   const navigateTo = (nextPage: Page) => {
@@ -477,11 +499,7 @@ function App() {
       allowedFolders: trimmedFolders,
       audioFile,
     }
-    const fingerprint = buildSubmissionFingerprint(submission)
-    if (submissionKeyRef.current?.fingerprint !== fingerprint) {
-      submissionKeyRef.current = { fingerprint, key: crypto.randomUUID() }
-    }
-    const idempotencyKey = submissionKeyRef.current.key
+    const usesSyncGeneration = isMockApi || Boolean(audioFile)
 
     generationAbortRef.current?.abort()
     const controller = new AbortController()
@@ -493,7 +511,9 @@ function App() {
     setNotice('')
     setDownloadUrls(null)
     setJobStatus(null)
+    setSyncGenerationNotice(!isMockApi && audioFile ? AUDIO_SYNC_NOTICE : '')
     setIsGenerating(true)
+    let failurePhase: 'create' | 'status' | 'detail' = 'create'
     try {
       let result: ProjectResult
       let projectTitle = deriveProjectTitle(trimmedRepoUrl)
@@ -502,9 +522,14 @@ function App() {
       let serverSectionDrafts: Record<string, string> | undefined
       let serverReadmeDraft: string | undefined
 
-      if (isMockApi) {
+      if (usesSyncGeneration) {
         result = await generateProject(submission)
       } else {
+        const fingerprint = buildSubmissionFingerprint(submission)
+        if (submissionKeyRef.current?.fingerprint !== fingerprint) {
+          submissionKeyRef.current = { fingerprint, key: createIdempotencyKey() }
+        }
+        const idempotencyKey = submissionKeyRef.current.key
         const created = await createProject(
           {
             repoUrl: trimmedRepoUrl,
@@ -514,6 +539,7 @@ function App() {
           },
           idempotencyKey,
         )
+        failurePhase = 'status'
         const finalStatus = await pollJob(
           created.job_id,
           (status) => {
@@ -525,11 +551,13 @@ function App() {
         if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
         if (finalStatus.status !== 'COMPLETED' || !finalStatus.result_available) {
           submissionKeyRef.current = null
+          setJobStatus(null)
           setPage('create')
           setNotice(JOB_FAILED_NOTICE)
           return
         }
 
+        failurePhase = 'detail'
         const detail = await getProject(finalStatus.project_id || created.project_id)
         if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
         result = detail.result
@@ -581,8 +609,9 @@ function App() {
     } catch (error) {
       if (controller.signal.aborted) return
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+      setJobStatus(null)
       setPage('create')
-      setNotice(describeGenerationFailure(error))
+      setNotice(describeAsyncFailure(error, failurePhase))
     } finally {
       if (generationAbortRef.current === controller) generationAbortRef.current = null
       if (mountedRef.current && workspaceSessionRef.current === requestToken) {
@@ -875,6 +904,7 @@ function App() {
       isGenerating={isGenerating}
       jobStatus={jobStatus}
       simulateProgress={isMockApi}
+      syncNotice={syncGenerationNotice}
       unreadCount={unreadNotifications}
       profileImageUrl={profileImageUrl}
       theme={theme}

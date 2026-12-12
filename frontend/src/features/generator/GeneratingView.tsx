@@ -38,6 +38,7 @@ export interface GeneratingViewProps {
   isGenerating: boolean
   jobStatus?: JobStatusResponse | null
   simulateProgress?: boolean
+  syncNotice?: string
   unreadCount: number
   logoSrc?: string
   profileImageUrl: string
@@ -55,6 +56,7 @@ export function GeneratingView({
   isGenerating,
   jobStatus = null,
   simulateProgress = true,
+  syncNotice = '',
   unreadCount,
   profileImageUrl,
   theme,
@@ -121,10 +123,12 @@ export function GeneratingView({
     : shouldSimulate
       ? Math.min(90, Math.round(((activeStepIndex + 1) / steps.length) * 100))
       : 0
-  const caption =
-    jobStatus || simulateProgress
+  const caption = syncNotice
+    ? 'AI sedang memproses repositori dan memo suara Anda.'
+    : jobStatus || simulateProgress
       ? 'AI sedang memproses repositori dan konteks proyek.'
       : 'Menunggu status pekerjaan dari server.'
+  const showsJobTimeline = !syncNotice
 
   return (
     <AppShell
@@ -163,50 +167,61 @@ export function GeneratingView({
             </svg>
             <div className="flex flex-col gap-1">
               <p className="text-sm text-muted-foreground">{caption}</p>
+              {syncNotice && (
+                <p className="text-xs text-muted-foreground" role="status">
+                  {syncNotice}
+                </p>
+              )}
             </div>
-            <Progress
-              value={progressValue}
-              aria-label="Progres generasi dokumen"
-              className="w-full"
-            />
-            <div className="generation-steps flex w-full flex-col gap-2">
-              {steps.map((step, index) => {
-                const isComplete = isCompleted ? index <= activeStepIndex : index < activeStepIndex
-                const isActive = !isCompleted && index === activeStepIndex
-                return (
-                  <div
-                    className={cn(
-                      'generation-step flex items-center gap-3 rounded-md border px-3 py-2 text-left',
-                      isComplete
-                        ? 'complete border-border text-muted-foreground'
-                        : isActive
-                          ? 'active border-primary'
-                          : 'border-border text-muted-foreground',
-                    )}
-                    key={step.key}
-                    aria-current={isActive ? 'step' : undefined}
-                  >
-                    <span className="flex size-6 shrink-0 items-center justify-center font-mono text-xs">
-                      {isComplete ? (
-                        <Check size={13} aria-hidden="true" />
-                      ) : isActive ? (
-                        <LoaderCircle size={13} aria-hidden="true" />
-                      ) : (
-                        String(index + 1).padStart(2, '0')
-                      )}
-                    </span>
-                    <p className="min-w-0 text-sm font-medium">
-                      {step.label}
-                      {step.note && (
-                        <small className="block font-mono text-xs text-muted-foreground">
-                          {step.note}
-                        </small>
-                      )}
-                    </p>
-                  </div>
-                )
-              })}
-            </div>
+            {showsJobTimeline && (
+              <>
+                <Progress
+                  value={progressValue}
+                  aria-label="Progres generasi dokumen"
+                  className="w-full"
+                />
+                <div className="generation-steps flex w-full flex-col gap-2">
+                  {steps.map((step, index) => {
+                    const isComplete = isCompleted
+                      ? index <= activeStepIndex
+                      : index < activeStepIndex
+                    const isActive = !isCompleted && index === activeStepIndex
+                    return (
+                      <div
+                        className={cn(
+                          'generation-step flex items-center gap-3 rounded-md border px-3 py-2 text-left',
+                          isComplete
+                            ? 'complete border-border text-muted-foreground'
+                            : isActive
+                              ? 'active border-primary'
+                              : 'border-border text-muted-foreground',
+                        )}
+                        key={step.key}
+                        aria-current={isActive ? 'step' : undefined}
+                      >
+                        <span className="flex size-6 shrink-0 items-center justify-center font-mono text-xs">
+                          {isComplete ? (
+                            <Check size={13} aria-hidden="true" />
+                          ) : isActive ? (
+                            <LoaderCircle size={13} aria-hidden="true" />
+                          ) : (
+                            String(index + 1).padStart(2, '0')
+                          )}
+                        </span>
+                        <p className="min-w-0 text-sm font-medium">
+                          {step.label}
+                          {step.note && (
+                            <small className="block font-mono text-xs text-muted-foreground">
+                              {step.note}
+                            </small>
+                          )}
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>
