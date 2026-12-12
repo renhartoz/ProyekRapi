@@ -413,11 +413,11 @@ def apply_section_validation(
     validation_note = " ".join([base_note, *details]).strip()
 
     existing_note = section.review_note.strip() if section.review_note else ""
-    if existing_note and base_note not in existing_note:
-        review_note = f"{existing_note} {validation_note}"
-    elif existing_note:
+    if not existing_note:
+        review_note = validation_note
+    elif validation_note in existing_note:
         review_note = existing_note
     else:
-        review_note = validation_note
+        review_note = f"{existing_note} {validation_note}"
 
     return section.model_copy(update={"mode": mode, "review_note": review_note})

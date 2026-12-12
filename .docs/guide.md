@@ -487,6 +487,8 @@ Setelah generasi, backend memvalidasi setiap bagian:
 - artefak wajib ada dan valid secara struktural;
 - klaim persentase (`40%`) dan mata uang (`Rp`, `$`, `USD`, `IDR`, `EUR`, `SGD`) harus cocok dengan metrik pengguna; tahun dan bilangan kecil diabaikan; blok kode diabaikan.
 
+Validasi angka berlaku untuk bagian bisnis (yang memiliki mode otonomi). README teknis tetap disertakan dalam ekspor, tetapi tidak memiliki mode `AUTOMATE`/`AUGMENT`, sehingga klaim angka di README tidak menurunkan mode; tinjau README secara manual sebelum ekspor.
+
 Bila validasi gagal, isi bagian **tidak** dihapus atau ditulis ulang. Mode bagian diturunkan ke `AUGMENT` (mode `NEEDS_INPUT` dipertahankan), `review_note` diberi alasan yang bisa dibaca pengguna, dan mode agregat dihitung ulang. Bagian yang gagal tidak boleh tetap `AUTOMATE`.
 
 ### Pratinjau workspace

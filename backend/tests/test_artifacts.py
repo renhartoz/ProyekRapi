@@ -221,6 +221,26 @@ def test_apply_section_validation_keeps_existing_needs_input_mode() -> None:
     assert "Diagram modul" in validated.review_note
 
 
+def test_validation_note_refreshes_when_details_change() -> None:
+    requirements = (ArtifactRequirement(kind="table", label="Tabel wajib"),)
+    section = _section(
+        "Teks tanpa tabel.",
+        mode=AutonomyMode.AUGMENT,
+        review_note="Validasi otomatis: tinjau bagian ini.",
+    )
+
+    validated = apply_section_validation(
+        section,
+        requirements,
+        RepoFacts(repo="acme/demo", language="Python"),
+        None,
+        "Indonesian",
+    )
+
+    assert "Validasi otomatis: tinjau bagian ini." in (validated.review_note or "")
+    assert "Tabel wajib" in (validated.review_note or "")
+
+
 def test_aggregate_mode_precedence() -> None:
     automate = _section("A", mode=AutonomyMode.AUTOMATE)
     augment = _section("B", mode=AutonomyMode.AUGMENT)
