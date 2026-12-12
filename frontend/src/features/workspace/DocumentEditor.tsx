@@ -98,9 +98,9 @@ export function DocumentEditor({
             Business
           </TabsTrigger>
         </TabsList>
-        <span className="autosave">
+        <span className="autosave flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
           <Check size={13} aria-hidden="true" />
-          Tersimpan otomatis
+          <span className="sr-only sm:not-sr-only">Tersimpan otomatis</span>
         </span>
       </div>
 
@@ -146,12 +146,12 @@ export function DocumentEditor({
                 </Button>
                 <span
                   className={cn(
-                    'score-badge',
+                    'score-badge inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-semibold',
                     currentSection.mode === 'AUTOMATE'
-                      ? 'automate'
+                      ? 'automate border-success/30 bg-success-muted text-success-muted-foreground'
                       : currentSection.mode === 'AUGMENT'
-                        ? 'augment'
-                        : 'needs-input',
+                        ? 'augment border-warning/30 bg-warning-muted text-warning-muted-foreground'
+                        : 'needs-input border-destructive/30 bg-destructive-muted text-destructive-muted-foreground',
                   )}
                 >
                   <ModeBadgeIcon mode={currentSection.mode} />
@@ -161,8 +161,8 @@ export function DocumentEditor({
             </div>
 
             {currentSection.mode === 'AUGMENT' && (
-              <div className="review-banner flex items-start gap-2.5 rounded-md border border-border border-l-2 border-l-secondary p-3 text-sm">
-                <CircleAlert className="size-4 shrink-0 text-secondary" aria-hidden="true" />
+              <div className="review-banner flex items-start gap-2.5 rounded-md border border-border border-l-2 border-l-warning bg-warning-muted/40 p-3 text-sm">
+                <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
                 <div className="min-w-0">
                   <strong className="font-semibold">Perlu tinjauan manusia</strong>
                   <p className="mt-0.5 text-muted-foreground">
@@ -174,8 +174,8 @@ export function DocumentEditor({
 
             {currentSection.mode === 'NEEDS_INPUT' ? (
               <>
-                <div className="clarification-banner flex items-start gap-2.5 rounded-md border border-dashed border-primary p-3 text-sm">
-                  <CircleAlert className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <div className="clarification-banner flex items-start gap-2.5 rounded-md border border-dashed border-destructive bg-destructive-muted/40 p-3 text-sm">
+                  <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
                   <div className="min-w-0">
                     <strong className="font-semibold">Klarifikasi diperlukan</strong>
                     <p className="mt-0.5 text-muted-foreground">
@@ -185,7 +185,7 @@ export function DocumentEditor({
                   </div>
                 </div>
                 <textarea
-                  className="augment-editor needs-input min-h-[240px] w-full resize-y rounded-md border border-input border-l-2 border-l-secondary bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="augment-editor needs-input min-h-[240px] w-full resize-y rounded-md border border-input border-l-2 border-l-destructive bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   value={currentDraft}
                   onChange={(event) =>
                     onSectionDraftChange(currentSection.section_id, event.target.value)
@@ -241,7 +241,7 @@ export function DocumentEditor({
                 className={cn(
                   'min-h-[240px] w-full resize-y rounded-md border border-input bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   currentSection.mode === 'AUGMENT'
-                    ? 'augment-editor augment border-l-2 border-l-secondary'
+                    ? 'augment-editor augment border-l-2 border-l-warning'
                     : 'normal-editor automate border-b-2 border-b-success',
                 )}
                 value={currentDraft}

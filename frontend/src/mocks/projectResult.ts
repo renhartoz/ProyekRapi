@@ -13,7 +13,7 @@ const mockResult = {
       'frontend/src/main.tsx',
       'frontend/src/App.tsx',
       'frontend/src/types.ts',
-      'frontend/src/App.css',
+      'frontend/src/index.css',
       'frontend/src/services/projectApi.ts',
       'frontend/src/mocks/projectResult.ts',
       'frontend/vite.config.ts',

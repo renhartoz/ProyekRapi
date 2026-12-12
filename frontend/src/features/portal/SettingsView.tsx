@@ -91,16 +91,16 @@ export function SettingsView({
               <ThemeOption
                 value="light"
                 active={theme === 'light'}
-                label="Aura Terang"
-                detail="Mode terang · Violet & Slate"
+                label="Terang"
+                detail="Mode terang · Graphite & Indigo"
                 icon={Sun}
                 onSelect={onThemeChange}
               />
               <ThemeOption
                 value="dark"
                 active={theme === 'dark'}
-                label="Aura Gelap"
-                detail="Mode gelap · Obsidian & Violet"
+                label="Gelap"
+                detail="Mode gelap · Graphite & Indigo"
                 icon={Moon}
                 onSelect={onThemeChange}
               />

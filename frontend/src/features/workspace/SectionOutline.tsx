@@ -1,4 +1,4 @@
-import { Check, CircleAlert } from 'lucide-react'
+import { Check, CircleAlert, Info } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isSectionNeedsInputResolved, stripSectionPrefix } from '../../lib/projectHelpers'
 import type { BusinessSection } from '../../types'
@@ -60,7 +60,11 @@ export function SectionOutline({
                 {resolveStatusLabel(section, draft)}
               </small>
             </span>
-            {section.mode === 'AUTOMATE' || isResolved ? (
+            {section.mode === 'AUTOMATE' ? (
+              <Check className="size-4 shrink-0 text-success" aria-hidden="true" />
+            ) : section.mode === 'AUGMENT' ? (
+              <Info className="size-4 shrink-0 text-warning" aria-hidden="true" />
+            ) : isResolved ? (
               <Check className="size-4 shrink-0 text-success" aria-hidden="true" />
             ) : (
               <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />

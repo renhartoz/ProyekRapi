@@ -254,13 +254,13 @@ describe('SettingsView', () => {
     ) as HTMLButtonElement[]
     expect(themeButtons).toHaveLength(2)
 
-    const lightButton = themeButtons.find((button) => button.textContent?.includes('Aura Terang'))
-    const darkButton = themeButtons.find((button) => button.textContent?.includes('Aura Gelap'))
+    const lightButton = themeButtons.find((button) => button.textContent?.includes('Terang'))
+    const darkButton = themeButtons.find((button) => button.textContent?.includes('Gelap'))
 
     expect(lightButton?.getAttribute('aria-pressed')).toBe('true')
     expect(darkButton?.getAttribute('aria-pressed')).toBe('false')
-    expect(lightButton?.textContent).toContain('Violet & Slate')
-    expect(darkButton?.textContent).toContain('Obsidian & Violet')
+    expect(lightButton?.textContent).toContain('Graphite & Indigo')
+    expect(darkButton?.textContent).toContain('Graphite & Indigo')
     expect(host.textContent).not.toContain('Glacier')
     expect(host.textContent).not.toContain('Cobalt')
 

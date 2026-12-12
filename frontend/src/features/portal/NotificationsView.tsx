@@ -78,10 +78,10 @@ export function NotificationsView({
         </p>
         <Card className="gap-0 overflow-hidden py-0">
           <CardHeader className="border-b border-border py-4">
+            <CardDescription>AKTIVITAS TERBARU</CardDescription>
             <CardTitle>
               {unreadCount ? `${unreadCount} belum dibaca` : 'Semua sudah dibaca'}
             </CardTitle>
-            <CardDescription>AKTIVITAS TERBARU</CardDescription>
           </CardHeader>
           {notifications.length > 0 ? (
             <ul className="flex flex-col divide-y divide-border">

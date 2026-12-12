@@ -100,7 +100,10 @@ export function WorkspaceView({
           disabled={isExporting || isSubmittingClarification}
         >
           <Download className="size-4" aria-hidden="true" />
-          {isExporting ? 'Menyiapkan ekspor...' : 'Export PDF & Markdown'}
+          <span className="sm:hidden">{isExporting ? 'Proses...' : 'Ekspor'}</span>
+          <span className="hidden sm:inline">
+            {isExporting ? 'Menyiapkan ekspor...' : 'Export PDF & Markdown'}
+          </span>
         </Button>
       }
       theme={theme}
