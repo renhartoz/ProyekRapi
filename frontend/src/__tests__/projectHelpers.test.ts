@@ -388,6 +388,27 @@ describe('downloadFile and downloadExportArtifacts', () => {
     ).rejects.toThrow('Proposal.pdf')
   })
 
+  it('falls back to the direct storage URL when a cross-origin fetch is blocked', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    const openedUrls: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      openedUrls.push(this.href)
+    })
+
+    await expect(
+      downloadFile(
+        'https://bucket.r2.cloudflarestorage.com/exports/job_1_proposal.pdf',
+        'Proposal.pdf',
+      ),
+    ).resolves.toBeUndefined()
+
+    expect(openedUrls).toEqual([
+      'https://bucket.r2.cloudflarestorage.com/exports/job_1_proposal.pdf',
+    ])
+  })
+
   it('throws clear localized error when response.blob() rejects mid-stream', async () => {
     const response = new Response('partial', { status: 200 })
     vi.spyOn(response, 'blob').mockRejectedValue(new TypeError('Stream aborted'))

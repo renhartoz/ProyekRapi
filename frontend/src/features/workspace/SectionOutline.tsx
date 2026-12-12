@@ -24,7 +24,7 @@ export function SectionOutline({
 }: SectionOutlineProps) {
   return (
     <nav
-      className="section-nav flex h-full min-h-0 flex-col gap-2 overflow-y-auto p-3"
+      className="section-nav flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overflow-x-hidden p-3"
       aria-label="Bagian dokumen"
     >
       {sections.map((section, index) => {
@@ -50,17 +50,20 @@ export function SectionOutline({
             onClick={() => onSectionSelect(section.section_id)}
             aria-current={isActive ? 'true' : undefined}
             className={cn(
-              'flex w-full items-center gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors',
+              'flex w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors',
               isActive
                 ? 'border-primary bg-primary text-primary-foreground'
                 : 'border-transparent text-foreground hover:bg-accent',
             )}
           >
-            <span className="font-mono text-xs font-bold">
+            <span className="shrink-0 font-mono text-xs font-bold">
               {String(index + 1).padStart(2, '0')}
             </span>
             <span className="min-w-0 flex-1">
-              <strong className="block truncate text-sm font-semibold">
+              <strong
+                className="block truncate text-sm font-semibold"
+                title={stripSectionPrefix(section.title)}
+              >
                 {stripSectionPrefix(section.title)}
               </strong>
               <small

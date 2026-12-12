@@ -47,7 +47,7 @@ export function ContextPanel({
   const blockedFiles = projectResult.security_report.blocked_sensitive_files ?? []
 
   return (
-    <div className="context-panel flex h-full min-h-0 flex-col gap-4 p-4">
+    <div className="context-panel flex h-full min-h-0 w-full min-w-0 flex-col gap-4 overflow-hidden p-4">
       <div className="panel-heading flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wider text-primary">
@@ -60,8 +60,8 @@ export function ContextPanel({
         </Badge>
       </div>
 
-      <div className="context-panel-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-        <section className="security-card flex items-start gap-3 rounded-md border border-border border-l-2 border-l-success p-3">
+      <div className="context-panel-scroll flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
+        <section className="security-card flex min-w-0 items-start gap-3 overflow-hidden rounded-md border border-border border-l-2 border-l-success p-3">
           <span className="security-icon flex size-8 shrink-0 items-center justify-center rounded-md border border-success bg-success-muted text-success-muted-foreground">
             <ShieldCheck className="size-4" aria-hidden="true" />
           </span>
@@ -75,7 +75,7 @@ export function ContextPanel({
           </div>
         </section>
 
-        <section className="context-section flex flex-col gap-2 rounded-md border border-border p-3">
+        <section className="context-section flex min-w-0 flex-col gap-2 overflow-hidden rounded-md border border-border p-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-1.5 text-sm font-semibold">
               <FolderGit className="size-4 text-primary" aria-hidden="true" />
@@ -89,17 +89,19 @@ export function ContextPanel({
           </div>
           {safeFiles.length > 0 ? (
             <>
-              <div className="safe-list flex flex-col gap-1.5" id="safe-files-list">
+              <div className="safe-list flex min-w-0 flex-col gap-1.5" id="safe-files-list">
                 {safeFiles.slice(0, showAllSafeFiles ? safeFiles.length : 4).map((file) => (
                   <div
-                    className="safe-file flex items-center gap-2 rounded-md border border-border bg-muted px-2.5 py-1.5"
+                    className="safe-file flex min-w-0 items-center gap-2 overflow-hidden rounded-md border border-border bg-muted px-2.5 py-1.5"
                     key={file}
                   >
                     <FileCode2
                       className="size-3.5 shrink-0 text-muted-foreground"
                       aria-hidden="true"
                     />
-                    <code className="min-w-0 flex-1 truncate font-mono text-xs">{file}</code>
+                    <code className="min-w-0 flex-1 truncate font-mono text-xs" title={file}>
+                      {file}
+                    </code>
                   </div>
                 ))}
               </div>
@@ -132,24 +134,26 @@ export function ContextPanel({
         >
           <AccordionItem value="blocked" className="rounded-md border border-border">
             <AccordionTrigger className="gap-2 px-3">
-              <span className="flex items-center gap-2">
-                <FolderLock className="size-4 text-muted-foreground" aria-hidden="true" />
-                Berkas Sensitif Diblokir
-                <Badge variant="outline" className="font-mono text-xs">
+              <span className="flex min-w-0 items-center gap-2">
+                <FolderLock className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate">Berkas Sensitif Diblokir</span>
+                <Badge variant="outline" className="shrink-0 font-mono text-xs">
                   {blockedFiles.length}
                 </Badge>
               </span>
             </AccordionTrigger>
             <AccordionContent className="px-3">
               {blockedFiles.length > 0 ? (
-                <div className="blocked-list flex flex-col gap-1.5">
+                <div className="blocked-list flex min-w-0 flex-col gap-1.5">
                   {blockedFiles.map((file) => (
                     <div
-                      className="blocked-file flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive-muted px-2.5 py-1.5"
+                      className="blocked-file flex min-w-0 items-center gap-2 overflow-hidden rounded-md border border-destructive/40 bg-destructive-muted px-2.5 py-1.5"
                       key={file}
                     >
                       <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
-                      <code className="min-w-0 flex-1 truncate font-mono text-xs">{file}</code>
+                      <code className="min-w-0 flex-1 truncate font-mono text-xs" title={file}>
+                        {file}
+                      </code>
                     </div>
                   ))}
                 </div>
@@ -170,10 +174,10 @@ export function ContextPanel({
         >
           <AccordionItem value="transcript" className="rounded-md border border-border">
             <AccordionTrigger className="gap-2 px-3">
-              <span className="flex items-center gap-2">
-                <AudioLines className="size-4 text-muted-foreground" aria-hidden="true" />
-                Transkrip Audio
-                <Badge variant="outline" className="font-mono text-xs">
+              <span className="flex min-w-0 items-center gap-2">
+                <AudioLines className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="truncate">Transkrip Audio</span>
+                <Badge variant="outline" className="shrink-0 font-mono text-xs">
                   {projectResult.audio_transcript ? 'Tersedia' : 'Kosong'}
                 </Badge>
               </span>
@@ -194,7 +198,7 @@ export function ContextPanel({
         </Accordion>
 
         {businessMetrics && (
-          <section className="business-metrics-card flex flex-col gap-2 rounded-md border border-border p-3">
+          <section className="business-metrics-card flex min-w-0 flex-col gap-2 overflow-hidden rounded-md border border-border p-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-sm font-semibold">
                 <TrendingUp className="size-4 text-primary" aria-hidden="true" />

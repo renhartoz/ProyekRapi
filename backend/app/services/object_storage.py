@@ -7,6 +7,10 @@ from botocore.client import BaseClient
 from app.core.config import Settings
 
 
+def _attachment_disposition(key: str) -> str:
+    return f'attachment; filename="{Path(key).name}"'
+
+
 class ObjectStorage(Protocol):
     def put(self, key: str, data: bytes, content_type: str) -> None: ...
 
@@ -62,12 +66,17 @@ class R2ObjectStorage:
             Key=key,
             Body=data,
             ContentType=content_type,
+            ContentDisposition=_attachment_disposition(key),
         )
 
     def signed_get_url(self, key: str, expires_seconds: int) -> str:
         return self._client.generate_presigned_url(
             "get_object",
-            Params={"Bucket": self._settings.r2_bucket, "Key": key},
+            Params={
+                "Bucket": self._settings.r2_bucket,
+                "Key": key,
+                "ResponseContentDisposition": _attachment_disposition(key),
+            },
             ExpiresIn=expires_seconds,
         )
 

@@ -1,4 +1,4 @@
-import { Check, Download, FolderGit, ListOrdered, X } from 'lucide-react'
+import { Download, FolderGit, Info, ListOrdered, X } from 'lucide-react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/button'
 import {
@@ -122,12 +122,16 @@ export function WorkspaceView({
     >
       <div className="workspace-page flex h-full min-h-0 flex-col">
         {notice && (
-          <div className="toast" role="status">
-            <Check className="size-4 shrink-0" aria-hidden="true" />
-            <span>{notice}</span>
+          <div
+            className="toast mx-3 mt-3 flex flex-wrap items-start gap-2.5 rounded-md border border-border bg-card px-3 py-2.5 text-sm shadow-sm"
+            role="status"
+          >
+            <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span className="min-w-0 flex-1 break-words">{notice}</span>
             {downloadUrls && (
-              <span className="toast-downloads">
+              <span className="toast-downloads flex shrink-0 flex-wrap items-center gap-1.5">
                 <a
+                  className="rounded-md border border-border px-2 py-1 text-xs font-semibold text-primary transition-colors hover:bg-accent"
                   href={downloadUrls.pdf_url}
                   onClick={(event) => {
                     event.preventDefault()
@@ -142,6 +146,7 @@ export function WorkspaceView({
                   PDF
                 </a>
                 <a
+                  className="rounded-md border border-border px-2 py-1 text-xs font-semibold text-primary transition-colors hover:bg-accent"
                   href={downloadUrls.readme_url}
                   onClick={(event) => {
                     event.preventDefault()
@@ -157,14 +162,19 @@ export function WorkspaceView({
                 </a>
               </span>
             )}
-            <button type="button" onClick={() => onNoticeChange('')} aria-label="Tutup notifikasi">
+            <button
+              type="button"
+              className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              onClick={() => onNoticeChange('')}
+              aria-label="Tutup notifikasi"
+            >
               <X className="size-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
 
         <div className="flex min-h-0 flex-1">
-          <aside className="hidden min-h-0 w-[300px] shrink-0 border-r border-border lg:flex">
+          <aside className="hidden min-h-0 w-[300px] shrink-0 overflow-hidden border-r border-border lg:flex">
             <ContextPanel
               projectResult={projectResult}
               businessMetrics={businessMetrics}
@@ -173,7 +183,7 @@ export function WorkspaceView({
             />
           </aside>
 
-          <nav className="hidden min-h-0 w-[240px] shrink-0 border-r border-border xl:flex">
+          <nav className="hidden min-h-0 w-[240px] shrink-0 overflow-hidden border-r border-border xl:flex">
             <SectionOutline
               sections={businessSections}
               activeSection={activeSection}

@@ -86,9 +86,9 @@ export function DocumentEditor({
     <Tabs
       value={activeTab}
       onValueChange={(value) => onTabChange(value as DocumentTab)}
-      className="flex h-full min-h-0 flex-col gap-0"
+      className="flex h-full min-h-0 min-w-0 flex-col gap-0"
     >
-      <div className="editor-toolbar flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2">
+      <div className="editor-toolbar flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-2">
         <TabsList>
           <TabsTrigger value="technical">
             <FileCode2 aria-hidden="true" />
@@ -99,7 +99,7 @@ export function DocumentEditor({
             Business
           </TabsTrigger>
         </TabsList>
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <div
             className="view-mode-toggle flex items-center gap-0.5 rounded-md border border-border p-0.5"
             role="group"
@@ -133,12 +133,15 @@ export function DocumentEditor({
         </div>
       </div>
 
-      <TabsContent value="technical" className="min-h-0 flex-1 overflow-y-auto p-4">
+      <TabsContent
+        value="technical"
+        className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-4"
+      >
         {viewMode === 'preview' ? (
           <MarkdownPreview content={readmeDraft} className="p-1" />
         ) : (
           <textarea
-            className="min-h-[360px] w-full resize-none rounded-md border border-input bg-background p-4 font-mono text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="max-w-full min-h-[360px] w-full resize-none rounded-md border border-input bg-background p-4 font-mono text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
             value={readmeDraft}
             onChange={(event) => onReadmeChange(event.target.value)}
             aria-label="Editor README teknis"
@@ -146,19 +149,22 @@ export function DocumentEditor({
         )}
       </TabsContent>
 
-      <TabsContent value="business" className="min-h-0 flex-1 overflow-y-auto">
+      <TabsContent
+        value="business"
+        className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden"
+      >
         {currentSection ? (
-          <div className="section-content flex flex-col gap-4 p-4">
-            <div className="section-title-row flex flex-wrap items-start justify-between gap-3">
+          <div className="section-content flex min-w-0 flex-col gap-4 p-4">
+            <div className="section-title-row flex min-w-0 flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="font-mono text-xs font-semibold text-muted-foreground">
                   SECTION {String(currentIndex + 1).padStart(2, '0')}
                 </p>
-                <h2 className="mt-1 text-xl font-semibold tracking-tight">
+                <h2 className="mt-1 break-words text-xl font-semibold tracking-tight">
                   {currentSection.title}
                 </h2>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 <Button
                   variant="outline"
                   size="icon"
@@ -221,7 +227,7 @@ export function DocumentEditor({
                   <MarkdownPreview content={currentDraft} className="p-1" />
                 ) : (
                   <textarea
-                    className="augment-editor needs-input min-h-[240px] w-full resize-y rounded-md border border-input border-l-2 border-l-destructive bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="augment-editor needs-input max-w-full min-h-[240px] w-full resize-y rounded-md border border-input border-l-2 border-l-destructive bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     value={currentDraft}
                     onChange={(event) =>
                       onSectionDraftChange(currentSection.section_id, event.target.value)
@@ -229,7 +235,7 @@ export function DocumentEditor({
                     aria-label={`Editor ${currentSection.title}`}
                   />
                 )}
-                <div className="clarification-form flex flex-col gap-2.5 rounded-md border border-border p-4">
+                <div className="clarification-form flex min-w-0 flex-col gap-2.5 rounded-md border border-border p-4">
                   <label
                     htmlFor={`clarification-${currentSection.section_id}`}
                     className="text-sm font-semibold"
@@ -238,7 +244,7 @@ export function DocumentEditor({
                   </label>
                   <textarea
                     id={`clarification-${currentSection.section_id}`}
-                    className="min-h-[108px] w-full resize-y rounded-md border border-input bg-background p-3 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="max-w-full min-h-[108px] w-full resize-y rounded-md border border-input bg-background p-3 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     value={currentClarification}
                     onChange={(event) =>
                       onClarificationDraftChange(currentSection.section_id, event.target.value)
@@ -288,7 +294,7 @@ export function DocumentEditor({
             ) : (
               <textarea
                 className={cn(
-                  'min-h-[240px] w-full resize-y rounded-md border border-input bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'max-w-full min-h-[240px] w-full resize-y rounded-md border border-input bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   currentSection.mode === 'AUGMENT'
                     ? 'augment-editor augment border-l-2 border-l-warning'
                     : 'normal-editor automate border-b-2 border-b-success',

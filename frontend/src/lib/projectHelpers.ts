@@ -217,11 +217,34 @@ export function isSectionNeedsInputResolved(section: BusinessSection, draft: str
   return trimmedDraft !== section.content.trim()
 }
 
+function isCrossOriginUrl(url: string): boolean {
+  try {
+    return new URL(url, globalThis.location.href).origin !== globalThis.location.origin
+  } catch {
+    return false
+  }
+}
+
+function triggerDirectDownload(url: string, filename: string): void {
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.rel = 'noreferrer noopener'
+  link.target = '_blank'
+  document.body.append(link)
+  link.click()
+  link.remove()
+}
+
 export async function downloadFile(url: string, filename: string): Promise<void> {
   let response: Response
   try {
     response = await fetch(url)
   } catch {
+    if (isCrossOriginUrl(url)) {
+      triggerDirectDownload(url, filename)
+      return
+    }
     throw new Error(`Berkas ${filename} tidak dapat diunduh. Periksa koneksi ke backend.`)
   }
   if (!response.ok) {

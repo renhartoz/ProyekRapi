@@ -64,8 +64,8 @@ const components: Components = {
     <code
       className={
         className
-          ? `${className} font-mono text-xs`
-          : 'rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.85em]'
+          ? `${className} break-words font-mono text-xs`
+          : 'break-words rounded-sm bg-muted px-1 py-0.5 font-mono text-[0.85em]'
       }
     >
       {children}
@@ -75,13 +75,13 @@ const components: Components = {
     const source = mermaidSource(children)
     if (source !== null) return <MermaidDiagram key={source} source={source} />
     return (
-      <pre className="my-3 overflow-x-auto rounded-md border border-border bg-muted/40 p-3 text-xs leading-relaxed">
+      <pre className="my-3 max-w-full overflow-x-auto rounded-md border border-border bg-muted/40 p-3 text-xs leading-relaxed">
         {children}
       </pre>
     )
   },
   table: ({ children }) => (
-    <div className="my-3 overflow-x-auto rounded-md border border-border">
+    <div className="my-3 max-w-full overflow-x-auto rounded-md border border-border">
       <table className="w-full border-collapse text-sm">{children}</table>
     </div>
   ),
@@ -121,7 +121,11 @@ const components: Components = {
 
 export function MarkdownPreview({ content, className }: MarkdownPreviewProps) {
   return (
-    <div className={['text-sm text-foreground', className].filter(Boolean).join(' ')}>
+    <div
+      className={['min-w-0 max-w-full break-words text-sm text-foreground', className]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
         {normalizeMarkdownNewlines(content)}
       </Markdown>

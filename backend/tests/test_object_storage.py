@@ -82,12 +82,17 @@ def test_r2_object_storage_uses_boto3_s3_client(monkeypatch: pytest.MonkeyPatch)
         Key="exports/user-1/file.pdf",
         Body=b"%PDF-",
         ContentType=PDF_CONTENT_TYPE,
+        ContentDisposition='attachment; filename="file.pdf"',
     )
 
     url = storage.signed_get_url("exports/user-1/file.pdf", 600)
     fake_client.generate_presigned_url.assert_called_once_with(
         "get_object",
-        Params={"Bucket": "bucket", "Key": "exports/user-1/file.pdf"},
+        Params={
+            "Bucket": "bucket",
+            "Key": "exports/user-1/file.pdf",
+            "ResponseContentDisposition": 'attachment; filename="file.pdf"',
+        },
         ExpiresIn=600,
     )
     assert url == "https://signed.example.com/object?sig=abc"
