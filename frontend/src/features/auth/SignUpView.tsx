@@ -1,4 +1,4 @@
-import { SignUp } from '@clerk/clerk-react'
+import { SignUp } from '@clerk/react'
 import { AuthLayout } from './AuthLayout'
 
 export function SignUpView({ onBack }: { onBack: () => void }) {

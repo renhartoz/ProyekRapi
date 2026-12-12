@@ -12,7 +12,7 @@ import {
   generateProject,
 } from '../services/projectApi'
 
-vi.mock('@clerk/clerk-react', () => ({
+vi.mock('@clerk/react', () => ({
   ClerkProvider: ({ children }: { children: ReactNode }) => children,
   useAuth: () => ({
     isLoaded: true,

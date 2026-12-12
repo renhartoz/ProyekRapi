@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { ClerkProvider, useAuth, useClerk } from '@clerk/clerk-react'
+import { ClerkProvider, useAuth, useClerk } from '@clerk/react'
 import { getAuthToken, setClerkTokenProvider } from '../../lib/auth'
 import { AuthSessionContext, DEFAULT_SESSION_USER_ID } from '../../lib/authSession'
 import { createProjectCache } from '../../lib/projectCache'
@@ -32,7 +32,7 @@ export function ClerkAuthGate({
     <ClerkProvider
       publishableKey={publishableKey}
       appearance={{
-        layout: { logoPlacement: 'none' },
+        options: { logoPlacement: 'none' },
         variables: {
           colorPrimary: 'var(--primary)',
           colorPrimaryForeground: 'var(--primary-foreground)',

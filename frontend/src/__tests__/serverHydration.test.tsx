@@ -16,7 +16,7 @@ const clerkMock = vi.hoisted(() => ({
   },
 }))
 
-vi.mock('@clerk/clerk-react', () => ({
+vi.mock('@clerk/react', () => ({
   ClerkProvider: ({ children }: { children: ReactNode }) => children,
   useAuth: () => ({
     ...clerkMock.state,
