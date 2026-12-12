@@ -170,6 +170,80 @@ def test_render_clean_html_without_renderer_keeps_mermaid_source() -> None:
     assert "Diagram tidak dapat dirender otomatis." in rendered
 
 
+def test_render_clean_html_keeps_literal_placeholder_text() -> None:
+    renderer = _FakeMermaidRenderer(b"PNGDATA")
+    content = (
+        "MERMAIDDIAGRAM0PLACEHOLDER tetap teks pengguna.\n\n"
+        "```mermaid\nflowchart LR\n  A --> B\n```"
+    )
+
+    rendered = render_clean_html(content, renderer)
+
+    assert "MERMAIDDIAGRAM0PLACEHOLDER tetap teks pengguna." in rendered
+    assert rendered.count('class="mermaid-figure"') == 1
+
+
+def test_render_clean_html_ignores_nested_mermaid_examples() -> None:
+    renderer = _FakeMermaidRenderer(b"PNGDATA")
+    content = '````\n```mermaid\nflowchart LR\n  A --> B\n```\n````'
+
+    rendered = render_clean_html(content, renderer)
+
+    assert renderer.sources == []
+    assert "mermaid-figure" not in rendered
+    assert "flowchart LR" in rendered
+
+
+def test_render_clean_html_handles_crlf_and_tilde_fences() -> None:
+    renderer = _FakeMermaidRenderer(b"PNGDATA")
+    content = "~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~"
+
+    rendered = render_clean_html(content, renderer)
+
+    assert renderer.sources == ["flowchart LR\n  A --> B"]
+    assert "data:image/png;base64," in rendered
+
+
+def test_safe_url_fetcher_allows_png_data_uri(tmp_path: Path) -> None:
+    import base64
+
+    png = b"\x89PNG\r\n\x1a\npayload"
+    url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    fetcher = safe_url_fetcher(tmp_path)
+
+    response = fetcher.fetch(url)
+
+    assert response.read() == png
+    assert response.content_type == "image/png"
+
+    with pytest.raises(ValueError):
+        fetcher.fetch("data:text/html;base64,PGgxPmhpPC9oMT4=")
+
+
+def test_pdf_keeps_png_data_uri_image(tmp_path: Path) -> None:
+    import base64
+
+    import weasyprint
+
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+        "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    document = (
+        '<html><body><p>Diagram</p><img src="data:image/png;base64,'
+        f'{base64.b64encode(png).decode("ascii")}" /></body></html>'
+    )
+
+    pdf = weasyprint.HTML(
+        string=document,
+        url_fetcher=safe_url_fetcher(tmp_path),
+    ).write_pdf()
+
+    assert pdf is not None
+    reader = PdfReader(io.BytesIO(pdf))
+    assert reader.pages[0].images
+
+
 def test_safe_url_fetcher_blocks_remote_schemes(tmp_path: Path) -> None:
     allowed_css = tmp_path / "styles.css"
     allowed_css.write_text("body {}", encoding="utf-8")

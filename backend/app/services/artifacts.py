@@ -49,6 +49,13 @@ class ArtifactValidation:
     diagram_count: int
 
 
+@dataclass(frozen=True)
+class MermaidBlock:
+    start_line: int
+    end_line: int
+    source: str
+
+
 def _split_fence(line: str) -> tuple[str, str] | None:
     match = _FENCE_PATTERN.match(line)
     if match is None:
@@ -124,16 +131,17 @@ def count_gfm_tables(content: str) -> int:
     return count
 
 
-def extract_mermaid_blocks(content: str) -> list[str]:
+def iter_mermaid_blocks(content: str) -> list[MermaidBlock]:
     lines = content.splitlines()
-    blocks: list[str] = []
+    blocks: list[MermaidBlock] = []
     index = 0
     while index < len(lines):
         fence = _split_fence(lines[index])
-        if fence is None or fence[1] != "mermaid":
+        if fence is None:
             index += 1
             continue
-        fence_char = fence[0]
+        fence_char, info = fence
+        start_line = index
         body: list[str] = []
         index += 1
         while index < len(lines):
@@ -142,9 +150,20 @@ def extract_mermaid_blocks(content: str) -> list[str]:
                 break
             body.append(lines[index])
             index += 1
-        blocks.append("\n".join(body).strip("\n"))
+        if info.lower() == "mermaid":
+            blocks.append(
+                MermaidBlock(
+                    start_line=start_line,
+                    end_line=index,
+                    source="\n".join(body).strip("\r\n"),
+                )
+            )
         index += 1
     return blocks
+
+
+def extract_mermaid_blocks(content: str) -> list[str]:
+    return [block.source for block in iter_mermaid_blocks(content)]
 
 
 def _has_balanced_brackets(text: str) -> bool:

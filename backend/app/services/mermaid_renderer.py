@@ -1,7 +1,9 @@
 import hashlib
 import json
 import logging
+import os
 import shutil
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -10,6 +12,14 @@ from uuid import uuid4
 logger = logging.getLogger(__name__)
 
 _PUPPETEER_ARGS = ["--no-sandbox", "--disable-setuid-sandbox"]
+_CACHE_VERSION = "v1"
+_MERMAID_CONFIG = {
+    "securityLevel": "strict",
+    "htmlLabels": False,
+    "theme": "neutral",
+    "flowchart": {"htmlLabels": False},
+    "sequence": {"htmlLabels": False},
+}
 
 
 class MermaidRenderer:
@@ -31,7 +41,8 @@ class MermaidRenderer:
     def render(self, source: str) -> bytes | None:
         if not source.strip() or not self.available():
             return None
-        digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        cache_key = f"{_CACHE_VERSION}|1400|neutral|{source}"
+        digest = hashlib.sha256(cache_key.encode("utf-8", errors="replace")).hexdigest()
         cache_path = self._cache_dir / f"{digest}.png"
         cached = self._read_cache(cache_path)
         if cached is not None:
@@ -52,40 +63,72 @@ class MermaidRenderer:
             work_dir.mkdir(parents=True, exist_ok=True)
             input_path = work_dir / "diagram.mmd"
             output_path = work_dir / "diagram.png"
-            config_path = work_dir / "puppeteer.json"
-            input_path.write_text(source, encoding="utf-8")
-            config_path.write_text(json.dumps({"args": _PUPPETEER_ARGS}), encoding="utf-8")
-            result = subprocess.run(
-                [
-                    self._cli_path,
-                    "-i",
-                    str(input_path),
-                    "-o",
-                    str(output_path),
-                    "-b",
-                    "transparent",
-                    "-w",
-                    "1400",
-                    "-p",
-                    str(config_path),
-                ],
-                capture_output=True,
-                timeout=self._timeout_seconds,
-                check=False,
+            puppeteer_path = work_dir / "puppeteer.json"
+            mermaid_path = work_dir / "mermaid.json"
+            input_path.write_text(source, encoding="utf-8", errors="replace")
+            puppeteer_path.write_text(json.dumps({"args": _PUPPETEER_ARGS}), encoding="utf-8")
+            mermaid_path.write_text(json.dumps(_MERMAID_CONFIG), encoding="utf-8")
+            return_code = self._run_cli(
+                input_path,
+                output_path,
+                puppeteer_path,
+                mermaid_path,
             )
-            if result.returncode != 0 or not output_path.is_file():
-                logger.warning("Mermaid render failed with exit code %s", result.returncode)
+            if return_code != 0 or not output_path.is_file():
+                logger.warning("Mermaid render failed with exit code %s", return_code)
                 return None
             payload = output_path.read_bytes()
             if not payload:
                 return None
             self._write_cache(cache_path, payload)
             return payload
-        except (OSError, subprocess.SubprocessError):
+        except Exception:
             logger.warning("Mermaid renderer could not complete", exc_info=True)
             return None
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
+
+    def _run_cli(
+        self,
+        input_path: Path,
+        output_path: Path,
+        puppeteer_path: Path,
+        mermaid_path: Path,
+    ) -> int:
+        process = subprocess.Popen(
+            [
+                self._cli_path,
+                "-i",
+                str(input_path),
+                "-o",
+                str(output_path),
+                "-b",
+                "transparent",
+                "-w",
+                "1400",
+                "-p",
+                str(puppeteer_path),
+                "-c",
+                str(mermaid_path),
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        try:
+            process.communicate(timeout=self._timeout_seconds)
+        except subprocess.TimeoutExpired:
+            self._terminate(process)
+            process.communicate()
+            logger.warning("Mermaid render timed out after %ss", self._timeout_seconds)
+            return -1
+        return process.returncode if process.returncode is not None else -1
+
+    def _terminate(self, process: subprocess.Popen[bytes]) -> None:
+        try:
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            process.kill()
 
     def _write_cache(self, cache_path: Path, payload: bytes) -> None:
         try:

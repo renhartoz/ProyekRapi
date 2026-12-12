@@ -82,6 +82,14 @@ def test_extract_mermaid_blocks_and_structural_validation() -> None:
     assert not is_valid_mermaid('flowchart LR\n    A["unterminated --> B')
 
 
+def test_mermaid_extraction_handles_nesting_crlf_and_tilde_fences() -> None:
+    nested = '````\n```mermaid\nflowchart LR\n  A --> B\n```\n````'
+    tilde = "~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~"
+
+    assert extract_mermaid_blocks(nested) == []
+    assert extract_mermaid_blocks(tilde) == ["flowchart LR\n  A --> B"]
+
+
 def test_validate_artifacts_reports_missing_and_invalid() -> None:
     requirements = (
         ArtifactRequirement(kind="table", label="Tabel tumpukan teknologi"),
