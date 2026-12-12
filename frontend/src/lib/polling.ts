@@ -38,6 +38,11 @@ function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw abortError()
 }
 
+function nextDelay(intervalMs: number, maxBackoffMs: number, consecutiveErrors: number): number {
+  if (consecutiveErrors === 0) return intervalMs
+  return Math.min(intervalMs * 2 ** (consecutiveErrors - 1), maxBackoffMs)
+}
+
 function waitFor(delayMs: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -74,22 +79,24 @@ export async function pollJob(
     throwIfAborted(signal)
     attempts += 1
 
+    let status: JobStatusResponse
     try {
-      const status = await getJob(jobId)
-      throwIfAborted(signal)
-      consecutiveErrors = 0
-      onUpdate(status)
-      if (status.status === 'COMPLETED' || status.status === 'FAILED') return status
+      status = await getJob(jobId)
     } catch (error) {
       if (signal?.aborted || isAbortError(error)) throw abortError()
       if (!isRetryable(error)) throw error
       consecutiveErrors += 1
       if (attempts >= maxAttempts) throw pollingExhausted(attempts)
+      await waitFor(nextDelay(intervalMs, maxBackoffMs, consecutiveErrors), signal)
+      continue
     }
 
-    if (attempts >= maxAttempts) throw pollingExhausted(attempts)
+    throwIfAborted(signal)
+    consecutiveErrors = 0
+    onUpdate(status)
+    if (status.status === 'COMPLETED' || status.status === 'FAILED') return status
 
-    const delay = Math.min(intervalMs * 2 ** (consecutiveErrors - 1), maxBackoffMs)
-    await waitFor(delay, signal)
+    if (attempts >= maxAttempts) throw pollingExhausted(attempts)
+    await waitFor(nextDelay(intervalMs, maxBackoffMs, consecutiveErrors), signal)
   }
 }

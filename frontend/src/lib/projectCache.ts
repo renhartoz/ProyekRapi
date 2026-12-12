@@ -17,17 +17,12 @@ export interface ProjectCache {
   clear(): Promise<void>
 }
 
-interface CachedProjectSummary extends ProjectSummary {
-  cached_at: number
-}
-
 interface CachedProjectDetail extends ProjectDetail {
-  cached_at: number
   draft_version: number | null
 }
 
 interface ProjectCacheSchema extends DBSchema {
-  projects: { key: string; value: CachedProjectSummary }
+  projects: { key: string; value: ProjectSummary }
   details: { key: string; value: CachedProjectDetail }
 }
 
@@ -55,6 +50,9 @@ function openCacheDatabase(userId: string): Promise<IDBPDatabase<ProjectCacheSch
         }
       }
     },
+  }).catch((error: unknown) => {
+    connections.delete(name)
+    throw error
   })
   connections.set(name, connection)
   return connection
@@ -67,6 +65,12 @@ function parseTimestamp(value: string): number {
 
 function isCurrentOrNewer(incoming: string, existing: string): boolean {
   return parseTimestamp(incoming) >= parseTimestamp(existing)
+}
+
+function hasSameDrafts(left: Record<string, string>, right: Record<string, string>): boolean {
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) return false
+  return keys.every((key) => right[key] === left[key])
 }
 
 function toSummary(record: ProjectSummary): ProjectSummary {
@@ -112,15 +116,15 @@ function toDetail(record: ProjectDetail): ProjectDetail {
   }
 }
 
-function buildSummaryRecord(summary: ProjectSummary): CachedProjectSummary {
-  return { ...toSummary(summary), cached_at: Date.now() }
+function buildSummaryRecord(summary: ProjectSummary): ProjectSummary {
+  return toSummary(summary)
 }
 
 function buildDetailRecord(
   detail: ProjectDetail,
   draftVersion: number | null,
 ): CachedProjectDetail {
-  return { ...toDetail(detail), cached_at: Date.now(), draft_version: draftVersion }
+  return { ...toDetail(detail), draft_version: draftVersion }
 }
 
 export function createProjectCache(userId: string): ProjectCache {
@@ -171,9 +175,13 @@ export function createProjectCache(userId: string): ProjectCache {
         const detailStore = transaction.objectStore('details')
         const existing = await detailStore.get(detail.summary.id)
         if (!existing || isCurrentOrNewer(detail.summary.updated_at, existing.summary.updated_at)) {
-          const draftVersion = existing?.draft_version ?? null
-          await detailStore.put(buildDetailRecord(detail, draftVersion))
-          await transaction.objectStore('projects').put(buildSummaryRecord(detail.summary))
+          const incoming = toDetail(detail)
+          const draftVersion =
+            existing && hasSameDrafts(existing.section_drafts, incoming.section_drafts)
+              ? existing.draft_version
+              : null
+          await detailStore.put(buildDetailRecord(incoming, draftVersion))
+          await transaction.objectStore('projects').put(buildSummaryRecord(incoming.summary))
         }
         await transaction.done
       } catch {

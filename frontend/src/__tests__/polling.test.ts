@@ -80,6 +80,54 @@ describe('pollJob', () => {
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ status: 'FAILED' }))
   })
 
+  it('polls again after exactly one interval when the previous read succeeds', async () => {
+    const callTimes: number[] = []
+    const startedAt = Date.now()
+    getJobMock
+      .mockImplementationOnce(async () => {
+        callTimes.push(Date.now() - startedAt)
+        return makeStatus()
+      })
+      .mockImplementationOnce(async () => {
+        callTimes.push(Date.now() - startedAt)
+        return makeStatus({
+          status: 'COMPLETED',
+          step: 'COMPLETED',
+          progress: 100,
+          result_available: true,
+        })
+      })
+
+    const promise = pollJob('job-1', vi.fn())
+
+    await vi.advanceTimersByTimeAsync(1_499)
+    expect(callTimes).toEqual([0])
+
+    await vi.advanceTimersByTimeAsync(1)
+    const result = await promise
+
+    expect(result.status).toBe('COMPLETED')
+    expect(callTimes).toEqual([0, 1_500])
+  })
+
+  it('propagates onUpdate errors without retrying', async () => {
+    getJobMock.mockResolvedValue(
+      makeStatus({ status: 'COMPLETED', step: 'COMPLETED', progress: 100, result_available: true }),
+    )
+    const callbackError = new Error('Callback gagal.')
+    const onUpdate = vi.fn(() => {
+      throw callbackError
+    })
+
+    const promise = pollJob('job-1', onUpdate, undefined, { intervalMs: 100, maxAttempts: 2 })
+    promise.catch(() => {})
+
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    await expect(promise).rejects.toBe(callbackError)
+    expect(getJobMock).toHaveBeenCalledTimes(1)
+  })
+
   it('backs off exponentially between errors and caps the delay', async () => {
     const callTimes: number[] = []
     const startedAt = Date.now()

@@ -16,7 +16,10 @@ function makeSummary(overrides: Partial<ProjectSummary> = {}): ProjectSummary {
   }
 }
 
-function makeDetail(summary: ProjectSummary = makeSummary()): ProjectDetail {
+function makeDetail(
+  summary: ProjectSummary = makeSummary(),
+  sectionDrafts: Record<string, string> = { sec_1: 'Draf awal' },
+): ProjectDetail {
   return {
     summary,
     result: {
@@ -35,7 +38,7 @@ function makeDetail(summary: ProjectSummary = makeSummary()): ProjectDetail {
         business_sections: [],
       },
     },
-    section_drafts: { sec_1: 'Draf awal' },
+    section_drafts: sectionDrafts,
     readme_draft: '# ProyekRapi AI',
     metrics: { duration_ms: 9000 },
   }
@@ -119,6 +122,26 @@ describe('projectCache', () => {
     await cache.putDrafts('project-missing', { sec_1: 'Draf' }, '# README', 1)
 
     await expect(cache.getDetail('project-missing')).resolves.toBeNull()
+  })
+
+  it('preserves draft_version only when a refreshed detail matches cached drafts', async () => {
+    const cache = createProjectCache('user_draft_version')
+    const summary = makeSummary({ id: 'project-version' })
+
+    await cache.putDetail(makeDetail(summary))
+    await cache.putDrafts('project-version', { sec_1: 'Draf v3' }, undefined, 3)
+
+    await cache.putDetail(makeDetail(summary, { sec_1: 'Draf v3' }))
+    await cache.putDrafts('project-version', { sec_1: 'Draf v2' }, undefined, 2)
+    await expect(cache.getDetail('project-version')).resolves.toMatchObject({
+      section_drafts: { sec_1: 'Draf v3' },
+    })
+
+    await cache.putDetail(makeDetail(summary, { sec_1: 'Versi server lain' }))
+    await cache.putDrafts('project-version', { sec_1: 'Draf v2' }, undefined, 2)
+    await expect(cache.getDetail('project-version')).resolves.toMatchObject({
+      section_drafts: { sec_1: 'Draf v2' },
+    })
   })
 
   it('clears all cached projects and details for a user', async () => {
