@@ -740,17 +740,17 @@ describe('CreateProjectView and AppHeader', () => {
 })
 
 describe('PortalViews', () => {
-  it('opens App directly on Home (dashboard) with BrandMark, .welcome-visual, and zero landing page or canvas', () => {
+  it('opens App directly on the Overview dashboard with no landing page or canvas', () => {
     const host = mount(<App />)
 
     expect(host.querySelector('.landing-page')).toBeNull()
     expect(host.querySelector('.landing-hero-plate')).toBeNull()
     expect(host.querySelector('canvas')).toBeNull()
-    expect(host.querySelector('.editorial-thumb')).toBeNull()
-    expect(host.querySelector('.portal-welcome')).not.toBeNull()
-    expect(host.querySelector('.portal-welcome .welcome-visual .visual-document')).not.toBeNull()
-    expect(host.querySelector('.app-header .brand-mark svg')).not.toBeNull()
-    expect(host.querySelector('.top-nav-item.active')?.textContent).toContain('Home')
+    expect(host.querySelector('.portal-welcome')).toBeNull()
+    expect(host.querySelector('aside svg')).not.toBeNull()
+    expect(host.querySelector('h1')?.textContent).toBe('Halo, Pengguna')
+    expect(host.querySelector('[aria-current="page"]')?.textContent).toContain('Ringkasan')
+    expect(host.textContent).toContain('Lihat contoh ruang kerja')
   })
 
   it('opens Architecture & Pipeline Specification Matrix modal on dashboard and closes on Escape', () => {
@@ -1111,7 +1111,7 @@ describe('App end-to-end state coordination', () => {
     const host = mount(<App />)
 
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
       createBtn.click()
@@ -1273,7 +1273,7 @@ describe('App end-to-end state coordination', () => {
     const host = mount(<App />)
 
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
       createBtn.click()
@@ -1360,7 +1360,7 @@ describe('App end-to-end state coordination', () => {
 
     const host = mount(<App />)
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
       createBtn.click()
@@ -1483,7 +1483,7 @@ describe('App end-to-end state coordination', () => {
 
     const host = mount(<App />)
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
       createBtn.click()
@@ -1656,7 +1656,7 @@ describe('App end-to-end state coordination', () => {
 
     const host = mount(<App />)
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
       createBtn.click()
@@ -1760,7 +1760,7 @@ describe('App end-to-end state coordination', () => {
     try {
       const host = mount(<App />)
       act(() => {
-        const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+        const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
           button.textContent?.includes('Buat Dokumen'),
         ) as HTMLButtonElement
         createBtn.click()

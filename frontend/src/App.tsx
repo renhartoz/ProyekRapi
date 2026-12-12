@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { CreateProjectView } from './features/generator/CreateProjectView'
 import { GeneratingView } from './features/generator/GeneratingView'
+import { OverviewView } from './features/overview/OverviewView'
 import { PortalViews } from './features/portal/PortalViews'
 import { WorkspaceView } from './features/workspace/WorkspaceView'
 import { convertRecordingToWav, validateAudioFile } from './lib/audio'
@@ -815,6 +816,22 @@ function App() {
       onStopRecording={stopAudioRecording}
       onGenerate={() => void handleGenerate()}
       onNavigate={navigateTo}
+      onProfileImageError={handleProfileImageError}
+    />
+  ) : page === 'dashboard' ? (
+    <OverviewView
+      profileName={profileName}
+      profileImageUrl={profileImageUrl}
+      history={history}
+      notifications={notifications}
+      unreadCount={unreadNotifications}
+      selectedPlan={selectedPlan}
+      theme={theme}
+      isMockApi={isMockApi}
+      onNavigate={navigateTo}
+      onThemeChange={setTheme}
+      onOpenHistoryItem={openHistoryItem}
+      onOpenNotification={openNotification}
       onProfileImageError={handleProfileImageError}
     />
   ) : (
