@@ -1,3 +1,4 @@
+import re
 from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
@@ -16,6 +17,7 @@ MAX_SOURCE_CHARS: int = 500
 USER_PROVIDED_METRICS_HEADING: str = (
     "## USER-PROVIDED METRICS (unverified; do not call these facts)"
 )
+METRICS_END_MARKER: str = "END OF USER-PROVIDED METRICS (unverified claims)"
 
 Competitor = Annotated[
     str,
@@ -62,14 +64,24 @@ _UNTRUSTED_LABEL_PREFIXES: tuple[str, ...] = (
     "business context",
     "user-provided metrics",
     "shared retrieved evidence",
+    "end of user-provided metrics",
 )
+_MARKDOWN_DECORATION_PATTERN: re.Pattern[str] = re.compile(r"^[\s>*_`#]+(?:\d+[.)]\s*)?")
+_SETEXT_UNDERLINE_PATTERN: re.Pattern[str] = re.compile(r"^=+\s*$")
+
+
+def _looks_like_prompt_label(line: str) -> bool:
+    probe = _MARKDOWN_DECORATION_PATTERN.sub("", line).lstrip().lower()
+    return probe.startswith(_UNTRUSTED_LABEL_PREFIXES) or bool(
+        _SETEXT_UNDERLINE_PATTERN.match(line)
+    )
 
 
 def _neutralize_user_text(value: str) -> str:
     neutralized: list[str] = []
     for line in value.splitlines():
         stripped = line.lstrip()
-        if stripped.startswith("#") or stripped.lower().startswith(_UNTRUSTED_LABEL_PREFIXES):
+        if stripped.startswith("#") or _looks_like_prompt_label(stripped):
             neutralized.append(f"- {line}")
         else:
             neutralized.append(line)
