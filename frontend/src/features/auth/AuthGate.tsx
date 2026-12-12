@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ClerkProvider, useAuth, useClerk } from '@clerk/react'
 import { getAuthToken, setClerkTokenProvider } from '../../lib/auth'
-import { AuthSessionContext, DEFAULT_SESSION_USER_ID } from '../../lib/authSession'
+import { AuthSessionContext, DEFAULT_SESSION_USER_ID, SignOutContext } from '../../lib/authSession'
 import { createProjectCache } from '../../lib/projectCache'
 import { configureAuth } from '../../services/projectApi'
 import { SignInView } from './SignInView'
@@ -15,9 +15,11 @@ export function DevAuthGate({ children }: { children: ReactNode }) {
   }, [])
 
   return (
-    <AuthSessionContext.Provider value={DEFAULT_SESSION_USER_ID}>
-      {children}
-    </AuthSessionContext.Provider>
+    <SignOutContext.Provider value={() => {}}>
+      <AuthSessionContext.Provider value={DEFAULT_SESSION_USER_ID}>
+        {children}
+      </AuthSessionContext.Provider>
+    </SignOutContext.Provider>
   )
 }
 
@@ -109,5 +111,13 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
     return <SignInView />
   }
 
-  return <AuthSessionContext.Provider value={sessionUserId}>{children}</AuthSessionContext.Provider>
+  const handleSignOut = () => {
+    void clerk.signOut().then(() => window.location.assign('/'))
+  }
+
+  return (
+    <SignOutContext.Provider value={handleSignOut}>
+      <AuthSessionContext.Provider value={sessionUserId}>{children}</AuthSessionContext.Provider>
+    </SignOutContext.Provider>
+  )
 }

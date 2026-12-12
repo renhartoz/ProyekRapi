@@ -7,6 +7,7 @@ import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../components/ui/card'
 import { Input } from '../../components/ui/input'
+import { SignOutButton } from '../auth/SignOutButton'
 import { Separator } from '../../components/ui/separator'
 import type { Page, Plan, Theme } from '../../types'
 
@@ -126,6 +127,7 @@ export function ProfileView({
                 <CreditCard className="size-3" aria-hidden="true" />
                 {planInfo.label}
               </Badge>
+              <SignOutButton />
             </CardContent>
           </Card>
 
