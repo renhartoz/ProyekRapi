@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 from enum import StrEnum
 
@@ -16,8 +17,8 @@ class JobStatus(StrEnum):
 class JobStep(StrEnum):
     QUEUED = "QUEUED"
     SCANNING = "SCANNING"
-    FILTERING = "FILTERING"
     TRANSCRIBING = "TRANSCRIBING"
+    FILTERING = "FILTERING"
     EMBEDDING = "EMBEDDING"
     RETRIEVING = "RETRIEVING"
     GENERATING_README = "GENERATING_README"
@@ -66,6 +67,7 @@ class ProjectSummary(BaseModel):
     template_type: TemplateType
     status: JobStatus
     updated_at: datetime
+    job_id: uuid.UUID | None = None
 
 
 class ProjectListResponse(BaseModel):
@@ -79,9 +81,20 @@ class ProjectDetail(BaseModel):
     section_drafts: dict[str, str] = Field(default_factory=dict)
     section_versions: dict[str, int] = Field(default_factory=dict)
     readme_draft: str = ""
+    readme_version: int = Field(default=0, ge=0)
     metrics: dict[str, object] | None = None
 
 
 class UpdateSectionDraftRequest(BaseModel):
+    content: str
+    version: int = Field(ge=0)
+
+
+class UpdateReadmeDraftRequest(BaseModel):
+    content: str
+    version: int = Field(ge=0)
+
+
+class ReadmeDraftResponse(BaseModel):
     content: str
     version: int = Field(ge=0)

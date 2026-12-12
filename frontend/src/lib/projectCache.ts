@@ -14,6 +14,7 @@ export interface ProjectCache {
     readmeDraft?: string,
     version?: number,
   ): Promise<void>
+  putReadme(projectId: string, readmeDraft: string, version: number): Promise<void>
   clear(): Promise<void>
 }
 
@@ -81,6 +82,7 @@ function toSummary(record: ProjectSummary): ProjectSummary {
     template_type: record.template_type,
     status: record.status,
     updated_at: record.updated_at,
+    job_id: record.job_id ?? null,
   }
 }
 
@@ -113,6 +115,7 @@ function toDetail(record: ProjectDetail): ProjectDetail {
     section_drafts: { ...record.section_drafts },
     section_versions: { ...(record.section_versions ?? {}) },
     readme_draft: record.readme_draft,
+    readme_version: record.readme_version ?? 0,
     metrics: record.metrics ? { ...record.metrics } : null,
   }
 }
@@ -220,6 +223,32 @@ export function createProjectCache(userId: string): ProjectCache {
           }
         }
         await store.put(buildDetailRecord(merged, version ?? existing.draft_version))
+        await transaction.done
+      } catch {
+        return
+      }
+    },
+
+    async putReadme(projectId, readmeDraft, version) {
+      try {
+        const database = await openCacheDatabase(userId)
+        const transaction = database.transaction('details', 'readwrite')
+        const store = transaction.objectStore('details')
+        const existing = await store.get(projectId)
+        if (!existing) {
+          await transaction.done
+          return
+        }
+        if (version < (existing.readme_version ?? 0)) {
+          await transaction.done
+          return
+        }
+        const merged: ProjectDetail = {
+          ...toDetail(existing),
+          readme_draft: readmeDraft,
+          readme_version: version,
+        }
+        await store.put(buildDetailRecord(merged, existing.draft_version))
         await transaction.done
       } catch {
         return

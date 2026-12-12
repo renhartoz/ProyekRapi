@@ -97,6 +97,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             application.state.session_factory,
             application.state.pipeline,
             resolved_settings.job_stale_seconds,
+            resolved_settings.job_max_seconds,
         )
     )
     register_error_handlers(application)

@@ -7,7 +7,6 @@ import { WorkspaceView } from './features/workspace/WorkspaceView'
 import { useSessionUserId } from './lib/authSession'
 import { convertRecordingToWav, validateAudioFile } from './lib/audio'
 import {
-  buildClarificationNotes,
   deriveProjectTitle,
   downloadExportArtifacts,
   isSectionNeedsInputResolved,
@@ -31,6 +30,7 @@ import {
   HISTORY_PAGE_SIZE,
   isMockApi,
   listProjects,
+  saveReadmeDraft,
   saveSectionDraft,
 } from './services/projectApi'
 import type {
@@ -61,6 +61,10 @@ const DRAFT_CONFLICT_NOTICE =
   'Draf sudah diperbarui di server. Perubahan Anda tetap tersimpan di editor; periksa draf terbaru lalu coba simpan lagi.'
 const DRAFT_SAVE_FAILED_NOTICE =
   'Draf belum tersimpan ke server. Perubahan tetap terlihat selama sesi ini.'
+const README_CONFLICT_NOTICE =
+  'README sudah diperbarui di server. Perubahan Anda tetap tersimpan di editor; periksa versi terbaru lalu coba simpan lagi.'
+const API_CLARIFICATION_NOTICE =
+  'Generate ulang dari klarifikasi belum tersedia di mode API. Fitur ini akan menjadi asinkron pada fase berikutnya; sunting draf di atas secara langsung untuk saat ini.'
 const DRAFT_SAVE_DEBOUNCE_MS = 700
 
 function createIdempotencyKey(): string {
@@ -191,12 +195,8 @@ function App() {
   )
   const [projectResult, setProjectResult] = useState<ProjectResult>(mockResult)
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null)
-  const [activeJobRepoUrl, setActiveJobRepoUrl] = useState('')
   const [activeJobTemplate, setActiveJobTemplate] = useState<TemplateType>('GEMASTIK')
   const [activeJobTitle, setActiveJobTitle] = useState('ProyekRapi AI')
-  const [activeJobNotes, setActiveJobNotes] = useState('')
-  const [activeJobAllowedFolders, setActiveJobAllowedFolders] = useState('')
-  const [activeJobAudioFile, setActiveJobAudioFile] = useState<File | null>(null)
   const [showAllSafeFiles, setShowAllSafeFiles] = useState(false)
   const [activeTab, setActiveTab] = useState<DocumentTab>('business')
   const [activeSection, setActiveSection] = useState(
@@ -232,7 +232,9 @@ function App() {
   const profileImageUrlRef = useRef('')
   const activeProjectIdRef = useRef<string | null>(null)
   const sectionVersionsRef = useRef<Record<string, number>>({})
+  const readmeVersionRef = useRef(0)
   const draftSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const readmeSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const openingHistoryRef = useRef(false)
 
   const unreadNotifications = notifications.filter((notification) => notification.unread).length
@@ -263,6 +265,8 @@ function App() {
       audioStreamRef.current?.getTracks().forEach((track) => track.stop())
       Object.values(draftSaveTimersRef.current).forEach((timer) => clearTimeout(timer))
       draftSaveTimersRef.current = {}
+      if (readmeSaveTimerRef.current) clearTimeout(readmeSaveTimerRef.current)
+      readmeSaveTimerRef.current = null
     }
   }, [])
 
@@ -473,6 +477,7 @@ function App() {
       sectionDrafts?: Record<string, string>
       sectionVersions?: Record<string, number>
       readmeDraft?: string
+      readmeVersion?: number
     },
   ) => {
     const nextSectionDrafts = {
@@ -493,12 +498,8 @@ function App() {
 
     setProjectResult(result)
     setActiveHistoryId(metadata.historyId)
-    setActiveJobRepoUrl(metadata.repoUrl)
     setActiveJobTemplate(metadata.templateType)
     setActiveJobTitle(metadata.projectTitle)
-    setActiveJobNotes(metadata.textNotes)
-    setActiveJobAllowedFolders(metadata.allowedFolders)
-    setActiveJobAudioFile(metadata.audioFile)
     setShowAllSafeFiles(false)
     setDownloadUrls(null)
     setSectionDrafts(nextSectionDrafts)
@@ -508,6 +509,7 @@ function App() {
     setActiveSection(nextActiveSection)
     activeProjectIdRef.current = metadata.projectId ?? null
     sectionVersionsRef.current = { ...(metadata.sectionVersions ?? {}) }
+    readmeVersionRef.current = metadata.readmeVersion ?? 0
 
     return {
       nextSectionDrafts,
@@ -528,6 +530,7 @@ function App() {
       sectionDrafts: detail.section_drafts,
       sectionVersions: detail.section_versions,
       readmeDraft: detail.readme_draft,
+      readmeVersion: detail.readme_version,
     })
   }
 
@@ -628,6 +631,65 @@ function App() {
     }, DRAFT_SAVE_DEBOUNCE_MS)
   }
 
+  const persistSavedReadme = async (projectId: string, content: string, version: number) => {
+    readmeVersionRef.current = version
+    setHistory((items) =>
+      items.map((item) =>
+        item.projectId === projectId
+          ? { ...item, readmeDraft: content, readmeVersion: version }
+          : item,
+      ),
+    )
+    await projectCache.putReadme(projectId, content, version)
+  }
+
+  const saveReadmeToServer = async (projectId: string, content: string, version: number) => {
+    const requestToken = workspaceSessionRef.current
+    const isActiveRequest = () =>
+      mountedRef.current &&
+      workspaceSessionRef.current === requestToken &&
+      activeProjectIdRef.current === projectId
+
+    try {
+      const saved = await saveReadmeDraft(projectId, content, version)
+      if (!isActiveRequest()) return
+      await persistSavedReadme(projectId, saved.content, saved.version)
+    } catch (error) {
+      if (!isActiveRequest()) return
+      if (!(error instanceof ApiClientError) || error.status !== 409) {
+        setNotice(DRAFT_SAVE_FAILED_NOTICE)
+        return
+      }
+
+      const detail = await getProject(projectId).catch(() => null)
+      if (!isActiveRequest()) return
+      const latestVersion = detail?.readme_version
+      if (latestVersion === undefined) {
+        setNotice(README_CONFLICT_NOTICE)
+        return
+      }
+
+      readmeVersionRef.current = latestVersion
+      try {
+        const retried = await saveReadmeDraft(projectId, content, latestVersion)
+        if (!isActiveRequest()) return
+        await persistSavedReadme(projectId, retried.content, retried.version)
+      } catch {
+        if (!isActiveRequest()) return
+        setNotice(README_CONFLICT_NOTICE)
+      }
+    }
+  }
+
+  const scheduleReadmeSave = (projectId: string, content: string) => {
+    if (readmeSaveTimerRef.current) clearTimeout(readmeSaveTimerRef.current)
+    const version = readmeVersionRef.current
+    readmeSaveTimerRef.current = setTimeout(() => {
+      readmeSaveTimerRef.current = null
+      void saveReadmeToServer(projectId, content, version)
+    }, DRAFT_SAVE_DEBOUNCE_MS)
+  }
+
   const handleGenerate = async () => {
     if (isGenerating) return
     const trimmedRepoUrl = repoUrl.trim()
@@ -680,7 +742,9 @@ function App() {
       let serverSectionDrafts: Record<string, string> | undefined
       let serverSectionVersions: Record<string, number> | undefined
       let serverReadmeDraft: string | undefined
+      let serverReadmeVersion: number | undefined
       let serverProjectId: string | undefined
+      let serverJobId: string | undefined
 
       if (usesSyncGeneration) {
         result = await generateProject(submission)
@@ -727,8 +791,10 @@ function App() {
         serverSectionDrafts = detail.section_drafts
         serverSectionVersions = detail.section_versions
         serverReadmeDraft = detail.readme_draft
+        serverReadmeVersion = detail.readme_version
         serverProjectId = detail.summary.id
-        void projectCache.putDetail(detail)
+        serverJobId = finalStatus.job_id || created.job_id
+        await projectCache.putDetail(detail)
       }
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
 
@@ -745,11 +811,14 @@ function App() {
         sectionDrafts: serverSectionDrafts,
         sectionVersions: serverSectionVersions,
         readmeDraft: serverReadmeDraft,
+        readmeVersion: serverReadmeVersion,
       })
 
       const newHistoryItem: HistoryItem = {
         id: historyId,
         projectId: serverProjectId,
+        jobId: serverJobId ?? result.job_id,
+        jobStatus: 'COMPLETED',
         origin: 'local',
         hasDetail: true,
         projectTitle,
@@ -762,6 +831,7 @@ function App() {
         sectionDrafts: nextSectionDrafts,
         sectionVersions: serverSectionVersions,
         readmeDraft: nextReadmeDraft,
+        readmeVersion: serverReadmeVersion,
         textNotes: trimmedNotes,
         allowedFolders: trimmedFolders,
         audioFile,
@@ -832,127 +902,23 @@ function App() {
     }
     const projectId = activeProjectIdRef.current
     if (!isMockApi && projectId) {
-      void projectCache.putDrafts(projectId, {}, value)
+      void projectCache.putReadme(projectId, value, readmeVersionRef.current)
+      scheduleReadmeSave(projectId, value)
     }
   }
 
-  const handleRegenerateWithClarification = async (sectionId: string, clarification: string) => {
+  const handleRegenerateWithClarification = (_sectionId: string, clarification: string) => {
     if (isExporting || isSubmittingClarification) return
     const trimmedClarification = clarification.trim()
     if (!trimmedClarification) {
       setNotice('Isi jawaban klarifikasi terlebih dahulu.')
       return
     }
-    if (isMockApi) {
-      setNotice(
-        'Mode demo: sunting draf langsung di atas, atau aktifkan mode API untuk generate ulang.',
-      )
-      return
-    }
-    if (!activeJobRepoUrl.trim()) {
-      setNotice('URL repositori proyek aktif tidak tersedia. Sunting draf di atas secara langsung.')
-      return
-    }
-
-    const requestToken = ++workspaceSessionRef.current
-    setNotice('')
-    setIsSubmittingClarification(true)
-    try {
-      const targetSection = projectResult.outputs.business_sections.find(
-        (item) => item.section_id === sectionId,
-      )
-      const updatedNotes = buildClarificationNotes(
-        activeJobNotes,
-        targetSection?.title ?? sectionId,
-        trimmedClarification,
-      )
-      const result = await generateProject({
-        repoUrl: activeJobRepoUrl,
-        templateType: activeJobTemplate,
-        audioFile: activeJobAudioFile,
-        textNotes: updatedNotes,
-        allowedFolders: activeJobAllowedFolders,
-      })
-      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
-
-      const historyId = activeHistoryId ?? `${result.job_id}-${Date.now()}`
-      const { nextSectionDrafts, nextReadmeDraft } = applyGeneratedWorkspace(result, {
-        repoUrl: activeJobRepoUrl,
-        templateType: activeJobTemplate,
-        projectTitle: activeJobTitle,
-        textNotes: updatedNotes,
-        allowedFolders: activeJobAllowedFolders,
-        audioFile: activeJobAudioFile,
-        historyId,
-        projectId: activeProjectIdRef.current,
-        preferredSectionId: sectionId,
-      })
-
-      const updatedStatus = computeHistoryStatus(result, nextSectionDrafts)
-      const timestamp = formatSessionTimestamp()
-
-      setHistory((items) => {
-        const exists = items.some((item) => item.id === historyId)
-        if (exists) {
-          return items.map((item) =>
-            item.id === historyId
-              ? {
-                  ...item,
-                  result,
-                  status: updatedStatus,
-                  updatedAt: timestamp,
-                  downloadUrls: null,
-                  sectionDrafts: nextSectionDrafts,
-                  sectionVersions: {},
-                  readmeDraft: nextReadmeDraft,
-                  textNotes: updatedNotes,
-                }
-              : item,
-          )
-        }
-        return [
-          {
-            id: historyId,
-            projectTitle: activeJobTitle,
-            repoUrl: activeJobRepoUrl,
-            templateType: activeJobTemplate,
-            status: updatedStatus,
-            updatedAt: timestamp,
-            result,
-            downloadUrls: null,
-            sectionDrafts: nextSectionDrafts,
-            sectionVersions: {},
-            readmeDraft: nextReadmeDraft,
-            textNotes: updatedNotes,
-            allowedFolders: activeJobAllowedFolders,
-            audioFile: activeJobAudioFile,
-          },
-          ...items,
-        ]
-      })
-
-      setNotifications((items) => [
-        {
-          id: `${historyId}-clarify-${Date.now()}`,
-          title: `Draf diperbarui · ${activeJobTitle}`,
-          message: `Bagian "${targetSection?.title ?? sectionId}" disusun ulang dari klarifikasi Anda.`,
-          time: timestamp,
-          kind: 'document',
-          unread: true,
-          destination: 'workspace',
-          historyId,
-        },
-        ...items,
-      ])
-      setNotice('Klarifikasi dikirim dan draf diperbarui.')
-    } catch (error) {
-      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
-      setNotice(error instanceof Error ? error.message : 'Klarifikasi gagal dikirim.')
-    } finally {
-      if (mountedRef.current && workspaceSessionRef.current === requestToken) {
-        setIsSubmittingClarification(false)
-      }
-    }
+    setNotice(
+      isMockApi
+        ? 'Mode demo: sunting draf langsung di atas, atau aktifkan mode API untuk generate ulang.'
+        : API_CLARIFICATION_NOTICE,
+    )
   }
 
   const handleExport = async () => {
@@ -1037,15 +1003,12 @@ function App() {
     setActiveHistoryId(item.id)
     activeProjectIdRef.current = item.projectId ?? null
     sectionVersionsRef.current = { ...(item.sectionVersions ?? {}) }
-    setActiveJobRepoUrl(item.repoUrl)
     setActiveJobTemplate(item.templateType)
     setActiveJobTitle(item.projectTitle)
-    setActiveJobNotes(item.textNotes ?? '')
-    setActiveJobAllowedFolders(item.allowedFolders ?? '')
-    setActiveJobAudioFile(item.audioFile ?? null)
     setSectionDrafts(item.sectionDrafts ?? createSectionDrafts(item.result))
     setClarificationDrafts(createClarificationDrafts(item.result))
     setReadmeDraft(item.readmeDraft ?? item.result.outputs.technical_readme)
+    readmeVersionRef.current = item.readmeVersion ?? 0
     setDownloadUrls(item.downloadUrls ?? null)
     setShowAllSafeFiles(false)
     setActiveTab('business')
@@ -1064,10 +1027,38 @@ function App() {
     openingHistoryRef.current = true
 
     const requestToken = ++workspaceSessionRef.current
+    const isPendingJob =
+      (item.jobStatus === 'QUEUED' || item.jobStatus === 'RUNNING') && Boolean(item.jobId)
+    let controller: AbortController | null = null
     setIsExporting(false)
     setIsSubmittingClarification(false)
     setNotice('')
     try {
+      if (isPendingJob && item.jobId) {
+        controller = new AbortController()
+        generationAbortRef.current = controller
+        setSyncGenerationNotice('')
+        setJobStatus(null)
+        setIsGenerating(true)
+        const finalStatus = await pollJob(
+          item.jobId,
+          (status) => {
+            if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+            setJobStatus(status)
+          },
+          controller.signal,
+        )
+        if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+        setIsGenerating(false)
+        setJobStatus(null)
+        if (finalStatus.status !== 'COMPLETED' || !finalStatus.result_available) {
+          setNotice(
+            finalStatus.status === 'FAILED' ? JOB_FAILED_NOTICE : PROJECT_OPEN_FAILED_NOTICE,
+          )
+          return
+        }
+      }
+
       const detail = await getProject(projectId)
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
       await projectCache.putDetail(detail)
@@ -1075,6 +1066,7 @@ function App() {
       persistHistoryDetail(item.id, detail)
       setPage('workspace')
     } catch (error) {
+      if (controller?.signal.aborted) return
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
       const cachedDetail = await projectCache.getDetail(projectId)
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
@@ -1090,6 +1082,13 @@ function App() {
           : PROJECT_OPEN_FAILED_NOTICE,
       )
     } finally {
+      if (controller) {
+        if (generationAbortRef.current === controller) generationAbortRef.current = null
+        if (mountedRef.current && workspaceSessionRef.current === requestToken) {
+          setIsGenerating(false)
+          setJobStatus(null)
+        }
+      }
       openingHistoryRef.current = false
     }
   }
@@ -1179,6 +1178,7 @@ function App() {
         setClarificationDrafts((drafts) => ({ ...drafts, [sectionId]: value }))
       }
       onReadmeChange={handleReadmeChange}
+      isApiMode={!isMockApi}
       onToggleSafeFiles={() => setShowAllSafeFiles((expanded) => !expanded)}
       onExport={() => void handleExport()}
       onRegenerateWithClarification={(sectionId, clarification) =>

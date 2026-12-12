@@ -41,6 +41,7 @@ function makeDetail(
     section_drafts: sectionDrafts,
     section_versions: { sec_1: 0 },
     readme_draft: '# ProyekRapi AI',
+    readme_version: 0,
     metrics: { duration_ms: 9000 },
   }
 }
@@ -116,6 +117,24 @@ describe('projectCache', () => {
       section_drafts: { sec_1: 'Draf v3', sec_2: 'Bagian baru' },
       section_versions: { sec_1: 3, sec_2: 3 },
       readme_draft: '# Baru',
+    })
+  })
+
+  it('persists README content with its version and ignores stale versions', async () => {
+    const cache = createProjectCache('user_put_readme')
+    const summary = makeSummary({ id: 'project-readme-cache' })
+    await cache.putDetail(makeDetail(summary))
+
+    await cache.putReadme('project-readme-cache', '# README v2', 2)
+    await expect(cache.getDetail('project-readme-cache')).resolves.toMatchObject({
+      readme_draft: '# README v2',
+      readme_version: 2,
+    })
+
+    await cache.putReadme('project-readme-cache', '# README v1', 1)
+    await expect(cache.getDetail('project-readme-cache')).resolves.toMatchObject({
+      readme_draft: '# README v2',
+      readme_version: 2,
     })
   })
 

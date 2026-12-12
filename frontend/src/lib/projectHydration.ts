@@ -95,6 +95,8 @@ export function buildHistoryItem(
   return {
     id: options.id ?? summary.id,
     projectId: summary.id,
+    jobId: summary.job_id ?? null,
+    jobStatus: summary.status,
     origin,
     hasDetail: Boolean(detail),
     projectTitle: summary.title || summary.repo_url || 'Proyek tanpa judul',
@@ -107,6 +109,7 @@ export function buildHistoryItem(
     sectionDrafts,
     sectionVersions: detail ? { ...detail.section_versions } : undefined,
     readmeDraft: detail?.readme_draft,
+    readmeVersion: detail?.readme_version,
     textNotes: '',
     allowedFolders: '',
     audioFile: null,

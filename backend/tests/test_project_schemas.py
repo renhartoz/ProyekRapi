@@ -19,6 +19,8 @@ from app.schemas.projects import (
     ProjectDetail,
     ProjectListResponse,
     ProjectSummary,
+    ReadmeDraftResponse,
+    UpdateReadmeDraftRequest,
     UpdateSectionDraftRequest,
 )
 
@@ -70,8 +72,8 @@ def test_job_step_values_follow_pipeline_order() -> None:
     assert [step.value for step in JobStep] == [
         "QUEUED",
         "SCANNING",
-        "FILTERING",
         "TRANSCRIBING",
+        "FILTERING",
         "EMBEDDING",
         "RETRIEVING",
         "GENERATING_README",
@@ -198,6 +200,7 @@ def test_project_detail_requires_summary_and_result() -> None:
         section_drafts={"sec_1": "Draf bagian"},
         section_versions={"sec_1": 2},
         readme_draft="# ProyekRapi AI",
+        readme_version=4,
         metrics={"duration_ms": 900},
     )
     dumped = detail.model_dump(mode="json")
@@ -206,6 +209,7 @@ def test_project_detail_requires_summary_and_result() -> None:
     assert dumped["section_drafts"] == {"sec_1": "Draf bagian"}
     assert dumped["section_versions"] == {"sec_1": 2}
     assert dumped["readme_draft"] == "# ProyekRapi AI"
+    assert dumped["readme_version"] == 4
     assert dumped["metrics"] == {"duration_ms": 900}
 
     assert (
@@ -228,3 +232,19 @@ def test_update_section_draft_request_requires_content_and_version() -> None:
         UpdateSectionDraftRequest(content="Teks final")
     with pytest.raises(ValidationError):
         UpdateSectionDraftRequest(content="Teks final", version=-1)
+
+
+def test_readme_draft_request_and_response_require_version() -> None:
+    request = UpdateReadmeDraftRequest(content="# README", version=3)
+    assert request.model_dump(mode="json") == {"content": "# README", "version": 3}
+    assert ReadmeDraftResponse(content="# README", version=4).model_dump(mode="json") == {
+        "content": "# README",
+        "version": 4,
+    }
+
+    with pytest.raises(ValidationError):
+        UpdateReadmeDraftRequest(content="# README")
+    with pytest.raises(ValidationError):
+        UpdateReadmeDraftRequest(content="# README", version=-1)
+    with pytest.raises(ValidationError):
+        ReadmeDraftResponse(content="# README", version=-1)

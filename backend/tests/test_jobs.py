@@ -11,7 +11,12 @@ from sqlalchemy.pool import StaticPool
 from app.core.exceptions import AppError, ErrorCode
 from app.db.base import Base
 from app.db.models import DocumentChunk, Job, JobEvent, ProjectSection
-from app.db.repositories import JobRepository, ProjectRepository, UserRepository
+from app.db.repositories import (
+    JobRepository,
+    ProjectRepository,
+    UsageEventRepository,
+    UserRepository,
+)
 from app.schemas.project import (
     AutonomyMode,
     BusinessSectionOutput,
@@ -24,6 +29,7 @@ from app.services.jobs import (
     FreshJobRunningError,
     InlineDispatcher,
     InngestDispatcher,
+    JobTimeoutError,
     run_job,
 )
 
@@ -393,6 +399,90 @@ async def test_progress_persistence_error_does_not_hang_worker(
         job = await JobRepository(session).get_by_id(job_id)
         assert job is not None
         assert job.status == "COMPLETED"
+
+
+async def _attach_usage(session_factory, user_id, job_id) -> uuid.UUID:
+    async with session_factory() as session:
+        event = await UsageEventRepository(session).record(user_id, "project")
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        job.payload = {**(job.payload or {}), "usage_event_id": str(event.id)}
+        await session.commit()
+        return event.id
+
+
+@pytest.mark.asyncio
+async def test_terminal_failure_refunds_exact_usage_event_idempotently(session_factory) -> None:
+    user_id, _, job_id = await _seed(session_factory)
+    refunded_event_id = await _attach_usage(session_factory, user_id, job_id)
+    async with session_factory() as session:
+        await UsageEventRepository(session).record(user_id, "project")
+
+    failing = _Pipeline(error=AppError(400, ErrorCode.MISSING_CONTEXT, "Konteks kosong."))
+    with pytest.raises(AppError):
+        await run_job(job_id, session_factory=session_factory, pipeline=failing)
+
+    async with session_factory() as session:
+        usage = await UsageEventRepository(session).count(user_id, "project")
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        assert job.retryable is False
+        events = list(
+            (
+                await session.execute(
+                    select(JobEvent).where(JobEvent.job_id == job_id).order_by(JobEvent.created_at)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert usage == 1
+    assert any(event.event_type == "job.refunded" for event in events)
+    assert refunded_event_id is not None
+
+    await run_job(job_id, session_factory=session_factory, pipeline=failing)
+    async with session_factory() as session:
+        assert await UsageEventRepository(session).count(user_id, "project") == 1
+
+
+@pytest.mark.asyncio
+async def test_retryable_failure_keeps_usage_for_retry(session_factory) -> None:
+    user_id, _, job_id = await _seed(session_factory)
+    await _attach_usage(session_factory, user_id, job_id)
+
+    failing = _Pipeline(error=AppError(503, ErrorCode.INTERNAL_SERVER_ERROR, "Sementara."))
+    with pytest.raises(AppError):
+        await run_job(job_id, session_factory=session_factory, pipeline=failing)
+
+    async with session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        assert job.retryable is True
+        assert await UsageEventRepository(session).count(user_id, "project") == 1
+
+
+@pytest.mark.asyncio
+async def test_time_budget_marks_failed_non_retryable_and_refunds(session_factory) -> None:
+    user_id, _, job_id = await _seed(session_factory)
+    await _attach_usage(session_factory, user_id, job_id)
+    ticks = iter([0.0, 999.0])
+
+    with pytest.raises(JobTimeoutError):
+        await run_job(
+            job_id,
+            session_factory=session_factory,
+            pipeline=_Pipeline(),
+            max_seconds=180,
+            clock=lambda: next(ticks),
+        )
+
+    async with session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        assert job.status == "FAILED"
+        assert job.error_code == ErrorCode.JOB_TIMEOUT.value
+        assert job.retryable is False
+        assert await UsageEventRepository(session).count(user_id, "project") == 0
 
 
 @pytest.mark.asyncio

@@ -1,7 +1,7 @@
 import logging
 import uuid
 
-from inngest import Context, Function, Inngest, TriggerEvent
+from inngest import Context, Function, Inngest, Timeouts, TriggerEvent
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
@@ -28,6 +28,7 @@ def build_inngest_bundle(
         name="Project job requested",
         trigger=TriggerEvent(event=JOB_REQUESTED_EVENT),
         retries=3,
+        timeouts=Timeouts(finish=settings.job_max_seconds + 30),
     )
     async def job_requested(ctx: Context) -> None:
         raw_job_id = ctx.event.data.get("job_id")
@@ -42,6 +43,7 @@ def build_inngest_bundle(
                 session_factory=session_factory,
                 pipeline=pipeline,
                 stale_seconds=settings.job_stale_seconds,
+                max_seconds=settings.job_max_seconds,
             )
         except FreshJobRunningError:
             await ctx.step.sleep(
@@ -53,6 +55,7 @@ def build_inngest_bundle(
                 session_factory=session_factory,
                 pipeline=pipeline,
                 stale_seconds=settings.job_stale_seconds,
+                max_seconds=settings.job_max_seconds,
             )
 
     return client, [job_requested]

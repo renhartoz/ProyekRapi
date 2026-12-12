@@ -117,6 +117,23 @@ class ProjectRepository:
             or 0
         )
 
+    async def latest_job_ids(
+        self,
+        project_ids: list[uuid.UUID],
+    ) -> dict[uuid.UUID, uuid.UUID]:
+        if not project_ids:
+            return {}
+        rows = await self.session.execute(
+            select(Job.project_id, Job.id)
+            .where(Job.project_id.in_(project_ids))
+            .order_by(Job.project_id, Job.created_at.desc(), Job.id.desc())
+        )
+        latest: dict[uuid.UUID, uuid.UUID] = {}
+        for project_id, job_id in rows:
+            if project_id is not None:
+                latest.setdefault(project_id, job_id)
+        return latest
+
     async def set_status(self, project_id: uuid.UUID, status: str) -> None:
         project = await self.session.get(Project, project_id)
         if project is None:
@@ -139,6 +156,32 @@ class ProjectRepository:
             project.metrics = {**(project.metrics or {}), **metrics}
         project.status = status
         await self.session.commit()
+
+    async def update_readme_draft(
+        self,
+        project_id: uuid.UUID,
+        user_id: uuid.UUID,
+        content: str,
+        expected_version: int,
+    ) -> Project | None:
+        owned = exists().where(Project.id == project_id, Project.user_id == user_id)
+        result = await self.session.execute(
+            update(Project)
+            .where(
+                Project.id == project_id,
+                Project.readme_version == expected_version,
+                owned,
+            )
+            .values(
+                readme_draft=content,
+                readme_version=Project.readme_version + 1,
+                updated_at=func.now(),
+            )
+        )
+        await self.session.commit()
+        if result.rowcount != 1:
+            return None
+        return await self.get_for_user(project_id, user_id)
 
     async def list_sections(self, project_id: uuid.UUID) -> list[ProjectSection]:
         result = await self.session.execute(

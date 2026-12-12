@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -11,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.exceptions import AppError, ErrorCode
 from app.db.models import DocumentChunk
-from app.db.repositories import JobEventRepository, JobRepository, ProjectRepository
+from app.db.repositories import (
+    JobEventRepository,
+    JobRepository,
+    ProjectRepository,
+    UsageEventRepository,
+)
 from app.schemas.project import TemplateType
 from app.schemas.projects import JobStep
 from app.services.pipeline import ProjectPipeline
@@ -25,6 +31,12 @@ class FreshJobRunningError(RuntimeError):
     def __init__(self, job_id: uuid.UUID) -> None:
         self.job_id = job_id
         super().__init__(f"Job {job_id} is still running and cannot be reclaimed yet.")
+
+
+class JobTimeoutError(RuntimeError):
+    def __init__(self, job_id: uuid.UUID, max_seconds: int) -> None:
+        self.job_id = job_id
+        super().__init__(f"Job {job_id} exceeded the {max_seconds}s time budget.")
 
 
 class JobDispatcher(Protocol):
@@ -51,10 +63,12 @@ class InlineDispatcher:
         session_factory: async_sessionmaker[AsyncSession] | None,
         pipeline: ProjectPipeline,
         stale_seconds: int = 300,
+        max_seconds: int = 180,
     ) -> None:
         self._session_factory = session_factory
         self._pipeline = pipeline
         self._stale_seconds = stale_seconds
+        self._max_seconds = max_seconds
         self._tasks: set[asyncio.Task[None]] = set()
 
     async def dispatch(self, job_id: uuid.UUID) -> None:
@@ -72,6 +86,7 @@ class InlineDispatcher:
                 session_factory=self._session_factory,
                 pipeline=self._pipeline,
                 stale_seconds=self._stale_seconds,
+                max_seconds=self._max_seconds,
             )
         except Exception:
             logger.exception("Inline job failed for job_id=%s", job_id)
@@ -87,6 +102,8 @@ async def run_job(
     session_factory: async_sessionmaker[AsyncSession],
     pipeline: ProjectPipeline,
     stale_seconds: int = 300,
+    max_seconds: int | None = None,
+    clock: Callable[[], float] = time.monotonic,
 ) -> None:
     stale_before = datetime.now(UTC) - timedelta(seconds=max(0, stale_seconds))
     async with session_factory() as session:
@@ -109,7 +126,7 @@ async def run_job(
         await ProjectRepository(session).set_status(project_id, "RUNNING")
         await JobEventRepository(session).record(job_id, "job.started", {"status": "RUNNING"})
 
-    started_at = time.monotonic()
+    started_at = clock()
     progress_queue: asyncio.Queue[tuple[JobStep, int] | None] = asyncio.Queue()
 
     async def apply_progress() -> None:
@@ -152,6 +169,8 @@ async def run_job(
             await progress_queue.join()
             progress_queue.put_nowait(None)
             await consumer
+        if max_seconds is not None and clock() - started_at > max_seconds:
+            raise JobTimeoutError(job_id, max_seconds)
     except Exception as exc:
         await _mark_failed(job_id, project_id, exc, session_factory)
         raise
@@ -159,7 +178,7 @@ async def run_job(
     metrics: dict[str, object] = {
         "overall_confidence": result.overall_confidence,
         "autonomy_mode": result.autonomy_mode.value,
-        "duration_ms": int((time.monotonic() - started_at) * 1000),
+        "duration_ms": int((clock() - started_at) * 1000),
     }
     result_payload = result.model_dump(mode="json")
     result_payload["job_id"] = str(job_id)
@@ -181,6 +200,16 @@ async def run_job(
         )
 
 
+def _payload_usage_event_id(payload: dict[str, object] | None) -> uuid.UUID | None:
+    raw = (payload or {}).get("usage_event_id")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        return None
+
+
 async def _mark_failed(
     job_id: uuid.UUID,
     project_id: uuid.UUID,
@@ -188,7 +217,11 @@ async def _mark_failed(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     retryable = True
-    if isinstance(exc, AppError):
+    if isinstance(exc, JobTimeoutError):
+        error_code = ErrorCode.JOB_TIMEOUT.value
+        message = "Job exceeded the processing time budget."
+        retryable = False
+    elif isinstance(exc, AppError):
         error_code = exc.error_code.value
         message = exc.message
         retryable = exc.status_code >= 500
@@ -197,7 +230,18 @@ async def _mark_failed(
         error_code = ErrorCode.INTERNAL_SERVER_ERROR.value
         message = "Job failed while generating the project."
     async with session_factory() as session:
-        await JobRepository(session).fail(
+        job_repo = JobRepository(session)
+        job = await job_repo.get_by_id(job_id)
+        refunded = False
+        if job is not None and not retryable:
+            event_id = _payload_usage_event_id(job.payload)
+            if event_id is not None:
+                refunded = await UsageEventRepository(session).delete_by_id(
+                    job.user_id,
+                    "project",
+                    event_id,
+                )
+        await job_repo.fail(
             job_id,
             error_code,
             message,
@@ -209,3 +253,9 @@ async def _mark_failed(
             "job.failed",
             {"status": "FAILED", "error_code": error_code},
         )
+        if refunded:
+            await JobEventRepository(session).record(
+                job_id,
+                "job.refunded",
+                {"kind": "project"},
+            )

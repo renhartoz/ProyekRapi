@@ -32,7 +32,9 @@ from app.schemas.projects import (
     ProjectDetail,
     ProjectListResponse,
     ProjectSummary,
+    ReadmeDraftResponse,
     SectionDraftResponse,
+    UpdateReadmeDraftRequest,
     UpdateSectionDraftRequest,
 )
 from app.services.entitlements import EntitlementService
@@ -48,6 +50,7 @@ def _job_status(value: str) -> JobStatus:
     try:
         return JobStatus(value)
     except ValueError:
+        logger.warning("Coercing unknown project status to QUEUED: %r", value)
         return JobStatus.QUEUED
 
 
@@ -58,7 +61,7 @@ def _template_type(value: str | None) -> TemplateType:
         return TemplateType.GEMASTIK
 
 
-def _summary(project: Project) -> ProjectSummary:
+def _summary(project: Project, job_id: uuid.UUID | None = None) -> ProjectSummary:
     return ProjectSummary(
         id=str(project.id),
         title=project.title,
@@ -66,6 +69,7 @@ def _summary(project: Project) -> ProjectSummary:
         template_type=_template_type(project.template_type),
         status=_job_status(project.status),
         updated_at=project.updated_at,
+        job_id=job_id,
     )
 
 
@@ -280,8 +284,9 @@ async def list_projects(
         limit=page_size,
         offset=(page - 1) * page_size,
     )
+    latest_job_ids = await repo.latest_job_ids([project.id for project in projects])
     return ProjectListResponse(
-        items=[_summary(project) for project in projects],
+        items=[_summary(project, latest_job_ids.get(project.id)) for project in projects],
         total=await repo.count_for_user(user_id),
     )
 
@@ -301,12 +306,18 @@ async def get_project(
 
     result = ProjectResult.model_validate(project.result)
     sections = await repo.list_sections(project.id)
+    latest_job_ids = await repo.latest_job_ids([project.id])
     return ProjectDetail(
-        summary=_summary(project),
+        summary=_summary(project, latest_job_ids.get(project.id)),
         result=result,
         section_drafts={section.section_id: section.content for section in sections},
         section_versions={section.section_id: section.version for section in sections},
-        readme_draft=result.outputs.technical_readme,
+        readme_draft=(
+            project.readme_draft
+            if project.readme_draft is not None
+            else result.outputs.technical_readme
+        ),
+        readme_version=project.readme_version,
         metrics=project.metrics,
     )
 
@@ -324,6 +335,8 @@ async def update_section_draft(
     project = await repo.get_for_user(project_id, user_id)
     if project is None:
         raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
+    if await repo.get_section(project_id, section_id) is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Section not found.")
 
     saved = await repo.update_section_draft(
         project_id,
@@ -342,6 +355,37 @@ async def update_section_draft(
         section_id=saved.section_id,
         content=saved.content,
         version=saved.version,
+    )
+
+
+@router.patch("/projects/{project_id}/readme")
+async def update_readme_draft(
+    project_id: uuid.UUID,
+    payload: UpdateReadmeDraftRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ReadmeDraftResponse:
+    repo = ProjectRepository(session)
+    user_id = _user_id(current_user)
+    project = await repo.get_for_user(project_id, user_id)
+    if project is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
+
+    saved = await repo.update_readme_draft(
+        project_id,
+        user_id,
+        payload.content,
+        payload.version,
+    )
+    if saved is None:
+        raise AppError(
+            409,
+            ErrorCode.CONFLICT,
+            "README version conflict. Reload the latest draft.",
+        )
+    return ReadmeDraftResponse(
+        content=saved.readme_draft or "",
+        version=saved.readme_version,
     )
 
 

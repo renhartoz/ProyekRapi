@@ -25,6 +25,7 @@ export interface DocumentEditorProps {
   isExporting: boolean
   isSubmittingClarification: boolean
   isMockApi: boolean
+  isApiMode: boolean
   onTabChange: (tab: DocumentTab) => void
   onSectionSelect: (sectionId: string) => void
   onSectionDraftChange: (sectionId: string, value: string) => void
@@ -61,6 +62,7 @@ export function DocumentEditor({
   isExporting,
   isSubmittingClarification,
   isMockApi,
+  isApiMode,
   onTabChange,
   onSectionSelect,
   onSectionDraftChange,
@@ -217,6 +219,15 @@ export function DocumentEditor({
                       </AlertDescription>
                     </Alert>
                   )}
+                  {isApiMode && (
+                    <Alert className="clarification-async-notice">
+                      <Info className="size-4" aria-hidden="true" />
+                      <AlertDescription>
+                        Generate ulang dari klarifikasi akan tersedia sebagai pekerjaan asinkron
+                        pada fase berikutnya. Untuk saat ini, sunting draf di atas secara langsung.
+                      </AlertDescription>
+                    </Alert>
+                  )}
                   <Button
                     className="clarification-submit self-start"
                     type="button"
@@ -227,7 +238,8 @@ export function DocumentEditor({
                       isExporting ||
                       isSubmittingClarification ||
                       !currentClarification.trim() ||
-                      isMockApi
+                      isMockApi ||
+                      isApiMode
                     }
                   >
                     {isSubmittingClarification

@@ -25,6 +25,8 @@ from app.services.rag import (
 logger = logging.getLogger(__name__)
 
 UPSERT_BATCH_SIZE: int = 200
+OVERFETCH_MULTIPLIER: int = 8
+OVERFETCH_CAP: int = 200
 VECTOR_STORE_UNAVAILABLE_CODE: str = "VECTOR_STORE_UNAVAILABLE"
 
 
@@ -114,6 +116,10 @@ def build_chunks(
 
 def _elapsed_ms(started: float) -> int:
     return int((time.monotonic() - started) * 1000)
+
+
+def _overfetch_limit(top_k: int) -> int:
+    return min(top_k * OVERFETCH_MULTIPLIER, max(top_k, OVERFETCH_CAP))
 
 
 def _error_health(backend: str, dimension: int, started: float) -> VectorHealth:
@@ -209,10 +215,10 @@ class PostgresVectorStore:
         )
         if kinds is not None:
             statement = statement.where(DocumentChunk.kind.in_(kinds))
-        statement = statement.order_by(distance).limit(top_k)
+        statement = statement.order_by(distance).limit(_overfetch_limit(top_k))
         async with self._session_factory() as session:
             rows = (await session.execute(statement)).all()
-        return [
+        hits = [
             RetrievedChunk(
                 source=str(source),
                 kind=str(kind),
@@ -221,6 +227,7 @@ class PostgresVectorStore:
             )
             for source, kind, content, row_distance in rows
         ]
+        return hits[:top_k]
 
     async def cleanup_job(self, job_id: UUID) -> None:
         async with self._session_factory() as session:
@@ -331,6 +338,13 @@ def build_vector_store(
     session_factory: async_sessionmaker[AsyncSession] | None,
 ) -> VectorStore:
     if settings.vector_store == "postgres":
+        if settings.embedding_provider != "gemini":
+            raise AppError(
+                500,
+                ErrorCode.INTERNAL_SERVER_ERROR,
+                "Postgres vector store requires EMBEDDING_PROVIDER='gemini' "
+                "so embeddings match the vector(768) column.",
+            )
         if session_factory is None:
             raise AppError(
                 500,

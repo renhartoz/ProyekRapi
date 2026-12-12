@@ -33,8 +33,8 @@ export type JobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
 export type JobStep =
   | 'QUEUED'
   | 'SCANNING'
-  | 'FILTERING'
   | 'TRANSCRIBING'
+  | 'FILTERING'
   | 'EMBEDDING'
   | 'RETRIEVING'
   | 'GENERATING_README'
@@ -62,6 +62,7 @@ export interface ProjectSummary {
   template_type: TemplateType
   status: JobStatus
   updated_at: string
+  job_id?: string | null
 }
 
 export interface ProjectListResponse {
@@ -75,6 +76,7 @@ export interface ProjectDetail {
   section_drafts: Record<string, string>
   section_versions: Record<string, number>
   readme_draft: string
+  readme_version: number
   metrics: Record<string, unknown> | null
 }
 
@@ -94,6 +96,11 @@ export interface CreateProjectResult {
 
 export interface SectionDraftResult {
   section_id: string
+  content: string
+  version: number
+}
+
+export interface ReadmeDraftResult {
   content: string
   version: number
 }
@@ -172,6 +179,8 @@ export type HistoryItemOrigin = 'local' | 'server'
 export interface HistoryItem {
   id: string
   projectId?: string
+  jobId?: string | null
+  jobStatus?: JobStatus
   origin?: HistoryItemOrigin
   hasDetail?: boolean
   projectTitle: string
@@ -184,6 +193,7 @@ export interface HistoryItem {
   sectionDrafts?: Record<string, string>
   sectionVersions?: Record<string, number>
   readmeDraft?: string
+  readmeVersion?: number
   textNotes?: string
   allowedFolders?: string
   audioFile?: File | null

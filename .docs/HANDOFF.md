@@ -292,3 +292,24 @@
 2. Run `alembic upgrade head` against Neon (vector extension, `document_chunks`, HNSW index), then confirm `GET /api/v1/health/vector` reports `postgres`, `768`, and a reachable chunk count.
 3. Start the backend with `DATABASE_URL` and run `backend/scripts/async_smoke_test.py` against staging/production; verify `202` create, `COMPLETED` at `progress: 100`, `200` export, redacted signed URLs, and exit code `0`. Reuse a stable `--idempotency-key` when retrying so the run replays the existing job instead of consuming another project quota.
 4. Deploy production with `EXPORT_STORAGE=r2`, `CORS_ORIGINS` set to the real frontend origin, and the CSP `https://<API_ORIGIN>` placeholder replaced.
+
+## Phase 2 Final Review Fixes
+
+### Achievements
+- **Resume after reload:** `GET /api/v1/projects` now returns the latest `job_id` per project; the history client polls `QUEUED`/`RUNNING` rows before loading detail, shows the job timeline, and only reports an open failure for real detail errors.
+- **Persisted README drafts:** migration `0005` adds `projects.readme_draft` and `projects.readme_version`; `GET /projects/{id}` returns the persisted draft with a generated-README fallback and the version; `PATCH /projects/{id}/readme` uses owner-scoped optimistic version checks and `409 CONFLICT`; the frontend autosaves README with one conflict refresh and preserves editor text.
+- **Clarification regeneration:** API mode disables the legacy synchronous regeneration action with an Indonesian async notice and no longer calls `POST /projects/generate`; the mock/demo behavior remains. Full async regeneration is Phase 3.
+- **Refunds and time budget:** terminal async failures refund exactly the `usage_event_id` stored in `job.payload` idempotently; `JOB_MAX_SECONDS` (default 180) fails over-budget jobs as non-retryable `JOB_TIMEOUT`, with the Inngest function timeout set slightly higher. Full per-stage checkpoints remain Phase 3.
+- **pgvector recall and guards:** Postgres queries over-fetch `top_k * 8` (cap 200) before returning `top_k`; `vector_store=postgres` + `embedding_provider=chroma_onnx` fails fast; unknown job statuses/steps log a warning when coerced; a missing section returns `404`, not `409`.
+- **Timeline honesty and cache safety:** `TRANSCRIBING` now precedes `FILTERING` in the step enum/UI to match execution, detail cache writes are awaited before the first keystroke, and README versions are seeded from detail/cache.
+
+### Verification
+- **Backend:** `uv run pytest` — **266 passed, 4 skipped** (the skips are live-Postgres pgvector/migration gates that require `TEST_DATABASE_URL`); `uv run ruff check .` clean; `uv run ruff format --check .` clean; `uv lock --check` clean.
+- **Frontend:** `npm test` — **193/193 tests passing** across 17 files; `npm run typecheck` clean; `npm run format:check` clean; `npm run lint` 0 errors (pre-existing fast-refresh/static-component warnings only); `npm run build` clean.
+
+### Blockers
+- None for code. The new pgvector recall regression test requires `TEST_DATABASE_URL` to run against real Postgres.
+
+### Next Steps
+1. Run `alembic upgrade head` to apply migration `0005` in staging/production.
+2. Re-run the async smoke with a running Inngest worker and confirm a forced failure refunds one project unit.

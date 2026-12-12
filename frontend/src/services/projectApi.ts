@@ -14,6 +14,7 @@ import type {
   ProjectListResponse,
   ProjectResult,
   ProjectSummary,
+  ReadmeDraftResult,
   SectionDraftResult,
   TemplateType,
 } from '../types'
@@ -140,8 +141,8 @@ const jobStatuses: readonly JobStatus[] = ['QUEUED', 'RUNNING', 'COMPLETED', 'FA
 const jobSteps: readonly JobStep[] = [
   'QUEUED',
   'SCANNING',
-  'FILTERING',
   'TRANSCRIBING',
+  'FILTERING',
   'EMBEDDING',
   'RETRIEVING',
   'GENERATING_README',
@@ -217,6 +218,7 @@ function normalizeProjectSummary(raw: unknown): ProjectSummary {
     template_type: record.template_type,
     status: record.status,
     updated_at: requireStringField(record, 'updated_at'),
+    job_id: nullableStringField(record, 'job_id'),
   }
 }
 
@@ -272,6 +274,15 @@ function normalizeCreateProjectResult(raw: unknown): CreateProjectResult {
   }
 }
 
+function normalizeVersionField(record: Record<string, unknown>, field: string): number {
+  const value = record[field]
+  if (value === undefined || value === null) return 0
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+    throw invalidResponse(field)
+  }
+  return value
+}
+
 function normalizeProjectDetail(raw: unknown): ProjectDetail {
   const record = requireRecord(raw, 'detail proyek')
   return {
@@ -280,6 +291,7 @@ function normalizeProjectDetail(raw: unknown): ProjectDetail {
     section_drafts: normalizeDraftMap(record.section_drafts),
     section_versions: normalizeVersionMap(record.section_versions),
     readme_draft: optionalStringField(record, 'readme_draft'),
+    readme_version: normalizeVersionField(record, 'readme_version'),
     metrics: normalizeMetrics(record.metrics),
   }
 }
@@ -386,6 +398,41 @@ export async function saveSectionDraft(
     throw error
   }
   return normalizeSectionDraftResult(raw)
+}
+
+function normalizeReadmeDraftResult(raw: unknown): ReadmeDraftResult {
+  const record = requireRecord(raw, 'respons draf README')
+  const version = requireNumberField(record, 'version')
+  if (!Number.isInteger(version) || version < 0) throw invalidResponse('version README')
+  return {
+    content: optionalStringField(record, 'content'),
+    version,
+  }
+}
+
+export async function saveReadmeDraft(
+  projectId: string,
+  content: string,
+  version: number,
+): Promise<ReadmeDraftResult> {
+  let raw: unknown
+  try {
+    raw = await request(`/projects/${encodeURIComponent(projectId)}/readme`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content, version }),
+    })
+  } catch (error) {
+    if (error instanceof ApiClientError && error.status === 409) {
+      throw new ApiClientError(
+        'README sudah diperbarui di server. Muat ulang draf terbaru sebelum menyimpan.',
+        409,
+        'CONFLICT',
+      )
+    }
+    throw error
+  }
+  return normalizeReadmeDraftResult(raw)
 }
 
 export async function createExport(projectId: string): Promise<DownloadUrls> {

@@ -111,6 +111,25 @@ def test_job_dispatch_state_migration_is_importable() -> None:
     assert callable(module.downgrade)
 
 
+def test_project_readme_draft_migration_is_importable() -> None:
+    path = BACKEND_DIR / "migrations" / "versions" / "0005_project_readme_draft.py"
+    spec = importlib.util.spec_from_file_location("migration_0005_project_readme_draft", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "0005"
+    assert module.down_revision == "0004"
+    assert callable(module.upgrade)
+    assert callable(module.downgrade)
+
+
+def test_project_readme_draft_metadata_matches_migration_surface() -> None:
+    table = Base.metadata.tables["projects"]
+    assert {"readme_draft", "readme_version"} <= set(table.columns.keys())
+    assert table.c.readme_version.server_default.arg == "0"
+
+
 def test_job_dispatch_state_metadata_matches_migration_surface() -> None:
     table = Base.metadata.tables["jobs"]
     assert {"idempotency_key", "dispatched_at", "retryable"} <= set(table.columns.keys())
@@ -209,7 +228,7 @@ def test_migration_upgrade_head_sqlite(tmp_path) -> None:
     job_indexes = {index["name"] for index in inspector.get_indexes("jobs")}
     assert "uq_jobs_user_idempotency_key" in job_indexes
     project_columns = {column["name"] for column in inspector.get_columns("projects")}
-    assert {"result", "metrics"} <= project_columns
+    assert {"result", "metrics", "readme_draft", "readme_version"} <= project_columns
     section_columns = {column["name"] for column in inspector.get_columns("project_sections")}
     assert "version" in section_columns
     engine.dispose()

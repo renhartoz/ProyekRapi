@@ -101,6 +101,7 @@ function workspaceProps(result: ProjectResult) {
     onSectionDraftChange: vi.fn(),
     onClarificationDraftChange: vi.fn(),
     onReadmeChange: vi.fn(),
+    isApiMode: false,
     onToggleSafeFiles: vi.fn(),
     onExport: vi.fn(),
     onRegenerateWithClarification: vi.fn(),
@@ -368,6 +369,25 @@ describe('WorkspaceView editor', () => {
     expect(onRegenerate).toHaveBeenCalledWith(
       'sec_3',
       'Pengguna utama adalah mahasiswa informatika.',
+    )
+  })
+
+  it('disables clarification regeneration in API mode and explains the async follow-up', () => {
+    const result = createSampleProjectResult()
+    const host = mount(
+      <WorkspaceView
+        {...workspaceProps(result)}
+        activeSection="sec_3"
+        clarificationDrafts={{ sec_3: 'Jawaban klarifikasi.' }}
+        isApiMode
+      />,
+    )
+
+    const submitButton = host.querySelector('.clarification-submit') as HTMLButtonElement
+    expect(submitButton.disabled).toBe(true)
+    expect(submitButton.textContent).toContain('Kirim klarifikasi & generate ulang')
+    expect(host.querySelector('.clarification-async-notice')?.textContent).toContain(
+      'pekerjaan asinkron',
     )
   })
 

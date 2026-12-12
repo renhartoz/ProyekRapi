@@ -70,8 +70,25 @@ def test_build_vector_store_returns_postgres_with_embedder() -> None:
     assert isinstance(store, PostgresVectorStore)
 
 
+def test_build_vector_store_rejects_onnx_embeddings_for_postgres() -> None:
+    settings = Settings(
+        _env_file=None,
+        vector_store="postgres",
+        embedding_provider="chroma_onnx",
+    )
+    with pytest.raises(AppError) as exc_info:
+        build_vector_store(settings, cast(async_sessionmaker[AsyncSession], object()))
+    assert exc_info.value.status_code == 500
+    assert "EMBEDDING_PROVIDER='gemini'" in exc_info.value.message
+
+
 def test_build_vector_store_requires_database_for_postgres() -> None:
-    settings = Settings(_env_file=None, vector_store="postgres")
+    settings = Settings(
+        _env_file=None,
+        vector_store="postgres",
+        embedding_provider="gemini",
+        gemini_api_key="gemini-key",
+    )
     with pytest.raises(AppError) as exc_info:
         build_vector_store(settings, None)
     assert exc_info.value.status_code == 500
@@ -200,6 +217,56 @@ async def test_vector_health_endpoint_returns_safe_error(
     assert set(body) == {"status", "backend", "dimension", "chunk_count", "latency_ms", "code"}
 
 
+class _FakeRows:
+    def __init__(self, rows: list[tuple[str, str, str, float]]) -> None:
+        self._rows = rows
+
+    def all(self) -> list[tuple[str, str, str, float]]:
+        return self._rows
+
+
+class _FakeSession:
+    def __init__(self, rows: list[tuple[str, str, str, float]]) -> None:
+        self.rows = rows
+        self.statements: list[object] = []
+
+    async def execute(self, statement: object) -> _FakeRows:
+        self.statements.append(statement)
+        return _FakeRows(self.rows)
+
+    async def __aenter__(self) -> "_FakeSession":
+        return self
+
+    async def __aexit__(self, *_args: object) -> None:
+        return None
+
+
+class _FakeSessionFactory:
+    def __init__(self, rows: list[tuple[str, str, str, float]]) -> None:
+        self.session = _FakeSession(rows)
+
+    def __call__(self) -> _FakeSession:
+        return self.session
+
+
+@pytest.mark.asyncio
+async def test_postgres_query_overfetches_then_returns_top_k() -> None:
+    rows = [(f"src/file_{index}.py", "code", f"chunk {index}", index / 100) for index in range(20)]
+    factory = _FakeSessionFactory(rows)
+    store = PostgresVectorStore(
+        session_factory=cast(async_sessionmaker[AsyncSession], factory),
+        embedder=_HashingEmbedder(),
+    )
+
+    hits = await store.query(uuid.uuid4(), uuid.uuid4(), "chunk", top_k=2)
+
+    assert [hit.source for hit in hits] == ["src/file_0.py", "src/file_1.py"]
+    assert len(factory.session.statements) == 1
+    statement = factory.session.statements[0]
+    limits = [value for value in statement.compile().params.values() if isinstance(value, int)]
+    assert 16 in limits
+
+
 @pytest.fixture
 async def pg_session_factory():
     if not TEST_DATABASE_URL:
@@ -288,6 +355,41 @@ async def test_postgres_index_query_isolation_and_cleanup(pg_session_factory) ->
     remaining = await store.health()
     assert remaining.chunk_count < health.chunk_count
     assert remaining.chunk_count >= 3
+
+
+@pytest.mark.asyncio
+async def test_postgres_query_returns_requested_job_when_other_jobs_dominate(
+    pg_session_factory,
+) -> None:
+    project_id = await _seed_project(pg_session_factory, "recall")
+    target_job = uuid.uuid4()
+    noisy_job = uuid.uuid4()
+    store = PostgresVectorStore(pg_session_factory, _HashingEmbedder())
+
+    await store.index_project(
+        project_id,
+        target_job,
+        safe_files={"app/auth.py": "def verify_jwt_token(token: str) -> bool: return True"},
+        repo_summary="JWT authentication service.",
+        business_context="SME invoicing automation.",
+    )
+    noisy_files = {
+        f"noise/file_{index}.py": "def verify_jwt_token(token: str) -> bool: return True"
+        for index in range(60)
+    }
+    await store.index_project(
+        project_id,
+        noisy_job,
+        safe_files=noisy_files,
+        repo_summary="JWT authentication service.",
+        business_context="SME invoicing automation.",
+    )
+
+    hits = await store.query(project_id, target_job, "verify jwt token authentication", top_k=2)
+
+    assert hits
+    assert all(hit.source.startswith(("app/", "repo_summary", "business_context")) for hit in hits)
+    assert all(hit.source != "noise/file_0.py" for hit in hits)
 
 
 @pytest.mark.asyncio

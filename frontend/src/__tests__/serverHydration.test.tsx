@@ -125,6 +125,7 @@ function makeDetail(
     section_drafts: { sec_1: 'Isi awal' },
     section_versions: { sec_1: 0 },
     readme_draft: '# Proyek Server',
+    readme_version: 0,
     metrics: null,
     ...overrides,
   }
@@ -151,6 +152,16 @@ async function advance(ms: number): Promise<void> {
 async function openHistory(host: HTMLElement): Promise<void> {
   await act(async () => {
     findSidebarItem(host, 'Riwayat').click()
+  })
+}
+
+async function openTechnicalTab(host: HTMLElement): Promise<void> {
+  const tab = Array.from(host.querySelectorAll('[role="tab"]')).find((element) =>
+    element.textContent?.includes('Technical'),
+  ) as HTMLElement | undefined
+  if (!tab) throw new Error('Technical tab not found')
+  await act(async () => {
+    tab.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
   })
 }
 
@@ -291,6 +302,72 @@ describe('server hydration', () => {
       summary: { title: 'Proyek Buka' },
       section_drafts: { sec_1: 'Konten server terbaru' },
     })
+  })
+
+  it('polls a running history row after refresh, shows progress, then loads the detail', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const summary = makeSummary({
+      id: 'project-running',
+      title: 'Proyek Jalan',
+      status: 'RUNNING',
+      job_id: 'job-running',
+    })
+    let jobCalls = 0
+    let detailCalls = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/projects?page=1')) {
+        return Promise.resolve(jsonResponse({ items: [summary], total: 1 }))
+      }
+      if (url.endsWith('/jobs/job-running')) {
+        jobCalls += 1
+        const completed = jobCalls >= 2
+        return Promise.resolve(
+          jsonResponse({
+            job_id: 'job-running',
+            project_id: 'project-running',
+            status: completed ? 'COMPLETED' : 'RUNNING',
+            step: completed ? 'COMPLETED' : 'GENERATING_SECTIONS',
+            progress: completed ? 100 : 60,
+            error_code: null,
+            message: null,
+            result_available: completed,
+          }),
+        )
+      }
+      if (url.endsWith('/projects/project-running')) {
+        detailCalls += 1
+        return Promise.resolve(
+          jsonResponse(
+            makeDetail(summary, {
+              section_drafts: { sec_1: 'Konten selesai' },
+              readme_draft: '# README selesai',
+            }),
+          ),
+        )
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    await flush()
+    await openHistory(host)
+    await openProjectRow(host, 'Proyek Jalan')
+    await flush()
+
+    expect(host.querySelector('.generating-page')).not.toBeNull()
+    expect(host.textContent).toContain('Menyusun bagian proposal')
+    expect(host.textContent).not.toContain('Detail proyek gagal dimuat')
+
+    await advance(1500)
+
+    expect(jobCalls).toBe(2)
+    expect(detailCalls).toBe(1)
+    expect(host.querySelector('.workspace-page')).not.toBeNull()
+    expect((host.querySelector('textarea.normal-editor') as HTMLTextAreaElement).value).toBe(
+      'Konten selesai',
+    )
   })
 
   it('seeds persisted section versions on open so edit, reopen, and edit keeps saving', async () => {
@@ -503,6 +580,130 @@ describe('server hydration', () => {
     )
     expect(host.querySelector('.toast')?.textContent).toContain('Draf sudah diperbarui di server.')
     expect(host.querySelector('.toast')?.textContent).toContain('tetap tersimpan di editor')
+  })
+
+  it('autosaves the README with the current server version', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const summary = makeSummary({ id: 'project-readme', title: 'Proyek README' })
+    const readmeBodies: Array<{ content: string; version: number }> = []
+    let serverVersion = 2
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/projects?page=1')) {
+        return Promise.resolve(jsonResponse({ items: [summary], total: 1 }))
+      }
+      if (url.endsWith('/projects/project-readme')) {
+        return Promise.resolve(
+          jsonResponse(
+            makeDetail(summary, {
+              readme_draft: '# README awal',
+              readme_version: serverVersion,
+            }),
+          ),
+        )
+      }
+      if (url.endsWith('/projects/project-readme/readme') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { content: string; version: number }
+        readmeBodies.push(body)
+        serverVersion += 1
+        return Promise.resolve(jsonResponse({ content: body.content, version: serverVersion }))
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    await flush()
+    await openHistory(host)
+    await openProjectRow(host, 'Proyek README')
+    await flush()
+    await openTechnicalTab(host)
+
+    const editor = host.querySelector(
+      'textarea[aria-label="Editor README teknis"]',
+    ) as HTMLTextAreaElement
+    act(() => {
+      setInputValue(editor, '# README pertama')
+    })
+    await advance(700)
+
+    expect(readmeBodies).toEqual([{ content: '# README pertama', version: 2 }])
+
+    act(() => {
+      setInputValue(editor, '# README kedua')
+    })
+    await advance(700)
+
+    expect(readmeBodies[1]).toEqual({ content: '# README kedua', version: 3 })
+    expect(
+      (host.querySelector('textarea[aria-label="Editor README teknis"]') as HTMLTextAreaElement)
+        .value,
+    ).toBe('# README kedua')
+  })
+
+  it('refreshes the README version once on conflict without losing text', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const summary = makeSummary({ id: 'project-readme-conflict', title: 'README Konflik' })
+    const readmeBodies: Array<{ content: string; version: number }> = []
+    let detailCalls = 0
+    let patchCalls = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/projects?page=1')) {
+        return Promise.resolve(jsonResponse({ items: [summary], total: 1 }))
+      }
+      if (url.endsWith('/projects/project-readme-conflict')) {
+        detailCalls += 1
+        return Promise.resolve(
+          jsonResponse(
+            makeDetail(summary, {
+              readme_draft: detailCalls === 1 ? '# README awal' : '# README server terbaru',
+              readme_version: detailCalls === 1 ? 1 : 4,
+            }),
+          ),
+        )
+      }
+      if (url.endsWith('/projects/project-readme-conflict/readme') && init?.method === 'PATCH') {
+        patchCalls += 1
+        const body = JSON.parse(String(init.body)) as { content: string; version: number }
+        readmeBodies.push(body)
+        if (patchCalls === 1) {
+          return Promise.resolve(
+            jsonResponse({ error_code: 'CONFLICT', message: 'Versi berubah.' }, 409),
+          )
+        }
+        return Promise.resolve(jsonResponse({ content: body.content, version: body.version + 1 }))
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    await flush()
+    await openHistory(host)
+    await openProjectRow(host, 'README Konflik')
+    await flush()
+    await openTechnicalTab(host)
+
+    act(() => {
+      setInputValue(
+        host.querySelector('textarea[aria-label="Editor README teknis"]') as HTMLTextAreaElement,
+        '# Teks pengguna',
+      )
+    })
+    await advance(700)
+
+    expect(readmeBodies).toEqual([
+      { content: '# Teks pengguna', version: 1 },
+      { content: '# Teks pengguna', version: 4 },
+    ])
+    expect(
+      (host.querySelector('textarea[aria-label="Editor README teknis"]') as HTMLTextAreaElement)
+        .value,
+    ).toBe('# Teks pengguna')
+    expect(host.querySelector('.toast')?.textContent ?? '').not.toContain(
+      'README sudah diperbarui di server.',
+    )
   })
 
   it('keeps pending saves scoped to their own project when switching within the debounce window', async () => {

@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -368,11 +369,16 @@ async def test_projects_and_jobs_are_owner_scoped(tmp_path: Path) -> None:
             f"/api/v1/projects/{project_id}/sections/sec_1",
             json={"content": "Hack", "version": 0},
         )
+        readme_resp = await client.patch(
+            f"/api/v1/projects/{project_id}/readme",
+            json={"content": "# Hack", "version": 0},
+        )
         export_resp = await client.post(f"/api/v1/projects/{project_id}/exports")
 
     assert project_resp.status_code == 404
     assert job_resp.status_code == 404
     assert patch_resp.status_code == 404
+    assert readme_resp.status_code == 404
     assert export_resp.status_code == 404
     assert project_resp.json()["error_code"] == "NOT_FOUND"
     await engine.dispose()
@@ -418,15 +424,89 @@ async def test_list_and_detail_projects(tmp_path: Path) -> None:
     assert listed["total"] == 1
     assert listed["items"][0]["id"] == str(project_id)
     assert listed["items"][0]["status"] == "COMPLETED"
+    assert listed["items"][0]["job_id"] == str(job_id)
 
     assert detail_resp.status_code == 200
     detail = detail_resp.json()
     assert detail["summary"]["id"] == str(project_id)
+    assert detail["summary"]["job_id"] == str(job_id)
     assert detail["result"]["job_id"] == str(job_id)
     assert detail["section_drafts"] == {"sec_1": "Isi"}
     assert detail["section_versions"] == {"sec_1": 0}
     assert detail["readme_draft"] == "# Demo"
+    assert detail["readme_version"] == 0
     assert detail["metrics"] == {"duration_ms": 10}
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_list_projects_returns_latest_job_id_per_project(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, first_job_id = await _seed_project(app, with_result=True)
+    async with app.state.session_factory() as session:
+        first_job = await JobRepository(session).get_by_id(first_job_id)
+        assert first_job is not None
+        first_job.created_at = datetime.now(UTC) - timedelta(minutes=1)
+        await session.commit()
+        user = await UserRepository(session).upsert_dev_user(uuid.UUID(DEV_USER_ID), "dev_user")
+        second_job = await JobRepository(session).create(
+            user.id,
+            project_id=project_id,
+            template_type="GEMASTIK",
+            repo_url="https://github.com/acme/demo",
+            payload={"text_notes": "Catatan kedua", "allowed_folders": ""},
+        )
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        list_resp = await client.get("/api/v1/projects?page=1&page_size=10")
+
+    assert list_resp.status_code == 200
+    item = list_resp.json()["items"][0]
+    assert item["job_id"] == str(second_job.id)
+    assert item["job_id"] != str(first_job_id)
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_readme_draft_persists_with_optimistic_versions(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        first = await client.patch(
+            f"/api/v1/projects/{project_id}/readme",
+            json={"content": "# README baru", "version": 0},
+        )
+        stale = await client.patch(
+            f"/api/v1/projects/{project_id}/readme",
+            json={"content": "# README basi", "version": 0},
+        )
+        detail = await client.get(f"/api/v1/projects/{project_id}")
+
+    assert first.status_code == 200
+    assert first.json() == {"content": "# README baru", "version": 1}
+    assert stale.status_code == 409
+    assert stale.json()["error_code"] == "CONFLICT"
+    assert detail.status_code == 200
+    assert detail.json()["readme_draft"] == "# README baru"
+    assert detail.json()["readme_version"] == 1
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_readme_draft_falls_back_to_generated_readme(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get(f"/api/v1/projects/{project_id}")
+
+    assert resp.status_code == 200
+    assert resp.json()["readme_draft"] == "# Demo"
+    assert resp.json()["readme_version"] == 0
     await engine.dispose()
 
 
@@ -479,6 +559,23 @@ async def test_section_draft_version_conflict(tmp_path: Path) -> None:
     assert detail.status_code == 200
     assert detail.json()["section_drafts"] == {"sec_1": "Final 2"}
     assert detail.json()["section_versions"] == {"sec_1": 2}
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_missing_section_returns_not_found(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.patch(
+            f"/api/v1/projects/{project_id}/sections/missing_section",
+            json={"content": "Teks", "version": 0},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["error_code"] == "NOT_FOUND"
     await engine.dispose()
 
 

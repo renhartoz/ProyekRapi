@@ -48,7 +48,7 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 }
 ```
 
-`202` berarti proyek dan job sudah tercatat; respons **tidak** menunggu pipeline selesai. `text_notes` wajib berisi teks (belum ada input audio di alur async); nilai kosong mengembalikan `400 MISSING_CONTEXT` sebelum kuota dipakai atau job di-dispatch. Deduplikasi hanya memakai `Idempotency-Key`; replay key yang sama mengembalikan job yang sama, dan job `QUEUED` yang belum pernah ter-dispatch akan dikirim ulang. Bila dispatch ke worker gagal, backend menandai job `FAILED` non-retryable, mengembalikan kuota, dan merespons `503 INTERNAL_SERVER_ERROR` dengan pesan aman. Di development/test job dijalankan in-process; di production event `proyekrapi/job.requested` dikirim ke Inngest dan `INNGEST_EVENT_KEY` serta `INNGEST_SIGNING_KEY` wajib diisi.
+`202` berarti proyek dan job sudah tercatat; respons **tidak** menunggu pipeline selesai. `text_notes` wajib berisi teks (belum ada input audio di alur async); nilai kosong mengembalikan `400 MISSING_CONTEXT` sebelum kuota dipakai atau job di-dispatch. Deduplikasi hanya memakai `Idempotency-Key`; replay key yang sama mengembalikan job yang sama, dan job `QUEUED` yang belum pernah ter-dispatch akan dikirim ulang. Bila dispatch ke worker gagal, backend menandai job `FAILED` non-retryable, mengembalikan kuota, dan merespons `503 INTERNAL_SERVER_ERROR` dengan pesan aman. Kegagalan async terminal (`retryable=false`, termasuk `JOB_TIMEOUT`) juga mengembalikan unit proyek dengan menghapus tepat satu `usage_event_id` yang tersimpan di `job.payload`; refund bersifat idempoten sehingga percobaan ulang tidak memotong kuota dua kali. Kegagalan transien yang masih akan di-retry tidak me-refund agar retry yang sukses tidak menjadi gratis. Setiap job dibatasi `JOB_MAX_SECONDS` (default `180`); Inngest diberi timeout sedikit lebih panjang sebagai jaring pengaman, dan checkpoint per-tahap penuh baru direncanakan untuk Phase 3. Di development/test job dijalankan in-process; di production event `proyekrapi/job.requested` dikirim ke Inngest dan `INNGEST_EVENT_KEY` serta `INNGEST_SIGNING_KEY` wajib diisi.
 
 #### B. Status Job
 
@@ -70,11 +70,12 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 ```
 
 * `status`: `QUEUED`, `RUNNING`, `COMPLETED`, atau `FAILED`.
-* `step`: `QUEUED`, `SCANNING`, `FILTERING`, `TRANSCRIBING`, `EMBEDDING`, `RETRIEVING`, `GENERATING_README`, `GENERATING_SECTIONS`, `VERIFYING`, `PERSISTING`, `COMPLETED`, atau `FAILED`.
+* `step`: `QUEUED`, `SCANNING`, `TRANSCRIBING`, `FILTERING`, `EMBEDDING`, `RETRIEVING`, `GENERATING_README`, `GENERATING_SECTIONS`, `VERIFYING`, `PERSISTING`, `COMPLETED`, atau `FAILED`. Urutan ini mengikuti eksekusi pipeline: `TRANSCRIBING` hanya muncul bila ada audio dan berjalan bersamaan dengan ekstraksi repositori sebelum `FILTERING`.
 * `progress`: bilangan bulat `0`–`100`.
-* `error_code`/`message`: terisi saat `status` `FAILED`.
+* `error_code`/`message`: terisi saat `status` `FAILED`. Kegagalan yang tidak dapat diulang (4xx deterministik atau batas waktu) memakai `retryable=false`; `JOB_TIMEOUT` menandai job yang melewati `JOB_MAX_SECONDS` (default 180 detik).
 * `result_available`: `true` bila hasil proyek sudah dapat diambil melalui detail proyek.
 * Job berstatus terminal (`COMPLETED`/`FAILED`) tidak berubah lagi; polling boleh dihentikan.
+* Status/step tak dikenal di database dikoersi ke `QUEUED` dan dicatat sebagai warning log agar data lama tidak memutus polling.
 
 #### C. Daftar & Detail Proyek
 
@@ -91,12 +92,15 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
       "repo_url": "https://github.com/user/repo",
       "template_type": "GEMASTIK",
       "status": "COMPLETED",
-      "updated_at": "2026-12-12T12:00:00Z"
+      "updated_at": "2026-12-12T12:00:00Z",
+      "job_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
     }
   ],
   "total": 1
 }
 ```
+
+`job_id` adalah id job terbaru untuk proyek tersebut (atau `null` bila belum ada). Klien memakainya untuk melanjutkan polling ketika halaman dimuat ulang: bila baris riwayat berstatus `QUEUED`/`RUNNING` dan `job_id` tersedia, panggil `GET /api/v1/jobs/{job_id}` sampai terminal, tampilkan progres, lalu ambil detail proyek. Baris tanpa `job_id` yang belum selesai tidak boleh langsung dibuka sebagai workspace.
 
 * **Method & URL:** `GET /api/v1/projects/{project_id}`
 
@@ -129,9 +133,12 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
   "section_drafts": { "sec_1": "Draf bagian" },
   "section_versions": { "sec_1": 2 },
   "readme_draft": "# ProyekRapi AI",
+  "readme_version": 4,
   "metrics": { "duration_ms": 9000 }
 }
 ```
+
+`readme_draft` mengembalikan draf README yang tersimpan; bila belum pernah disimpan, nilainya jatuh ke `result.outputs.technical_readme`. `readme_version` adalah versi optimistis untuk `PATCH` README berikutnya (default `0`).
 
 `section_versions` berisi versi draf yang sedang tersimpan di server untuk setiap `section_id`. Klien wajib menyemainya saat membuka proyek (atau dari cache detail) dan memakai versi tersebut pada setiap `PATCH` draf, lalu memperbaruinya dari respons simpan. Bila server membalas `409`, klien mengambil detail terbaru untuk membaca versi baru, memperbarui versi bagian yang konflik saja, lalu mencoba menyimpan sekali lagi tanpa membuang teks yang sedang diketik pengguna. Bila percobaan kedua tetap konflik, tampilkan pemberitahuan aman dan pertahankan teks editor.
 
@@ -154,9 +161,28 @@ Selama job belum selesai atau bila proyek belum memiliki hasil, detail proyek me
 { "section_id": "sec_1", "content": "Teks final setelah disunting", "version": 3 }
 ```
 
-Server menyimpan konten lalu menaikkan `version` sebanyak satu; respons berisi versi baru yang harus dipakai klien untuk penyimpanan berikutnya.
+Server menyimpan konten lalu menaikkan `version` sebanyak satu; respons berisi versi baru yang harus dipakai klien untuk penyimpanan berikutnya. `section_id` yang tidak ada pada proyek membalas `404 NOT_FOUND`; hanya versi yang sudah usang yang membalas `409 CONFLICT`.
 
-#### E. Ekspor Proyek
+#### E. Simpan Draf README
+
+* **Method & URL:** `PATCH /api/v1/projects/{project_id}/readme`
+* **Content-Type:** `application/json`
+
+```
+{ "content": "# README teknis terbaru", "version": 4 }
+```
+
+`version` adalah `readme_version` yang dipegang klien. Backend memperbarui secara kondisional dan menaikkan `readme_version` satu langkah; versi usang membalas `409 CONFLICT`. Proyek milik pengguna lain atau tidak ada membalas `404 NOT_FOUND`.
+
+**Response Sukses (`200 OK`):**
+
+```
+{ "content": "# README teknis terbaru", "version": 5 }
+```
+
+Frontend menyemai versi README dari detail proyek (atau cache detail), menyimpan otomatis dengan debounce, dan saat menerima `409` memuat detail sekali untuk mengambil versi terbaru, mempertahankan teks pengguna, lalu mencoba sekali lagi.
+
+#### F. Ekspor Proyek
 
 * **Method & URL:** `POST /api/v1/projects/{project_id}/exports`
 * **Content-Type:** `application/json`
@@ -348,7 +374,7 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 | `AUTH_MODE` | `dev` | `dev` untuk melewati autentikasi Clerk di lokal, `clerk` untuk produksi. |
 | `DATABASE_URL` | *(kosong)* | URL Neon untuk runtime: `postgresql+asyncpg://user:pass@host/db?ssl=require`. asyncpg memakai parameter `ssl`, bukan `sslmode`; backend menerjemahkan `sslmode` lama ke `ssl` dan mempertahankan parameter query lain. |
 | `DATABASE_DIRECT_URL` | *(kosong)* | URL Neon langsung (non-pooled) untuk `alembic upgrade head`: `postgresql://user:pass@host/db?sslmode=require`. Alembic memakai driver sinkron psycopg 3. |
-| `VECTOR_STORE` | `postgres` | `postgres` atau `chroma`. `postgres` menyimpan embedding di tabel `document_chunks` (pgvector, `vector(768)`); `chroma` hanya untuk lokal. Pada `ENVIRONMENT=production`, wajib `postgres` dan `EMBEDDING_PROVIDER` wajib `gemini` (ONNX 384 dimensi tidak cocok dengan kolom 768). |
+| `VECTOR_STORE` | `postgres` | `postgres` atau `chroma`. `postgres` menyimpan embedding di tabel `document_chunks` (pgvector, `vector(768)`); `chroma` hanya untuk lokal. `postgres` **wajib** dipasangkan dengan `EMBEDDING_PROVIDER=gemini`; kombinasi `postgres` + `chroma_onnx` ditolak saat `build_vector_store`/startup karena dimensinya tidak cocok. Pada `ENVIRONMENT=production`, `VECTOR_STORE` wajib `postgres` dan `EMBEDDING_PROVIDER` wajib `gemini`. Query pgvector mengambil kandidat berlebih (`top_k * 8`, maksimum 200) lalu memotong ke `top_k` agar chunk job lain tidak menghabiskan hasil. |
 | `EXPORT_STORAGE` | `local` | `local`, `r2`, atau `vercel_blob`. Mode `r2` memakai kunci `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, dan `R2_ENDPOINT`; mode `local` menyimpan ke `EXPORT_DIR` per direktori pengguna. Pada `ENVIRONMENT=production`, wajib `r2` — mode `local` dan `vercel_blob` membuat backend gagal menyala (*fail-fast*). |
 | `SENTRY_DSN` | *(kosong)* | DSN Sentry opsional. Saat kosong, backend dan frontend tidak menginisialisasi Sentry. |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | Sampel performance Sentry (0.0–1.0). |
@@ -413,6 +439,8 @@ Agar fitur **Hybrid Guardrails** terlihat menonjol saat demo:
    * Jika `mode === "AUTOMATE"` (`> 90%`): Tampilkan badge hijau **"Terverifikasi Otomatis"**.
 
    * Jika `mode === "AUGMENT"` (`70% - 90%`): Beri border kuning pada *textarea* bagian tersebut dan tampilkan pesan dari `review_note` sebagai panduan revisi pengguna.
+
+3. **Klarifikasi di mode API:** tombol **"Kirim klarifikasi & generate ulang"** dinonaktifkan dan diganti pemberitahuan bahwa regenerasi akan menjadi pekerjaan asinkron pada fase berikutnya. Frontend mode API **tidak** boleh memanggil endpoint legacy `POST /projects/generate` untuk regenerasi; pengguna menyunting draf langsung. Alur demo/mock tetap menampilkan pesan demo dan tidak memanggil backend.
 
 ## 4. Checklist Integrasi (Milestone Sinkronisasi)
 

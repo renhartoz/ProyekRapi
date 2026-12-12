@@ -1,3 +1,4 @@
+import logging
 import uuid
 from typing import Annotated
 
@@ -10,6 +11,8 @@ from app.core.exceptions import AppError, ErrorCode
 from app.db.repositories import JobRepository
 from app.schemas.projects import JobStatus, JobStatusResponse, JobStep
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 
@@ -17,6 +20,7 @@ def _job_status(value: str) -> JobStatus:
     try:
         return JobStatus(value)
     except ValueError:
+        logger.warning("Coercing unknown job status to QUEUED: %r", value)
         return JobStatus.QUEUED
 
 
@@ -24,6 +28,7 @@ def _job_step(value: str) -> JobStep:
     try:
         return JobStep(value)
     except ValueError:
+        logger.warning("Coercing unknown job step to QUEUED: %r", value)
         return JobStep.QUEUED
 
 

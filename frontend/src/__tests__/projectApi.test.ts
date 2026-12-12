@@ -10,6 +10,7 @@ import {
   getProject,
   isMockApi,
   listProjects,
+  saveReadmeDraft,
   saveSectionDraft,
 } from '../services/projectApi'
 import type { ApiErrorCode } from '../types'
@@ -563,6 +564,7 @@ describe('projectApi async flow', () => {
       template_type: 'GEMASTIK',
       status: 'COMPLETED',
       updated_at: '2026-12-12T10:00:00Z',
+      job_id: null,
     }
     const fetchMock = vi
       .fn()
@@ -580,6 +582,7 @@ describe('projectApi async flow', () => {
             section_drafts: { sec_1: 'Draf' },
             section_versions: { sec_1: 2 },
             readme_draft: '# README',
+            readme_version: 4,
             metrics: null,
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -595,6 +598,7 @@ describe('projectApi async flow', () => {
     expect(detail.section_drafts).toEqual({ sec_1: 'Draf' })
     expect(detail.section_versions).toEqual({ sec_1: 2 })
     expect(detail.readme_draft).toBe('# README')
+    expect(detail.readme_version).toBe(4)
     expect(detail.metrics).toBeNull()
 
     const [listUrl] = fetchMock.mock.calls[0] as [string, RequestInit]
@@ -638,6 +642,43 @@ describe('projectApi async flow', () => {
       status: 409,
       errorCode: 'CONFLICT',
       message: 'Draf sudah diperbarui di server. Muat ulang draf terbaru sebelum menyimpan.',
+    })
+  })
+
+  it('saves the README draft with version and maps 409 conflicts', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ content: '# README baru', version: 3 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error_code: 'CONFLICT',
+            message: 'README version conflict. Reload the latest draft.',
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(saveReadmeDraft('project-1', '# README baru', 2)).resolves.toEqual({
+      content: '# README baru',
+      version: 3,
+    })
+
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('http://localhost:8000/api/v1/projects/project-1/readme')
+    expect(requestInit.method).toBe('PATCH')
+    expect(JSON.parse(String(requestInit.body))).toEqual({ content: '# README baru', version: 2 })
+
+    await expect(saveReadmeDraft('project-1', '# README usang', 2)).rejects.toMatchObject({
+      status: 409,
+      errorCode: 'CONFLICT',
+      message: 'README sudah diperbarui di server. Muat ulang draf terbaru sebelum menyimpan.',
     })
   })
 

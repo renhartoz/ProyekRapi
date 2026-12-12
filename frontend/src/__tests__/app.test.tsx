@@ -343,7 +343,7 @@ describe('App end-to-end state coordination', () => {
     expect(host.querySelector('.toast')?.textContent).toContain('Dokumen final siap diunduh.')
   })
 
-  it('regenerates NEEDS_INPUT clarification via /projects/generate preserving active job context', async () => {
+  it('disables clarification regeneration in API mode without calling the legacy route', async () => {
     const initialResponse = createSampleProjectResult({
       job_id: 'job_clarify_1',
       status: 'COMPLETED',
@@ -370,25 +370,6 @@ describe('App end-to-end state coordination', () => {
       },
     })
 
-    const updatedResponse = {
-      ...initialResponse,
-      overall_confidence: 92,
-      autonomy_mode: 'AUTOMATE',
-      outputs: {
-        technical_readme: '# Clarify Repo',
-        business_sections: [
-          {
-            section_id: 'sec_1',
-            title: '1. Executive Summary',
-            content: 'Target pengguna adalah tim engineering internal.',
-            confidence_score: 94,
-            mode: 'AUTOMATE',
-            review_note: null,
-          },
-        ],
-      },
-    }
-
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.endsWith('/projects') && init?.method === 'POST') {
@@ -403,9 +384,6 @@ describe('App end-to-end state coordination', () => {
           title: 'app',
           repoUrl: 'https://github.com/org/app',
         })
-      }
-      if (url.endsWith('/projects/generate')) {
-        return jsonResponse(updatedResponse)
       }
       return new Response('{}', { status: 404 })
     })
@@ -431,25 +409,20 @@ describe('App end-to-end state coordination', () => {
       setInputValue(clarificationInput, 'Pengguna utama adalah tim engineering internal.')
     })
 
+    const submitButton = host.querySelector('.clarification-submit') as HTMLButtonElement
+    expect(submitButton.disabled).toBe(true)
+    expect(host.querySelector('.clarification-async-notice')?.textContent).toContain(
+      'pekerjaan asinkron',
+    )
+
     await act(async () => {
-      ;(host.querySelector('.clarification-submit') as HTMLButtonElement).click()
+      submitButton.click()
       await Promise.resolve()
     })
 
-    const generateCall = fetchMock.mock.calls.find(([input]) =>
-      String(input).endsWith('/projects/generate'),
-    )
-    expect(generateCall).toBeDefined()
-    const secondBody = generateCall?.[1]?.body as FormData
-    expect(secondBody.get('repo_url')).toBe('https://github.com/org/app')
-    expect(secondBody.get('allowed_folders')).toBe('src, app')
-    expect(String(secondBody.get('text_notes'))).toContain('Konteks dasar.')
-    expect(String(secondBody.get('text_notes'))).toContain(
-      'Pengguna utama adalah tim engineering internal.',
-    )
-    expect(host.querySelector('.score-badge.automate')?.textContent).toContain(
-      'Terverifikasi otomatis',
-    )
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input).endsWith('/projects/generate')),
+    ).toBe(false)
   })
 
   it('shows mode-banner in CreateProjectView when VITE_API_MODE is mock', async () => {
@@ -536,7 +509,7 @@ describe('App end-to-end state coordination', () => {
     expect(host.querySelector('.form-error')?.textContent).toContain('Repositori tidak ditemukan.')
   })
 
-  it('disables export-button while clarification is pending and disables clarification-submit while export is pending', async () => {
+  it('keeps clarification disabled in API mode while export can still run', async () => {
     const initialResponse = createSampleProjectResult({
       job_id: 'job_mutual_1',
       outputs: {
@@ -553,24 +526,7 @@ describe('App end-to-end state coordination', () => {
         ],
       },
     })
-    const updatedResponse = createSampleProjectResult({
-      job_id: 'job_mutual_2',
-      outputs: {
-        technical_readme: '# Mutual Repo',
-        business_sections: [
-          {
-            section_id: 'sec_1',
-            title: 'Bab 1: Ringkasan',
-            content: 'Ringkasan awal perlu dilengkapi.',
-            confidence_score: 65,
-            mode: 'NEEDS_INPUT',
-            review_note: 'Masih perlu sedikit tambahan.',
-          },
-        ],
-      },
-    })
 
-    let resolveClarification!: (value: Response) => void
     let resolveExport!: (value: Response) => void
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
@@ -588,11 +544,6 @@ describe('App end-to-end state coordination', () => {
             repoUrl: 'https://github.com/org/mutual',
           }),
         )
-      }
-      if (url.endsWith('/projects/generate')) {
-        return new Promise<Response>((resolve) => {
-          resolveClarification = resolve
-        })
       }
       if (url.endsWith('/projects/export')) {
         return new Promise<Response>((resolve) => {
@@ -631,41 +582,14 @@ describe('App end-to-end state coordination', () => {
 
     act(() => {
       setInputValue(
-        host.querySelector('#clarification-sec_1') as HTMLTextAreaElement,
-        'Klarifikasi pertama.',
-      )
-    })
-
-    act(() => {
-      ;(host.querySelector('.clarification-submit') as HTMLButtonElement).click()
-    })
-
-    expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(true)
-    expect((host.querySelector('.clarification-submit') as HTMLButtonElement).disabled).toBe(true)
-
-    await act(async () => {
-      resolveClarification(
-        new Response(JSON.stringify(updatedResponse), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      )
-      await Promise.resolve()
-    })
-
-    act(() => {
-      setInputValue(
         host.querySelector('textarea.augment-editor') as HTMLTextAreaElement,
         'Ringkasan sudah dilengkapi secara manual.',
       )
-      setInputValue(
-        host.querySelector('#clarification-sec_1') as HTMLTextAreaElement,
-        'Klarifikasi siap kirim.',
-      )
     })
 
+    const clarificationSubmit = host.querySelector('.clarification-submit') as HTMLButtonElement
+    expect(clarificationSubmit.disabled).toBe(true)
     expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
-    expect((host.querySelector('.clarification-submit') as HTMLButtonElement).disabled).toBe(false)
 
     vi.useFakeTimers()
     try {
@@ -674,7 +598,6 @@ describe('App end-to-end state coordination', () => {
       })
 
       expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(true)
-      expect((host.querySelector('.clarification-submit') as HTMLButtonElement).disabled).toBe(true)
 
       await act(async () => {
         resolveExport(
@@ -703,165 +626,6 @@ describe('App end-to-end state coordination', () => {
     }
 
     expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
-    expect((host.querySelector('.clarification-submit') as HTMLButtonElement).disabled).toBe(false)
-  })
-
-  it('discards stale clarification response when switching to another project from History', async () => {
-    const projectAResponse = createSampleProjectResult({
-      job_id: 'job_project_a',
-      outputs: {
-        technical_readme: '# Project A',
-        business_sections: [
-          {
-            section_id: 'sec_a',
-            title: 'Bab 1: Proyek A',
-            content: 'Konten asli Proyek A.',
-            confidence_score: 95,
-            mode: 'AUTOMATE',
-            review_note: null,
-          },
-        ],
-      },
-    })
-    const projectBResponse = createSampleProjectResult({
-      job_id: 'job_project_b',
-      outputs: {
-        technical_readme: '# Project B',
-        business_sections: [
-          {
-            section_id: 'sec_b',
-            title: 'Bab 1: Proyek B',
-            content: 'Perlu klarifikasi Proyek B.',
-            confidence_score: 55,
-            mode: 'NEEDS_INPUT',
-            review_note: 'Tambahkan info Proyek B.',
-          },
-        ],
-      },
-    })
-    const staleBUpdateResponse = createSampleProjectResult({
-      job_id: 'job_project_b',
-      outputs: {
-        technical_readme: '# Project B Updated',
-        business_sections: [
-          {
-            section_id: 'sec_b',
-            title: 'Bab 1: Proyek B',
-            content: 'Konten usang dari klarifikasi B.',
-            confidence_score: 96,
-            mode: 'AUTOMATE',
-            review_note: null,
-          },
-        ],
-      },
-    })
-
-    let resolveStaleClarification!: (value: Response) => void
-    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url.endsWith('/projects') && init?.method === 'POST') {
-        const project = String(init.body).includes('project-b') ? 'b' : 'a'
-        return Promise.resolve(
-          asyncCreateResponse(`job_project_${project}`, `project_${project}_id`),
-        )
-      }
-      if (url.endsWith('/jobs/job_project_a')) {
-        return Promise.resolve(asyncJobResponse('job_project_a', 'project_a_id'))
-      }
-      if (url.endsWith('/jobs/job_project_b')) {
-        return Promise.resolve(asyncJobResponse('job_project_b', 'project_b_id'))
-      }
-      if (url.endsWith('/projects/project_a_id')) {
-        return Promise.resolve(
-          asyncDetailResponse(projectAResponse, {
-            projectId: 'project_a_id',
-            title: 'project-a',
-            repoUrl: 'https://github.com/org/project-a',
-          }),
-        )
-      }
-      if (url.endsWith('/projects/project_b_id')) {
-        return Promise.resolve(
-          asyncDetailResponse(projectBResponse, {
-            projectId: 'project_b_id',
-            title: 'project-b',
-            repoUrl: 'https://github.com/org/project-b',
-          }),
-        )
-      }
-      return new Promise<Response>((resolve) => {
-        resolveStaleClarification = resolve
-      })
-    })
-    vi.stubGlobal('fetch', fetchMock)
-
-    const host = mount(<App />)
-    act(() => {
-      findSidebarItem(host, 'Buat Dokumen').click()
-    })
-
-    act(() => {
-      setInputValue(
-        host.querySelector('#repo') as HTMLInputElement,
-        'https://github.com/org/project-a',
-      )
-      setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan A')
-    })
-    await submitGeneration(host)
-
-    act(() => {
-      findSidebarItem(host, 'Buat Dokumen').click()
-    })
-    act(() => {
-      setInputValue(
-        host.querySelector('#repo') as HTMLInputElement,
-        'https://github.com/org/project-b',
-      )
-      setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan B')
-    })
-    await submitGeneration(host)
-
-    expect(host.querySelector('.section-nav strong')?.textContent).toBe('Proyek B')
-
-    act(() => {
-      setInputValue(
-        host.querySelector('#clarification-sec_b') as HTMLTextAreaElement,
-        'Klarifikasi Proyek B.',
-      )
-    })
-    act(() => {
-      ;(host.querySelector('.clarification-submit') as HTMLButtonElement).click()
-    })
-
-    act(() => {
-      findSidebarItem(host, 'Riwayat').click()
-    })
-
-    const projectARow = Array.from(host.querySelectorAll('[role="button"]')).find((element) =>
-      element.getAttribute('aria-label')?.includes('project-a'),
-    ) as HTMLElement
-    act(() => {
-      projectARow.click()
-    })
-
-    expect(host.querySelector('.section-nav strong')?.textContent).toBe('Proyek A')
-    expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
-
-    await act(async () => {
-      resolveStaleClarification(
-        new Response(JSON.stringify(staleBUpdateResponse), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      )
-      await Promise.resolve()
-    })
-
-    expect(host.querySelector('.section-nav strong')?.textContent).toBe('Proyek A')
-    expect((host.querySelector('textarea.normal-editor') as HTMLTextAreaElement).value).toBe(
-      'Konten asli Proyek A.',
-    )
-    expect(host.querySelector('.toast')).toBeNull()
   })
 
   it('stops acquired MediaStream tracks when unmounted while getUserMedia is pending', async () => {

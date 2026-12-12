@@ -49,6 +49,7 @@ export interface WorkspaceViewProps {
   onSectionDraftChange: (sectionId: string, value: string) => void
   onClarificationDraftChange: (sectionId: string, value: string) => void
   onReadmeChange: (value: string) => void
+  isApiMode: boolean
   onToggleSafeFiles: () => void
   onExport: () => void
   onRegenerateWithClarification: (sectionId: string, clarification: string) => void
@@ -80,6 +81,7 @@ export function WorkspaceView({
   onSectionDraftChange,
   onClarificationDraftChange,
   onReadmeChange,
+  isApiMode,
   onToggleSafeFiles,
   onExport,
   onRegenerateWithClarification,
@@ -229,6 +231,7 @@ export function WorkspaceView({
               isExporting={isExporting}
               isSubmittingClarification={isSubmittingClarification}
               isMockApi={isMockApi}
+              isApiMode={isApiMode}
               onTabChange={onTabChange}
               onSectionSelect={onSectionSelect}
               onSectionDraftChange={onSectionDraftChange}
