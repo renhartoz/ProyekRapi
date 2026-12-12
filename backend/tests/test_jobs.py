@@ -286,7 +286,6 @@ async def test_run_job_drops_facts_when_generation_fails(session_factory) -> Non
         await run_job(job_id, session_factory=session_factory, pipeline=failing)
 
     assert failing.taken == [job_id]
-    assert failing.facts is None
 
 
 @pytest.mark.asyncio

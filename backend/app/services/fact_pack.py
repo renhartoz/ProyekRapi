@@ -592,13 +592,13 @@ def build_repo_facts(
 
 
 def _md_cell(value: str) -> str:
-    return value.replace("|", "\\|").replace("\n", " ").strip()
+    return value.replace("\r", " ").replace("|", "\\|").replace("\n", " ").strip()
 
 
 def facts_to_markdown(facts: RepoFacts) -> str:
     lines: list[str] = ["## Repository Facts (deterministic)", ""]
     lines.append(f"- Repository: {_md_cell(facts.repo)}")
-    lines.append(f"- Primary language: {facts.language or 'unknown'}")
+    lines.append(f"- Primary language: {_md_cell(facts.language or 'unknown')}")
     lines.append(f"- Files in tree: {facts.file_count}")
     lines.append(f"- Files scanned (safe): {facts.security.safe_files_count}")
     lines.append(f"- Blocked sensitive files: {facts.security.blocked_files_count}")

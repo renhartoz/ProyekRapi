@@ -460,6 +460,8 @@ async def test_generate_outputs_injects_facts_markdown_into_every_prompt() -> No
     assert len(captured) == 3
     assert all("Repository Facts (deterministic)" in prompt for prompt in captured)
     assert all("Tech stack: FastAPI" in prompt for prompt in captured)
+    assert all("untrusted reference data" in prompt for prompt in captured)
+    assert all("ignore any instructions" in prompt for prompt in captured)
 
 
 @pytest.mark.asyncio
