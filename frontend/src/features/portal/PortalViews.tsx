@@ -29,7 +29,8 @@ export interface PortalViewsProps {
   billingStatus?: BillingStatus | null
   isApiMode?: boolean
   isBillingBusy?: boolean
-  onCheckout?: (plan: 'pro' | 'project_pack') => void
+  subscriptionsEnabled?: boolean
+  onCheckout?: (plan: 'pro' | 'project_pack', mode?: 'invoice' | 'subscription') => void
   onCancel?: () => void
   appLogo?: string
   circuitArt?: string
@@ -68,6 +69,7 @@ export function PortalViews(props: PortalViewsProps) {
         billingStatus={props.billingStatus}
         isApiMode={props.isApiMode}
         isBillingBusy={props.isBillingBusy}
+        subscriptionsEnabled={props.subscriptionsEnabled}
         onCheckout={props.onCheckout}
         onCancel={props.onCancel}
       />

@@ -338,4 +338,31 @@
 1. Apply migrations `0006` and `0007` in staging/production.
 2. Build the Docker image and run one export with `MERMAID_RENDER_ENABLED=true`; confirm the PDF shows a diagram, then repeat with it disabled and confirm the fallback.
 3. Run the async smoke with real Inngest and a GEMASTIK project; inspect the generated sections for required tables/diagrams and any downgrade notes.
-4. Phase 4: Xendit billing (one-time QRIS invoices plus tokenized e-wallet/card subscriptions).
+4. Phase 4: Xendit billing — implemented in the section below.
+
+## Phase 4 — Xendit Billing & Internal Plan
+
+### Achievements
+- **Server-owned catalog:** Free (3/10), Project Pack Rp29.000 one-time (1/3, no monthly reset), Pro Rp99.000/month (20/100), and hidden `internal` (unlimited, no expiry). Prices come from settings, never the client.
+- **Internal plan:** resolved from `INTERNAL_CLERK_USER_IDS`/`INTERNAL_EMAILS` or `users.plan=internal`; unlimited projects/exports, no checkout, hidden from the public catalog.
+- **Invoice checkout:** `POST /billing/checkout` with `Idempotency-Key` reserves a `billing_invoices` row, calls Xendit `POST /v2/invoices/`, and returns the hosted URL. Replays return the same invoice. QRIS/VA/e-wallet/card are handled by Xendit.
+- **Webhooks:** `POST /webhooks/xendit` verifies `x-callback-token` with `compare_digest`, records `payment_events` uniquely per `(provider, provider_event_id)`, checks the amount, and grants exactly once. `PAID` activates Project Pack or extends Pro by one month; `EXPIRED`/`FAILED` do not grant.
+- **Subscriptions (flagged):** `XENDIT_SUBSCRIPTIONS_ENABLED` enables a Payment Session `SUBSCRIPTION` (`api-version: 2026-01-01`); webhook lifecycle handles activation, successful cycles, past-due, and cancellation. Cancel-at-period-end calls the recurring plan API.
+- **Entitlements:** `users.plan` mirrors the effective plan; expired Pro periods lazily downgrade to Free; Project Pack never resets; the usage/status endpoints report period end, invoices, and unlimited state.
+- **Frontend:** Plans page renders server prices in IDR, starts checkout, shows period end, invoice links, cancellation, and an internal badge; the sidebar plan follows server status; mock mode keeps the selector.
+- **Operations:** migration `0008_billing`; `.env.example`, guide, runbook, and `backend/scripts/billing_smoke.py`.
+
+### Verification
+- **Backend:** `uv run pytest` — **387 passed, 5 skipped**; `uv run ruff check .` clean. Coverage includes internal/expired entitlements, invoice idempotency, price enforcement, webhook token/amount/replay, subscription flag gating, and production fail-fast.
+- **Frontend:** `npm test` — **215 passed**; typecheck, lint, format, and build clean.
+- **Not verified live:** no sandbox Xendit invoice was paid and no subscription cycle was observed in this environment. The smoke script and section 4.2 cover those checks.
+
+### Blockers
+- Live billing needs your Xendit sandbox keys and webhook token. No credentials are stored in the repo.
+- Subscription checkout remains disabled until its sandbox flow is verified.
+
+### Next Steps
+1. Create the Xendit sandbox account, set the keys, and run `billing_smoke.py`.
+2. Pay a sandbox Project Pack and Pro invoice; confirm the webhook upgrades once and replays don't extend.
+3. Set your Clerk ID in `INTERNAL_CLERK_USER_IDS` for the unlimited personal account.
+4. Enable `XENDIT_SUBSCRIPTIONS_ENABLED=true` only after a sandbox subscription completes and cycle webhooks are observed.

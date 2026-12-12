@@ -36,7 +36,8 @@ export interface PlansViewProps {
   billingStatus?: BillingStatus | null
   isApiMode?: boolean
   isBillingBusy?: boolean
-  onCheckout?: (plan: 'pro' | 'project_pack') => void
+  subscriptionsEnabled?: boolean
+  onCheckout?: (plan: 'pro' | 'project_pack', mode?: 'invoice' | 'subscription') => void
   onCancel?: () => void
   onNavigate: (page: Page) => void
   onThemeChange: (theme: Theme) => void
@@ -129,6 +130,7 @@ export function PlansView({
   billingStatus = null,
   isApiMode = false,
   isBillingBusy = false,
+  subscriptionsEnabled = false,
   onCheckout,
   onCancel,
   onNavigate,
@@ -263,14 +265,25 @@ export function PlansView({
                           Paket aktif
                         </Badge>
                       ) : (
-                        <Button
-                          className="self-start"
-                          disabled={isBillingBusy || isInternal}
-                          onClick={() => onCheckout?.(plan.plan as 'pro' | 'project_pack')}
-                        >
-                          {plan.plan === 'pro' ? 'Langganan sekarang' : 'Beli paket'}
-                          <ArrowRight aria-hidden="true" />
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            className="self-start"
+                            disabled={isBillingBusy || isInternal}
+                            onClick={() => onCheckout?.(plan.plan as 'pro' | 'project_pack')}
+                          >
+                            {plan.plan === 'pro' ? 'Langganan sekarang' : 'Beli paket'}
+                            <ArrowRight aria-hidden="true" />
+                          </Button>
+                          {plan.plan === 'pro' && subscriptionsEnabled && (
+                            <Button
+                              variant="outline"
+                              disabled={isBillingBusy || isInternal}
+                              onClick={() => onCheckout?.('pro', 'subscription')}
+                            >
+                              Langganan otomatis
+                            </Button>
+                          )}
+                        </div>
                       )}
                     </CardContent>
                   </Card>

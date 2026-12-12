@@ -236,6 +236,7 @@ function App() {
   const [selectedPlan, setSelectedPlan] = useState<Plan>('project')
   const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([])
   const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null)
+  const [subscriptionsEnabled, setSubscriptionsEnabled] = useState(false)
   const [isBillingBusy, setIsBillingBusy] = useState(false)
   const [profileName, setProfileName] = useState('Pengguna ProyekRapi')
   const [profileEmail, setProfileEmail] = useState('pengguna@email.com')
@@ -259,6 +260,7 @@ function App() {
       .then(([plans, status]) => {
         if (cancelled) return
         setBillingPlans(plans.items)
+        setSubscriptionsEnabled(plans.subscriptions_enabled)
         setBillingStatus(status)
       })
       .catch(() => {})
@@ -275,11 +277,14 @@ function App() {
     }
   }
 
-  const handleCheckout = async (plan: 'pro' | 'project_pack') => {
+  const handleCheckout = async (
+    plan: 'pro' | 'project_pack',
+    mode: 'invoice' | 'subscription' = 'invoice',
+  ) => {
     setIsBillingBusy(true)
     setNotice('')
     try {
-      const result = await startCheckout(plan, 'invoice', createIdempotencyKey())
+      const result = await startCheckout(plan, mode, createIdempotencyKey())
       window.location.assign(result.invoice_url)
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Checkout tidak dapat dimulai. Coba lagi.')
@@ -1335,7 +1340,8 @@ function App() {
       billingStatus={billingStatus}
       isApiMode={!isMockApi}
       isBillingBusy={isBillingBusy}
-      onCheckout={(plan) => void handleCheckout(plan)}
+      subscriptionsEnabled={subscriptionsEnabled}
+      onCheckout={(plan, mode) => void handleCheckout(plan, mode)}
       onCancel={() => void handleCancelSubscription()}
       profileName={profileName}
       profileEmail={profileEmail}

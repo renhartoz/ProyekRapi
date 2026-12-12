@@ -232,6 +232,7 @@ export interface BillingPlansResult {
   items: BillingPlan[]
   current_plan: BillingPlanId
   internal: boolean
+  subscriptions_enabled: boolean
 }
 
 export interface AppNotification {

@@ -8,9 +8,9 @@ and CI.
 Phase 3 adds deterministic repository facts, user-provided business metrics, required
 table/Mermaid artifacts, client-side preview, and Mermaid rendering in PDF exports.
 
-Billing (Xendit) and Phase 4 collaboration features are **not** part of Phase 3.
-Xendit keys are reserved for Phase 4; project collaboration, invitations, and billing
-flows are not claimed as delivered by this runbook.
+Phase 4 adds Xendit billing: server-owned plan catalog, invoice checkout, webhook
+entitlements, an internal unlimited plan, and a flag-gated subscription flow.
+Collaboration/invitations are still out of scope.
 
 ---
 
@@ -170,12 +170,12 @@ paths require `DATABASE_URL`; without it the async create and vector calls fail 
 safe `500 INTERNAL_SERVER_ERROR` and no job is persisted or dispatched. Production always
 uses `InngestDispatcher`.
 
-### 1.7 Xendit (billing — Phase 4, reserved)
+### 1.7 Xendit (billing)
 
-Do **not** implement billing in Phase 2. The schema already includes `subscriptions`
-and `payment_events` tables with a `xendit` provider default, but there are **no
-Xendit environment variables** required in Phase 2. Phase 4 will add Xendit API keys
-and the invoice/webhook flow; reserve these keys then, not now.
+See section 4.2 for the full setup. Billing is optional: leave `BILLING_ENABLED=false`
+when you only need the internal plan or local development. With billing enabled,
+production requires the secret key, webhook token, non-localhost redirect URLs, and
+positive prices (fail-fast at startup).
 
 ---
 
@@ -435,6 +435,40 @@ Verify in staging:
    still succeeds with a readable code block and note.
 4. Check `GET /api/v1/health` and `GET /api/v1/health/vector` after the migration; the
    new columns do not change their contract.
+
+### 4.2 Xendit billing (Phase 4)
+
+1. Create a Xendit account, start in **test mode**, and generate a secret API key with
+   invoice write access.
+2. Copy the **Webhook verification token** from Settings → Developers → Callbacks.
+3. Register the invoice webhook URL: `https://<backend>/api/v1/webhooks/xendit`.
+4. Set backend env:
+
+| Variable | Example |
+| ----- | ----- |
+| `BILLING_ENABLED` | `true` |
+| `XENDIT_SECRET_KEY` | `xnd_development_...` |
+| `XENDIT_WEBHOOK_TOKEN` | callback token |
+| `XENDIT_INVOICE_DURATION_SECONDS` | `604800` |
+| `XENDIT_PRO_PRICE_IDR` | `99000` |
+| `XENDIT_PROJECT_PACK_PRICE_IDR` | `29000` |
+| `XENDIT_SUCCESS_REDIRECT_URL` | `https://app.example.com/plans` |
+| `XENDIT_FAILURE_REDIRECT_URL` | `https://app.example.com/plans` |
+| `XENDIT_SUBSCRIPTIONS_ENABLED` | `false` until the session flow is verified |
+| `INTERNAL_CLERK_USER_IDS` / `INTERNAL_EMAILS` | your Clerk ID/email for unlimited access |
+
+5. Apply migration `0008_billing`, then verify:
+   - `GET /api/v1/billing/plans` returns the catalog with server prices and internal hidden.
+   - `POST /api/v1/billing/checkout` with `Idempotency-Key` returns an invoice URL.
+   - Paying a sandbox invoice sends a webhook and upgrades the user exactly once.
+   - Replaying the webhook returns `duplicate` and does not extend the period again.
+   - `GET /api/v1/billing/status` shows the active plan, period end, and invoice history.
+6. Run the smoke script with sandbox keys:
+   `cd backend && uv run python scripts/billing_smoke.py --amount 29000`.
+
+Production fail-fast: with `BILLING_ENABLED=true`, missing Xendit key/token, localhost
+redirect URLs, or non-positive prices prevent startup. Keep `XENDIT_SUBSCRIPTIONS_ENABLED=false`
+until a sandbox subscription completes and its cycle webhooks are observed.
 
 ## 5. Post-deploy smoke checklist
 

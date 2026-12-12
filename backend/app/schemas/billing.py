@@ -20,6 +20,7 @@ class BillingPlansResponse(BaseModel):
     items: list[BillingPlan]
     current_plan: Plan
     internal: bool
+    subscriptions_enabled: bool = False
 
 
 class BillingInvoiceResponse(BaseModel):

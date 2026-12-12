@@ -56,6 +56,7 @@ async def read_plans(
         items=public_plans(settings),
         current_plan=plan,
         internal=plan is Plan.INTERNAL,
+        subscriptions_enabled=settings.xendit_subscriptions_enabled,
     )
 
 

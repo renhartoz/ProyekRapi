@@ -236,6 +236,37 @@ async def test_webhook_grants_pro_once_and_is_idempotent(
     await engine.dispose()
 
 
+def test_production_billing_requires_keys_and_real_redirects() -> None:
+    settings = Settings(
+        _env_file=None,
+        environment="production",
+        billing_enabled=True,
+    )
+
+    problems = settings.production_config_problems()
+
+    assert any("xendit_secret_key" in problem for problem in problems)
+    assert any("xendit_webhook_token" in problem for problem in problems)
+    assert any("xendit_success_redirect_url" in problem for problem in problems)
+    assert any("xendit_failure_redirect_url" in problem for problem in problems)
+
+
+@pytest.mark.asyncio
+async def test_subscription_checkout_requires_the_feature_flag(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path, xendit_subscriptions_enabled=False)
+
+    async with _client(app) as client:
+        response = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "pro", "mode": "subscription"},
+            headers={"Idempotency-Key": "idem-sub-disabled"},
+        )
+
+    assert response.status_code == 503
+    assert response.json()["error_code"] == "BILLING_UNAVAILABLE"
+    await engine.dispose()
+
+
 @pytest.mark.asyncio
 async def test_webhook_rejects_bad_token_and_amount_mismatch(
     tmp_path: Path,

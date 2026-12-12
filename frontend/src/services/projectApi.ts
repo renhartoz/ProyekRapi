@@ -604,6 +604,7 @@ export async function getBillingPlans(): Promise<BillingPlansResult> {
     items: record.items.map(normalizeBillingPlan),
     current_plan: record.current_plan,
     internal: requireBooleanField(record, 'internal'),
+    subscriptions_enabled: requireBooleanField(record, 'subscriptions_enabled'),
   }
 }
 

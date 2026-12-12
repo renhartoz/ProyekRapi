@@ -128,6 +128,17 @@ class Settings(BaseSettings):
             problems.append("vector_store (must be 'postgres')")
         if self.embedding_provider != "gemini":
             problems.append("embedding_provider (must be 'gemini')")
+        if self.billing_enabled:
+            if not self.xendit_secret_key:
+                problems.append("xendit_secret_key (required when billing is enabled)")
+            if not self.xendit_webhook_token:
+                problems.append("xendit_webhook_token (required when billing is enabled)")
+            if "localhost" in self.xendit_success_redirect_url:
+                problems.append("xendit_success_redirect_url (must be a production URL)")
+            if "localhost" in self.xendit_failure_redirect_url:
+                problems.append("xendit_failure_redirect_url (must be a production URL)")
+            if self.xendit_pro_price_idr <= 0 or self.xendit_project_pack_price_idr <= 0:
+                problems.append("xendit prices (must be positive)")
         cors_origins = self.cors_origins_list
         if not cors_origins or "http://localhost:3000" in cors_origins:
             problems.append("cors_origins (must list production origins)")
