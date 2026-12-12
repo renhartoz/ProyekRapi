@@ -7,7 +7,8 @@ from app.core.config import Settings
 
 
 def cleanup_local(root: Path, cutoff: datetime, dry_run: bool) -> tuple[int, int]:
-    if not root.exists():
+    resolved = root.resolve()
+    if resolved == Path(resolved.anchor) or not root.exists():
         return 0, 0
     removed = 0
     freed = 0
@@ -60,10 +61,13 @@ def cleanup_r2(settings: Settings, cutoff: datetime, dry_run: bool) -> tuple[int
             freed += int(item.get("Size") or 0)
         if stale and not dry_run:
             for start in range(0, len(stale), 1000):
-                client.delete_objects(
+                response = client.delete_objects(
                     Bucket=settings.r2_bucket,
                     Delete={"Objects": stale[start : start + 1000]},
                 )
+                errors = response.get("Errors") or []
+                if errors:
+                    print(f"warning: {len(errors)} R2 objects failed to delete", file=sys.stderr)
     return removed, freed
 
 

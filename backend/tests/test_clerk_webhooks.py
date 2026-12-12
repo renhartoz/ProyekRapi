@@ -128,6 +128,9 @@ def _headers(body: bytes, message_id: str = "msg_1") -> dict[str, str]:
 @pytest.mark.asyncio
 async def test_clerk_user_deleted_anonymizes_and_removes_personal_data(tmp_path: Path) -> None:
     app, user_id = await _make_app(tmp_path)
+    export_file = tmp_path / "exports" / str(user_id) / "document.pdf"
+    export_file.parent.mkdir(parents=True)
+    export_file.write_text("private export", encoding="utf-8")
     body = json.dumps(
         {"type": "user.deleted", "data": {"id": "clerk_delete", "object": "user"}}
     ).encode()
@@ -175,6 +178,7 @@ async def test_clerk_user_deleted_anonymizes_and_removes_personal_data(tmp_path:
         assert event.payload is not None
         assert "payer_email" not in event.payload
         assert event.payload["amount"] == 99000
+    assert not export_file.exists()
     await app.state.engine.dispose()
 
 

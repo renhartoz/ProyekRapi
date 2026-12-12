@@ -547,7 +547,7 @@ Harga dan kuota dimiliki server, bukan klien:
 
 ### Retensi dan penghapusan data
 
-Ekspor PDF/Markdown disimpan maksimal `EXPORT_RETENTION_DAYS` (default 30) lalu dibersihkan oleh `backend/scripts/cleanup_exports.py`. Audio tidak pernah disimpan. Saat akun Clerk dihapus, webhook `POST /api/v1/webhooks/clerk` (diverifikasi dengan `CLERK_WEBHOOK_SECRET`) menghapus proyek, job, draf, chunk, usage, dan subscription, lalu menganonimkan baris pengguna; invoice/payment event tetap untuk catatan akuntansi tanpa PII. Detail ada di `.docs/privacy-retention.md`; prosedur insiden ada di `.docs/incident-runbook.md`.
+Ekspor PDF/Markdown disimpan maksimal `EXPORT_RETENTION_DAYS` (default 30) lalu dibersihkan oleh `backend/scripts/cleanup_exports.py`. Audio tidak pernah disimpan. Saat akun Clerk dihapus, webhook `POST /api/v1/webhooks/clerk` (diverifikasi dengan `CLERK_WEBHOOK_SECRET`) menghapus proyek, job, draf, chunk, usage, dan berkas ekspor, membatalkan serta membersihkan subscription, lalu menganonimkan baris pengguna; invoice/payment event tetap untuk catatan akuntansi tanpa PII. Detail ada di `.docs/privacy-retention.md`; prosedur insiden ada di `.docs/incident-runbook.md`.
 
 ## 3. Panduan Implementasi UI Berdasarkan Guardrails (Untuk Role 3)
 

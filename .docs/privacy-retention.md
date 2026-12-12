@@ -25,14 +25,15 @@ No card data or payment tokens are stored. Checkout is hosted by Xendit.
 1. Clerk sends `user.deleted` to `POST /api/v1/webhooks/clerk`.
 2. The backend verifies the Svix signature (`CLERK_WEBHOOK_SECRET`).
 3. It deletes the user's projects, jobs, drafts, sections, chunks, usage events, and
-   subscription row.
+   export records, then cancels and clears the subscription row (provider IDs removed).
 4. It anonymizes the user row: email and name are cleared, `clerk_user_id` is replaced with
    `deleted_<random>`, and the plan is reset to Free.
-5. Billing invoices and payment events remain linked to the anonymized user row for
+5. It removes local and R2 export files for that user immediately.
+6. Billing invoices and payment events remain linked to the anonymized user row for
    accounting. Payer email and invoice URLs are scrubbed; only amounts, statuses, currency,
    and provider IDs are retained.
-6. Export files are removed by the retention job (`scripts/cleanup_exports.py`) within
-   `EXPORT_RETENTION_DAYS`.
+7. The retention job (`scripts/cleanup_exports.py`) is a backstop for missed webhooks or
+   other stale exports.
 
 If a deletion request is missed (webhook failure), run the same anonymization manually for
 the Clerk user ID. Do not delete the anonymized user row if billing records reference it.

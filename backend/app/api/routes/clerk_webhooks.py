@@ -1,8 +1,12 @@
+import asyncio
 import base64
 import hashlib
 import hmac
+import logging
+import shutil
 import time
 import uuid
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
@@ -24,6 +28,7 @@ from app.db.models import (
 from app.db.repositories import UserRepository
 
 clerk_webhook_router = APIRouter()
+logger = logging.getLogger(__name__)
 
 _SIGNATURE_TOLERANCE_SECONDS = 300
 
@@ -33,7 +38,7 @@ def _secret_bytes(secret: str) -> bytes:
     if value.startswith("whsec_"):
         value = value.removeprefix("whsec_")
     try:
-        return base64.b64decode(value)
+        return base64.b64decode(value, validate=True)
     except ValueError as exc:
         raise AppError(
             503,
@@ -77,9 +82,55 @@ def verify_svix_signature(
         raise AppError(401, ErrorCode.INVALID_WEBHOOK, "Invalid Svix signature.")
 
 
+def _delete_local_exports(export_dir: str, user_id: uuid.UUID) -> None:
+    root = Path(export_dir).resolve()
+    target = (root / str(user_id)).resolve()
+    if root == Path(root.anchor) or not target.is_relative_to(root):
+        return
+    shutil.rmtree(target, ignore_errors=True)
+
+
+def _delete_r2_exports(settings: Settings, user_id: uuid.UUID) -> None:
+    if settings.export_storage != "r2" or not settings.r2_bucket:
+        return
+    import boto3
+
+    client = boto3.client(
+        "s3",
+        endpoint_url=settings.r2_endpoint or None,
+        aws_access_key_id=settings.r2_access_key_id,
+        aws_secret_access_key=settings.r2_secret_access_key,
+        region_name="auto",
+    )
+    paginator = client.get_paginator("list_objects_v2")
+    prefix = f"exports/{user_id}/"
+    for page in paginator.paginate(Bucket=settings.r2_bucket, Prefix=prefix):
+        keys = [
+            {"Key": item["Key"]}
+            for item in page.get("Contents", [])
+            if isinstance(item.get("Key"), str)
+        ]
+        if keys:
+            response = client.delete_objects(
+                Bucket=settings.r2_bucket,
+                Delete={"Objects": keys},
+            )
+            if response.get("Errors"):
+                logger.warning("Failed to delete some R2 exports for a deleted user")
+
+
+async def _delete_exports(settings: Settings, user_id: uuid.UUID) -> None:
+    try:
+        await asyncio.to_thread(_delete_local_exports, settings.export_dir, user_id)
+        await asyncio.to_thread(_delete_r2_exports, settings, user_id)
+    except Exception:
+        logger.warning("Failed to delete exports for a deleted user", exc_info=True)
+
+
 async def anonymize_user(
     session: AsyncSession,
     clerk_user_id: str,
+    settings: Settings,
 ) -> bool:
     user = await UserRepository(session).get_by_clerk_id(clerk_user_id)
     if user is None:
@@ -117,6 +168,7 @@ async def anonymize_user(
     user.clerk_user_id = f"deleted_{uuid.uuid4().hex}"
     user.plan = "free"
     await session.commit()
+    await _delete_exports(settings, user.id)
     return True
 
 
@@ -148,5 +200,5 @@ async def clerk_webhook(
     clerk_user_id = data.get("id")
     if event_type != "user.deleted" or not isinstance(clerk_user_id, str):
         return {"status": "ignored"}
-    deleted = await anonymize_user(session, clerk_user_id)
+    deleted = await anonymize_user(session, clerk_user_id, settings)
     return {"status": "deleted" if deleted else "not_found"}
