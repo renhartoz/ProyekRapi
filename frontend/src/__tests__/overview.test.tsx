@@ -164,13 +164,13 @@ describe('OverviewView', () => {
     )
     const { host, props } = renderOverview({ history: items })
 
-    const projectButtons = Array.from(host.querySelectorAll('button')).filter((button) =>
-      button.textContent?.includes('proyek-'),
+    const projectRows = Array.from(host.querySelectorAll('[role="button"]')).filter((row) =>
+      row.getAttribute('aria-label')?.includes('proyek-'),
     )
-    expect(projectButtons).toHaveLength(5)
+    expect(projectRows).toHaveLength(5)
 
     act(() => {
-      ;(projectButtons[0] as HTMLButtonElement).click()
+      ;(projectRows[0] as HTMLElement).click()
     })
     expect(props.onOpenHistoryItem).toHaveBeenCalledWith(items[0])
   })

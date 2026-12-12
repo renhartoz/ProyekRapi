@@ -31,6 +31,18 @@ export function SectionOutline({
         const draft = sectionDrafts[section.section_id] ?? section.content
         const isResolved = isSectionNeedsInputResolved(section, draft)
         const isActive = section.section_id === activeSection
+        const statusIconClass = cn(
+          'size-4 shrink-0',
+          isActive
+            ? 'text-primary-foreground'
+            : section.mode === 'AUTOMATE'
+              ? 'text-success'
+              : section.mode === 'AUGMENT'
+                ? 'text-warning'
+                : isResolved
+                  ? 'text-success'
+                  : 'text-destructive',
+        )
         return (
           <button
             type="button"
@@ -61,13 +73,13 @@ export function SectionOutline({
               </small>
             </span>
             {section.mode === 'AUTOMATE' ? (
-              <Check className="size-4 shrink-0 text-success" aria-hidden="true" />
+              <Check className={statusIconClass} aria-hidden="true" />
             ) : section.mode === 'AUGMENT' ? (
-              <Info className="size-4 shrink-0 text-warning" aria-hidden="true" />
+              <Info className={statusIconClass} aria-hidden="true" />
             ) : isResolved ? (
-              <Check className="size-4 shrink-0 text-success" aria-hidden="true" />
+              <Check className={statusIconClass} aria-hidden="true" />
             ) : (
-              <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+              <CircleAlert className={statusIconClass} aria-hidden="true" />
             )}
           </button>
         )

@@ -338,19 +338,28 @@ export function OverviewView({
                 </TableHeader>
                 <TableBody>
                   {recentProjects.map((item) => (
-                    <TableRow key={item.id}>
+                    <TableRow
+                      key={item.id}
+                      className="cursor-pointer"
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`Buka proyek ${item.projectTitle}`}
+                      onClick={() => onOpenHistoryItem(item)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          onOpenHistoryItem(item)
+                        }
+                      }}
+                    >
                       <TableCell>
-                        <button
-                          type="button"
-                          onClick={() => onOpenHistoryItem(item)}
-                          className="flex items-center gap-2 text-left hover:underline"
-                        >
+                        <span className="flex items-center gap-2 font-medium">
                           <FolderGit
                             className="size-4 shrink-0 text-muted-foreground"
                             aria-hidden="true"
                           />
-                          <span className="truncate font-medium">{item.projectTitle}</span>
-                        </button>
+                          <span className="truncate">{item.projectTitle}</span>
+                        </span>
                       </TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground">
                         {TEMPLATE_LABELS[item.templateType]}

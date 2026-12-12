@@ -71,7 +71,7 @@ export function GeneratingView({
     { label: 'Generating Docs', note: null },
   ]
 
-  const progressValue = Math.round(((activeStepIndex + 1) / steps.length) * 100)
+  const progressValue = Math.min(90, Math.round(((activeStepIndex + 1) / steps.length) * 100))
 
   return (
     <AppShell
