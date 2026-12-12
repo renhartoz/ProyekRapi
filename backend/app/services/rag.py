@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +23,11 @@ logger = logging.getLogger(__name__)
 GEMINI_API_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/models"
 DEFAULT_GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
 GEMINI_OUTPUT_DIMENSIONALITY: int = 768
-GEMINI_EMBED_BATCH_SIZE: int = 100
+GEMINI_EMBED_BATCH_SIZE: int = 20
+GEMINI_EMBED_BATCH_INTERVAL_SECONDS: float = 15.0
+GEMINI_EMBED_MAX_ATTEMPTS: int = 4
+GEMINI_EMBED_MAX_RETRY_DELAY_SECONDS: float = 65.0
+GEMINI_EMBED_DEFAULT_RETRY_DELAY_SECONDS: float = 20.0
 UPSERT_BATCH_SIZE: int = 200
 CHUNK_SIZE: int = 3000
 CHUNK_OVERLAP: int = 300
@@ -49,6 +54,34 @@ class RetrievedChunk:
     distance: float
 
 
+def _gemini_retry_delay_seconds(response: httpx.Response) -> float:
+    header = response.headers.get("retry-after", "").strip()
+    if header:
+        try:
+            return min(max(float(header), 1.0), GEMINI_EMBED_MAX_RETRY_DELAY_SECONDS)
+        except ValueError:
+            pass
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    details = body.get("error", {}).get("details", []) if isinstance(body, dict) else []
+    for detail in details:
+        if not isinstance(detail, dict):
+            continue
+        if str(detail.get("@type", "")).endswith("RetryInfo"):
+            raw = str(detail.get("retryDelay", "")).strip()
+            if raw.endswith("s"):
+                try:
+                    return min(
+                        max(float(raw[:-1]), 1.0),
+                        GEMINI_EMBED_MAX_RETRY_DELAY_SECONDS,
+                    )
+                except ValueError:
+                    continue
+    return GEMINI_EMBED_DEFAULT_RETRY_DELAY_SECONDS
+
+
 class _GeminiEmbeddingFunction(EmbeddingFunction[Documents]):
     _api_key: str
     _model: str
@@ -57,11 +90,64 @@ class _GeminiEmbeddingFunction(EmbeddingFunction[Documents]):
         self._api_key = api_key
         self._model = model.strip() or DEFAULT_GEMINI_EMBEDDING_MODEL
 
+    def _post_batch(
+        self,
+        embed_url: str,
+        payload: dict[str, object],
+    ) -> dict[str, object]:
+        for _attempt in range(GEMINI_EMBED_MAX_ATTEMPTS):
+            try:
+                response = httpx.post(
+                    embed_url,
+                    headers={"x-goog-api-key": self._api_key},
+                    json=payload,
+                    timeout=60.0,
+                )
+            except httpx.HTTPError as exc:
+                logger.exception("Embedding provider request failed")
+                raise AppError(
+                    500,
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Embedding provider request failed.",
+                ) from exc
+            if response.status_code == 429:
+                delay = _gemini_retry_delay_seconds(response)
+                logger.warning(
+                    "Gemini embedding rate limited; retrying in %.1f seconds",
+                    delay,
+                )
+                time.sleep(delay)
+                continue
+            try:
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                logger.exception("Embedding provider request failed")
+                raise AppError(
+                    500,
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Embedding provider request failed.",
+                ) from exc
+            data = response.json()
+            if not isinstance(data, dict):
+                raise AppError(
+                    500,
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Embedding provider returned an invalid response.",
+                )
+            return cast(dict[str, object], data)
+        raise AppError(
+            503,
+            ErrorCode.INTERNAL_SERVER_ERROR,
+            "Embedding provider is rate limited. Retry later or use a paid Gemini API key.",
+        )
+
     def __call__(self, input: Documents) -> Embeddings:
         vectors: list[list[float]] = []
         items = list(input)
         embed_url = f"{GEMINI_API_BASE_URL}/{self._model}:batchEmbedContents"
-        for start in range(0, len(items), GEMINI_EMBED_BATCH_SIZE):
+        for batch_index, start in enumerate(range(0, len(items), GEMINI_EMBED_BATCH_SIZE)):
+            if batch_index > 0:
+                time.sleep(GEMINI_EMBED_BATCH_INTERVAL_SECONDS)
             batch = items[start : start + GEMINI_EMBED_BATCH_SIZE]
             payload = {
                 "requests": [
@@ -73,26 +159,20 @@ class _GeminiEmbeddingFunction(EmbeddingFunction[Documents]):
                     for text in batch
                 ]
             }
-            try:
-                response = httpx.post(
-                    embed_url,
-                    headers={"x-goog-api-key": self._api_key},
-                    json=payload,
-                    timeout=30.0,
-                )
-                response.raise_for_status()
-            except httpx.HTTPError as exc:
-                logger.exception("Embedding provider request failed")
+            data = self._post_batch(embed_url, payload)
+            raw_embeddings = data.get("embeddings", [])
+            if not isinstance(raw_embeddings, list):
                 raise AppError(
                     500,
                     ErrorCode.INTERNAL_SERVER_ERROR,
-                    "Embedding provider request failed.",
-                ) from exc
-            data = response.json()
-            raw_embeddings = data.get("embeddings", [])
+                    "Embedding provider returned an invalid response.",
+                )
             for item in raw_embeddings:
+                if not isinstance(item, dict):
+                    continue
                 values = item.get("values", [])
-                vectors.append([float(v) for v in values])
+                if isinstance(values, list):
+                    vectors.append([float(v) for v in values])
         return cast(Embeddings, vectors)
 
     @staticmethod

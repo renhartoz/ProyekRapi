@@ -9,6 +9,45 @@ from app.core.exceptions import AppError, ErrorCode
 from app.services.rag import RAGEngine, _GeminiEmbeddingFunction
 
 
+def test_gemini_embedding_retries_429_with_retry_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:batchEmbedContents"
+    responses = [
+        httpx.Response(
+            429,
+            request=httpx.Request("POST", url),
+            json={
+                "error": {
+                    "details": [
+                        {
+                            "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                            "retryDelay": "2s",
+                        }
+                    ]
+                }
+            },
+        ),
+        httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"embeddings": [{"values": [0.1, 0.2]}]},
+        ),
+    ]
+    sleeps: list[float] = []
+
+    def fake_post(_url: str, **_kwargs: object) -> httpx.Response:
+        return responses.pop(0)
+
+    monkeypatch.setattr("app.services.rag.httpx.post", fake_post)
+    monkeypatch.setattr("app.services.rag.time.sleep", lambda seconds: sleeps.append(seconds))
+
+    embed_fn = _GeminiEmbeddingFunction(api_key="secret-gemini-key")
+    vectors = embed_fn(["hello"])
+
+    assert [list(vector) for vector in vectors] == [[0.1, 0.2]]
+    assert sleeps == [2.0]
+    assert responses == []
+
+
 def test_chunk_text_splits_around_3000_chars_with_overlap(tmp_path: Path) -> None:
     settings = Settings(_env_file=None, chroma_dir=str(tmp_path / "chroma"))
     engine = RAGEngine(settings=settings)
