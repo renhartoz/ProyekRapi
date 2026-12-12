@@ -266,3 +266,29 @@
 1. Merge `feat/production-foundation` into `main` after final branch review.
 2. Provision Clerk/Neon/R2/Upstash/Vercel per `docs/deployment-production.md`, replace
    the CSP placeholder, run migrations, and complete the post-deploy smoke checklist.
+
+## Phase 2 — Async Jobs and pgvector
+
+### Achievements
+- **Async project lifecycle (`backend/app/api/routes/projects_async.py`, `backend/app/api/routes/jobs.py`, `backend/app/services/jobs.py`, `backend/app/worker/inngest_functions.py`):** `POST /api/v1/projects` returns `202` with `{job_id, project_id, status: QUEUED}`; `GET /api/v1/jobs/{job_id}` reports `status`, `step`, `progress`, `error_code`, `message`, and `result_available`; list/detail/draft/export endpoints are Clerk-authenticated and owner-scoped. An optional `Idempotency-Key` replays an existing job without creating a second project or usage charge.
+- **Inngest worker and dev fallback:** production dispatches `proyekrapi/job.requested` through `InngestDispatcher`; `project-job-requested` runs the existing pipeline with `retries=3`, stale-`RUNNING` reclaim via `JOB_STALE_SECONDS`, and idempotent retries. Development/test uses `InlineDispatcher` to run the same `run_job` in-process; no Inngest credentials are required locally.
+- **Persistence and versioned drafts:** projects, jobs, generated results, metrics, section drafts, and job events persist in Neon. Draft saves use optimistic version checks and return `409 CONFLICT` on a stale version; job/project/draft/export access is scoped to the authenticated owner.
+- **pgvector retrieval (`backend/app/services/vector_store.py`, `backend/migrations/versions/0002_document_chunks.py`):** `document_chunks.embedding` is `vector(768)` with an HNSW cosine index; migration `0002` creates the `vector` extension; Gemini embeddings are indexed per job and queried through `VectorStore`; job-scoped chunks are deleted when the job completes. Postgres validates embedding length and fails the job on a dimension mismatch. `GET /api/v1/health/vector` reports backend, dimension, chunk count, and latency without credentials.
+- **Frontend async flow (`frontend/src/`, Tasks 2.4a–2.4c):** create returns to the polling screen, job status drives step/progress UI, terminal states hydrate the workspace/history from the server, IndexedDB is a per-user cache cleared on sign-out, and draft autosave recovers one `409` conflict without discarding editor text.
+- **Async smoke script (`backend/scripts/async_smoke_test.py`):** creates a project, polls with bounded exponential backoff (1s initial, 1.5x, 10s cap), asserts `COMPLETED` with `result_available`, then requests export and logs PDF/README URLs with signing query values redacted. The token is never logged; `FAILED`, unknown status, timeout, non-202 create, and non-200 export exit non-zero. Tests in `backend/tests/test_async_smoke_script.py` cover argument parsing, env/flag token resolution, backoff capping, success, create rejection, job failure, timeout, and missing results without live credentials.
+- **Runbook and contract (`.docs/deployment-production.md`, `.docs/guide.md`, `backend/.env.example`):** documented Inngest event/signing keys and `/api/inngest` serve URL, InlineDispatcher dev behavior, pgvector extension + `VECTOR_STORE=postgres` + `EMBEDDING_PROVIDER=gemini` + 768-dimension guard, the async smoke command with expected statuses, and the production-required `EXPORT_STORAGE=r2` / `CORS_ORIGINS`. `.env.example` now defaults to `VECTOR_STORE=postgres` with Chroma explicitly labeled a local-only fallback, and the async `409`/`404` behavior is recorded in the guide.
+
+### Verification
+- **Backend:** `uv run pytest` — **252 passed, 3 skipped** (the skips are the live-Postgres pgvector/migration gates that require `TEST_DATABASE_URL`); `uv run ruff check .` clean; `uv run ruff format --check .` clean (80 files); `uv lock --check` clean.
+- **Frontend:** `npm test` — **188/188 tests passing** across 17 files; `npm run typecheck` clean; `npm run lint` 0 errors (4 pre-existing fast-refresh warnings in untouched shadcn/feature files); `npm run format:check` clean; `npm run build` clean.
+- **Contract audit:** `AUTOMATE`/`AUGMENT`/`NEEDS_INPUT`, `GEMASTIK`/`NASA_SPACE_APPS`/`CLIENT_HANDOVER`, job statuses `QUEUED`/`RUNNING`/`COMPLETED`/`FAILED`, job steps, and the `{error_code, message}` envelope are unchanged. No Phase 3/4 collaboration or Xendit billing feature is claimed as delivered.
+- **Not verified here:** a live end-to-end run against Neon + Inngest + R2; it requires production credentials and a Clerk JWT.
+
+### Blockers
+- None for code. A live async smoke run needs a running backend with `DATABASE_URL`, Inngest keys for production, a Clerk JWT, and R2 credentials for signed exports.
+
+### Next Steps
+1. Provision Inngest (event/signing keys, serve URL `https://<backend>/api/inngest`) and confirm the `proyekrapi/job.requested` function registers and retries idempotently.
+2. Run `alembic upgrade head` against Neon (vector extension, `document_chunks`, HNSW index), then confirm `GET /api/v1/health/vector` reports `postgres`, `768`, and a reachable chunk count.
+3. Start the backend with `DATABASE_URL` and run `backend/scripts/async_smoke_test.py` against staging/production; verify `202` create, `COMPLETED` at `progress: 100`, `200` export, redacted signed URLs, and exit code `0`.
+4. Deploy production with `EXPORT_STORAGE=r2`, `CORS_ORIGINS` set to the real frontend origin, and the CSP `https://<API_ORIGIN>` placeholder replaced.

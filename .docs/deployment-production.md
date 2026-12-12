@@ -1,12 +1,13 @@
 # ProyekRapi AI — Production Deployment Runbook
 
-This runbook covers the Phase 1 production foundation: Clerk authentication, Neon
-Postgres persistence, per-user rate limits and quotas, private R2 exports, security
-headers, observability, and CI. It assumes Tasks 1.1–1.6 are complete and the branch
-is `feat/production-foundation` (or `main`).
+This runbook covers the Phase 1 production foundation and the Phase 2 async job and
+vector rollout: Clerk authentication, Neon Postgres + pgvector, Inngest async jobs,
+per-user rate limits and quotas, private R2 exports, security headers, observability,
+and CI.
 
-Billing (Xendit) and document-intelligence (pgvector, async jobs) are **not** part of
-Phase 1. Xendit keys are reserved for Phase 4; pgvector is reserved for Phase 2.
+Billing (Xendit) and Phase 3/4 collaboration features are **not** part of Phase 2.
+Xendit keys are reserved for Phase 4; project collaboration, invitations, and billing
+flows are not claimed as delivered by this runbook.
 
 ---
 
@@ -58,14 +59,20 @@ parameter (`require`, `disable`, `prefer`, `verify-ca`, `verify-full`) and prese
 other query parameters. Use `ssl=require` for new Neon configuration. Alembic uses
 psycopg 3, which accepts `sslmode` directly.
 
-**pgvector (Phase 2 note):** Phase 1 uses local/ONNX embeddings
-(`EMBEDDING_PROVIDER=chroma_onnx`) or Gemini embeddings, and does not create vector
-columns. In Phase 2, run `CREATE EXTENSION IF NOT EXISTS vector;` on the Neon database
-before adding vector columns/migrations. Set `VECTOR_STORE=postgres` in production; the
-backend refuses to start with `VECTOR_STORE=chroma` or `EMBEDDING_PROVIDER=chroma_onnx`
-because `document_chunks.embedding` is `vector(768)` and ONNX embeddings are 384
-dimensions. The `GET /api/v1/health/vector` probe reports backend, dimension, chunk count,
-and latency without exposing credentials.
+**pgvector (Phase 2):** Alembic migration `0002_document_chunks` runs
+`CREATE EXTENSION IF NOT EXISTS vector;` and creates `document_chunks.embedding` as
+`vector(768)` with an HNSW cosine index. If the database role cannot create extensions,
+run the `CREATE EXTENSION IF NOT EXISTS vector;` statement once as an owner before
+`alembic upgrade head`.
+
+Production requires `VECTOR_STORE=postgres` and `EMBEDDING_PROVIDER=gemini`; the backend
+fails fast at startup for `VECTOR_STORE=chroma` or `EMBEDDING_PROVIDER=chroma_onnx`
+because ONNX embeddings are 384 dimensions and do not fit the 768-dimensional column.
+The vector store also validates every embedding length before insert and fails the job
+with `INTERNAL_SERVER_ERROR` on a dimension mismatch. Chroma remains a development-only
+fallback (`ENVIRONMENT=development`), never a production store. The
+`GET /api/v1/health/vector` probe reports backend, dimension, chunk count, and latency
+without exposing credentials.
 
 ### 1.3 Cloudflare R2 (private exports)
 
@@ -139,11 +146,31 @@ exceptions are redacted before they are reported (no tokens, API keys, audio, or
 repository contents leak). `SENTRY_TRACES_SAMPLE_RATE` controls performance sampling
 without changing the default error-reporting behavior.
 
-### 1.6 Xendit (billing — Phase 4, reserved)
+### 1.6 Inngest (async jobs)
 
-Do **not** implement billing in Phase 1. The schema already includes `subscriptions`
+1. Create an Inngest app with id `proyekrapi` at https://app.inngest.com.
+2. Copy the **Event Key** to `INNGEST_EVENT_KEY` and the **Signing Key** to
+   `INNGEST_SIGNING_KEY`. Both are required in production; the backend fails fast when
+   either is empty.
+3. Register the serve URL `https://<backend>.vercel.app/api/inngest` (the Inngest Python
+   SDK's default path, outside `/api/v1`). Inngest calls this endpoint for sync/register,
+   invoke, and introspection.
+4. The app emits `proyekrapi/job.requested` with `data: {"job_id": "<uuid>"}`. The
+   `project-job-requested` function has `retries=3`; `JOB_STALE_SECONDS` controls how long
+   a `RUNNING` job must be idle before a retry can reclaim it. Retries are idempotent:
+   they re-read the job/project by id and never create another project or usage charge.
+
+**InlineDispatcher (development/test only):** when `ENVIRONMENT` is not `production`,
+`create_app` runs jobs in-process with `InlineDispatcher` instead of Inngest, so no
+Inngest keys are needed locally. It requires `DATABASE_URL`; without a database the
+dispatch is skipped and the job remains `QUEUED` (the async create endpoint also requires
+a database). Production always uses `InngestDispatcher`.
+
+### 1.7 Xendit (billing — Phase 4, reserved)
+
+Do **not** implement billing in Phase 2. The schema already includes `subscriptions`
 and `payment_events` tables with a `xendit` provider default, but there are **no
-Xendit environment variables** required in Phase 1. Phase 4 will add Xendit API keys
+Xendit environment variables** required in Phase 2. Phase 4 will add Xendit API keys
 and the invoice/webhook flow; reserve these keys then, not now.
 
 ---
@@ -158,14 +185,14 @@ and the invoice/webhook flow; reserve these keys then, not now.
   runs `uvicorn app.main:app` on `$PORT`.
 - Configure the Phase 1 environment variables from the matrix below. In particular,
   override the Dockerfile defaults for production:
-  - `EXPORT_STORAGE=r2` (Dockerfile bakes in `vercel_blob`)
-  - `EMBEDDING_PROVIDER` + `GEMINI_API_KEY` (Dockerfile bakes in `gemini`; if you keep
-    `gemini`, `GEMINI_API_KEY` becomes required; otherwise set
-    `EMBEDDING_PROVIDER=chroma_onnx`)
-  - `CHROMA_MODE=ephemeral` (already baked in)
+  - `EXPORT_STORAGE=r2` (production-required; the Dockerfile bakes in `vercel_blob`)
+  - `VECTOR_STORE=postgres` + `EMBEDDING_PROVIDER=gemini` + `GEMINI_API_KEY`
+    (production-required; the Dockerfile bakes in `gemini`)
+  - `INNGEST_EVENT_KEY` + `INNGEST_SIGNING_KEY` (production-required)
 - `CORS_ORIGINS` must list the production frontend origin
-  (`https://<frontend>.vercel.app`). `CORS_ORIGIN_REGEX` optionally allows preview
-  origins, e.g. `^https://<frontend>-[a-z0-9-]+\.vercel\.app$`.
+  (`https://<frontend>.vercel.app`); it is production-required and must not be empty or
+  `http://localhost:3000`. `CORS_ORIGIN_REGEX` optionally allows preview origins, e.g.
+  `^https://<frontend>-[a-z0-9-]+\.vercel\.app$`.
 - `MAX_AUDIO_BYTES=4194304` (4 MiB) for the Vercel Hobby request-body limit; use
   `26214400` (25 MiB) only on a plan that allows it.
 
@@ -299,6 +326,61 @@ or run it once locally/CI against the production Neon database.
 - **Neon:** Query logs and point-in-time restore in the Neon dashboard.
 - **Cloudflare R2:** request/object logs in the R2 dashboard.
 - **Upstash:** Redis command/throughput logs in the Upstash dashboard.
+- **Inngest:** function runs, retries, and event payloads in the Inngest dashboard.
+
+### 4.5 Async smoke test (create -> poll -> complete -> export)
+
+Run against a running backend after migrations. The script creates a real project and
+consumes one project quota, so use a dedicated smoke user in production.
+
+```bash
+cd backend
+PROYEKRAPI_SMOKE_TOKEN='<Clerk JWT>' \
+  uv run python scripts/async_smoke_test.py \
+    --base-url https://<backend>.vercel.app \
+    --repo-url https://github.com/octocat/Hello-World \
+    --template GEMASTIK \
+    --timeout 300
+```
+
+Use `--token '<Clerk JWT>'` instead of the environment variable if preferred. In
+`AUTH_MODE=dev`, omit both: the script sends the literal dev token, which the dev
+authenticator ignores. Never paste a real Clerk JWT into logs or issue trackers; the
+script never prints the token.
+
+Expected sequence and statuses:
+
+1. `POST /api/v1/projects` -> `202 Accepted` with `status: QUEUED`, `job_id`, and
+   `project_id`. The request sends a unique `Idempotency-Key` (`async-smoke-<uuid>`) so a
+   retried script cannot create a duplicate project or charge.
+2. `GET /api/v1/jobs/{job_id}` polled with bounded exponential backoff (1s initial, 1.5x
+   factor, 10s cap) until the `--timeout` deadline. Progress moves through `QUEUED` and
+   `RUNNING` step transitions (`SCANNING` -> `FILTERING` -> `EMBEDDING` -> `RETRIEVING` ->
+   `GENERATING_README` -> `GENERATING_SECTIONS` -> `VERIFYING` -> `PERSISTING`) and ends
+   at `status: COMPLETED`, `step: COMPLETED`, `progress: 100`,
+   `result_available: true`.
+3. `POST /api/v1/projects/{project_id}/exports` -> `200 OK` with `download_urls.pdf_url`
+   and `download_urls.readme_url`. Logs show the URLs with signing query values
+   (`X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`) redacted.
+4. Exit code `0`. A `FAILED` job, a terminal status other than `COMPLETED`, a polling
+   timeout, a non-202 create, a non-200 export, or a completed job without a result
+   exits `1` and logs the safe `{error_code, message}` envelope.
+
+Local equivalent (start the backend first with `DATABASE_URL` set so the
+`InlineDispatcher` can run the job):
+
+```bash
+cd backend
+uv run python scripts/async_smoke_test.py \
+  --base-url http://localhost:8000 \
+  --repo-url https://github.com/octocat/Hello-World \
+  --timeout 120
+```
+
+Production-specific prerequisites for this path: `EXPORT_STORAGE=r2` (exports return
+presigned R2 URLs; `local`/`vercel_blob` are rejected at startup) and `CORS_ORIGINS`
+listing the real frontend origin. The export endpoint consumes one monthly export quota
+and is rate limited (20 requests/60s per user).
 
 ---
 
@@ -346,6 +428,15 @@ Run against the live production URLs after deployment.
      key listed.
    - `ENVIRONMENT` not `production` -> exit `0` and
      `ENVIRONMENT is not production; nothing to validate.`
+8. **Async create -> poll -> export succeeds**
+   - Run `backend/scripts/async_smoke_test.py` as described in section 4.5 -> exit `0`,
+     `202` create, `COMPLETED` at `progress: 100` with `result_available: true`, and a
+     `200` export with PDF/README URLs.
+   - `GET /api/v1/health/vector` -> `200`, `backend == "postgres"`, `dimension == 768`.
+     Job-scoped chunks are deleted when a job completes successfully (vector cleanup), so
+     the smoke project is not expected to raise the chunk count permanently.
+   - Inngest shows one `proyekrapi/job.requested` run for the smoke job, and a forced
+     retry does not create a second project.
 
 The backend fails fast on boot if any required production key is missing
 (`create_app` -> `validate_required`), so a misconfigured deploy will not start.

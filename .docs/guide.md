@@ -135,6 +135,8 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 
 `section_versions` berisi versi draf yang sedang tersimpan di server untuk setiap `section_id`. Klien wajib menyemainya saat membuka proyek (atau dari cache detail) dan memakai versi tersebut pada setiap `PATCH` draf, lalu memperbaruinya dari respons simpan. Bila server membalas `409`, klien mengambil detail terbaru untuk membaca versi baru, memperbarui versi bagian yang konflik saja, lalu mencoba menyimpan sekali lagi tanpa membuang teks yang sedang diketik pengguna. Bila percobaan kedua tetap konflik, tampilkan pemberitahuan aman dan pertahankan teks editor.
 
+Selama job belum selesai atau bila proyek belum memiliki hasil, detail proyek membalas `409 CONFLICT`. Job/proyek milik pengguna lain atau yang tidak ada membalas `404 NOT_FOUND` (tidak membocorkan keberadaan resource).
+
 #### D. Simpan Draf Bagian
 
 * **Method & URL:** `PATCH /api/v1/projects/{project_id}/sections/{section_id}`
@@ -170,7 +172,7 @@ Server menyimpan konten lalu menaikkan `version` sebanyak satu; respons berisi v
 }
 ```
 
-Aturan penyimpanan (`local`, `r2`, `vercel_blob`) sama dengan endpoint ekspor lama. Ekspor async tetap dibatasi rate limit dan mengonsumsi kuota ekspor bulanan seperti endpoint lama.
+Aturan penyimpanan (`local`, `r2`, `vercel_blob`) sama dengan endpoint ekspor lama. Ekspor async tetap dibatasi rate limit dan mengonsumsi kuota ekspor bulanan seperti endpoint lama. Bila hasil proyek belum tersedia, endpoint membalas `409 CONFLICT`; proyek milik pengguna lain atau yang tidak ada membalas `404 NOT_FOUND`.
 
 ### Endpoint 1: Generate Dokumen Ganda (Legacy Sinkron)
 
@@ -332,7 +334,7 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 
 ```
 
-*Kode Error Baku:* `INVALID_REPO_URL` (400), `MISSING_CONTEXT` (400), `RATE_LIMIT_EXCEEDED` (429), `RATE_LIMITER_UNAVAILABLE` (503), `UNAUTHORIZED` (401), `INTERNAL_SERVER_ERROR` (500).
+*Kode Error Baku:* `INVALID_REPO_URL` (400), `MISSING_CONTEXT` (400), `INVALID_INPUT` (400), `NOT_FOUND` (404), `CONFLICT` (409), `RATE_LIMIT_EXCEEDED` (429), `RATE_LIMITER_UNAVAILABLE` (503), `UNAUTHORIZED` (401), `INTERNAL_SERVER_ERROR` (500).
 
 ## Production Access & Health
 
