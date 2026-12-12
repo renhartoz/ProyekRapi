@@ -411,7 +411,8 @@ DATABASE_DIRECT_URL="postgresql://..." uv run alembic upgrade head
 The backend image now installs Node.js, Chromium, and `@mermaid-js/mermaid-cli`, so the
 image grows substantially (roughly 0.5–1 GB) and PDF rendering needs more memory than
 before. Keep at least 1 GB of headroom per worker; Chromium is launched with
-`--no-sandbox` because the container runs as a non-root user.
+`--no-sandbox` because Chromium's sandbox is unavailable inside this container; the
+renderer only receives generated Mermaid source.
 
 | Variable | Default | Purpose |
 | ----- | ----- | ----- |

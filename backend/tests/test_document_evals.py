@@ -81,7 +81,10 @@ def test_sample_repo_facts_are_deterministic() -> None:
     }
     assert {"Docker", "GitHub Actions"} <= set(facts.deployment)
     assert facts.tests.files == 1
-    assert facts_to_markdown(facts) == facts_to_markdown(facts)
+    first = facts_to_markdown(_sample_facts())
+    second = facts_to_markdown(_sample_facts())
+    assert first == second
+    assert "Tech stack: FastAPI" in first
 
 
 @pytest.mark.parametrize("template_type", list(TemplateType))
@@ -112,6 +115,8 @@ def test_each_template_downgrades_missing_artifacts(template_type: TemplateType)
     spec = TEMPLATE_SPECS[template_type]
     facts = _sample_facts()
     required_sections = [section for section in spec.sections if section.required_artifacts]
+
+    assert required_sections
 
     for section_spec in required_sections:
         content = "Ringkasan naratif tanpa tabel atau diagram."

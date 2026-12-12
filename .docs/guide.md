@@ -46,7 +46,7 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 }
 ```
 
-`repo_url`, `template_type`, dan `text_notes` (tidak boleh kosong) wajib; `allowed_folders` default string kosong. `metrics` opsional dan disimpan sebagai `business_metrics` pada proyek; nilai ini **bukan** fakta terverifikasi. Batas: `target_users` 2.000 karakter, `problem`/`solution` 4.000, maksimal 50 impact metric/kompetitor/asumsi, `value >= 0` dan finite, `unit` 1–64 karakter, `source` maksimal 500 karakter. Nilai negatif, `NaN`/`Infinity`, atau teks melebihi batas dibalas `422` validasi.
+`repo_url`, `template_type`, dan `text_notes` (tidak boleh kosong) wajib; `allowed_folders` default string kosong. `metrics` opsional dan disimpan sebagai `business_metrics` pada proyek; nilai ini **bukan** fakta terverifikasi. Batas: `target_users` 2.000 karakter, `problem`/`solution` 4.000, maksimal 50 impact metric/kompetitor/asumsi, `value >= 0` dan finite, `unit` 1–64 karakter, `source` opsional maksimal 500 karakter, kompetitor 300 karakter, asumsi 1.000 karakter. Nilai negatif, `NaN`/`Infinity`, atau teks melebihi batas dibalas `422` validasi.
 
 *Response detail* (`GET /api/v1/projects/{id}`) menambahkan `business_metrics` (objek yang sama atau `null`). Field `metrics` yang sudah ada tetap berisi telemetri operasional (`overall_confidence`, `autonomy_mode`, `duration_ms`) dan tidak dicampur dengan metrik pengguna.
 
@@ -464,7 +464,7 @@ Manifest yang hilang atau rusak menghasilkan nilai kosong, bukan error. Fakta di
 
 ### Metrik bisnis pengguna
 
-Metrik berasal dari formulir "Fakta & metrik" (langkah 04), disimpan di `projects.business_metrics` (migration `0007`), dan dikirim ke prompt sebagai blok terpisah **USER-PROVIDED METRICS (unverified)**. Setiap impact metric wajib punya `value`, `unit`, dan `source`; UI memberi label "User-provided" atau "Asumsi". Metrik tidak pernah digabung ke fact pack dan tidak boleh disebut sebagai fakta terverifikasi.
+Metrik berasal dari formulir "Fakta & metrik" (langkah 04), disimpan di `projects.business_metrics` (migration `0007`), dan dikirim ke prompt sebagai blok terpisah **USER-PROVIDED METRICS (unverified)**. Setiap impact metric wajib punya `value` dan `unit`; `source` opsional (kosong diperlakukan sebagai user-provided). UI memberi label "User-provided" atau "Asumsi". Metrik tidak pernah digabung ke fact pack dan tidak boleh disebut sebagai fakta terverifikasi.
 
 ### Kontrak artefak per template
 
@@ -485,7 +485,7 @@ Tabel harus GFM valid (baris header + baris delimiter `| --- | --- |`). Diagram 
 Setelah generasi, backend memvalidasi setiap bagian:
 
 - artefak wajib ada dan valid secara struktural;
-- klaim persentase (`40%`) dan mata uang (`Rp`, `$`, `USD`, `IDR`, `EUR`, `SGD`) harus cocok dengan metrik pengguna; tahun dan bilangan kecil diabaikan; blok kode diabaikan.
+- klaim persentase (`40%`) dan mata uang (`Rp`, `$`, `USD`, `IDR`, `EUR`, `SGD`) harus cocok dengan metrik pengguna; bilangan bulat biasa tanpa satuan (termasuk tahun) tidak divalidasi; blok kode diabaikan.
 
 Validasi angka berlaku untuk bagian bisnis (yang memiliki mode otonomi). README teknis tetap disertakan dalam ekspor, tetapi tidak memiliki mode `AUTOMATE`/`AUGMENT`, sehingga klaim angka di README tidak menurunkan mode; tinjau README secara manual sebelum ekspor.
 
