@@ -186,7 +186,28 @@ class BillingService:
         amount = self._price_for(plan)
         async with self._session_factory() as session:
             repo = BillingRepository(session)
+            if plan == Plan.PROJECT_PACK.value:
+                subscription = await repo.get_subscription(user_id)
+                period_end = (
+                    subscription.current_period_end
+                    if subscription is not None
+                    else None
+                )
+                if period_end is not None and period_end.tzinfo is None:
+                    period_end = period_end.replace(tzinfo=UTC)
+                if (
+                    subscription is not None
+                    and subscription.plan == Plan.PRO.value
+                    and subscription.status == "active"
+                    and (period_end is None or period_end > datetime.now(UTC))
+                ):
+                    raise AppError(
+                        409,
+                        ErrorCode.CONFLICT,
+                        "Paket Proyek tidak dapat dibeli saat langganan Pro aktif.",
+                    )
             existing = await repo.get_invoice_by_idempotency(user_id, idempotency_key)
+            redrive = existing is not None and not existing.invoice_url
             if existing is not None and existing.invoice_url:
                 return CheckoutResponse(
                     invoice_id=str(existing.id),
@@ -213,14 +234,35 @@ class BillingService:
                 )
                 invoice_id = invoice.id
                 await session.commit()
+        if mode == "subscription":
+            async with self._session_factory() as session:
+                repo = BillingRepository(session)
+                existing_subscription = await repo.get_subscription(user_id)
+                if existing_subscription is None or existing_subscription.status != "active":
+                    await repo.upsert_subscription(
+                        user_id=user_id,
+                        plan=Plan.PRO.value,
+                        status="pending",
+                    )
+                    await session.commit()
         try:
-            provider_id, invoice_url, expires_at = await self._provider_checkout(
-                user,
-                plan,
-                mode,
-                external_id,
-                amount,
+            recovered = (
+                await self._xendit.find_invoice_by_external_id(external_id)
+                if redrive and mode == "invoice"
+                else None
             )
+            if recovered is not None:
+                provider_id = recovered.id
+                invoice_url = recovered.invoice_url
+                expires_at = recovered.expires_at
+            else:
+                provider_id, invoice_url, expires_at = await self._provider_checkout(
+                    user,
+                    plan,
+                    mode,
+                    external_id,
+                    amount,
+                )
         except AppError:
             await self._mark_invoice(invoice_id, "FAILED")
             raise
@@ -374,6 +416,11 @@ class BillingService:
                 and existing.plan == Plan.PRO.value
                 and existing.status == "active"
             ):
+                logger.warning(
+                    "Project Pack paid while Pro is active; granted Pro remains active "
+                    "for user_id=%s",
+                    user.id,
+                )
                 return
             user.plan = Plan.PROJECT_PACK.value
             await repo.upsert_subscription(

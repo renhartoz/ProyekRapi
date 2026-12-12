@@ -184,6 +184,31 @@ async def test_project_pack_usage_starts_at_purchase(session_factory) -> None:
 
 
 @pytest.mark.asyncio
+async def test_project_pack_without_period_start_does_not_crash(session_factory) -> None:
+    settings = Settings(_env_file=None)
+    user_id = await _create_user(session_factory)
+    async with session_factory() as session:
+        db_user = await session.get(User, user_id)
+        assert db_user is not None
+        db_user.plan = "project_pack"
+        session.add(
+            Subscription(
+                user_id=user_id,
+                plan="project_pack",
+                status="active",
+                current_period_start=None,
+            )
+        )
+        await session.commit()
+    user = _user(user_id, "project_pack")
+    service = EntitlementService(settings, session_factory)
+
+    assert await service.can_create_project(user) is True
+    summary = await service.usage(user)
+    assert summary.plan is Plan.PROJECT_PACK
+
+
+@pytest.mark.asyncio
 async def test_expired_pro_subscription_resolves_free(session_factory) -> None:
     settings = Settings(_env_file=None)
     user_id = await _create_user(session_factory)

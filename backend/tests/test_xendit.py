@@ -69,6 +69,36 @@ async def test_create_invoice_payload_and_parsing() -> None:
 
 
 @pytest.mark.asyncio
+async def test_find_invoice_by_external_id() -> None:
+    captured: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["query"] = request.url.params.get("external_id")
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "inv_found",
+                    "invoice_url": "https://checkout-staging.xendit.co/web/found",
+                    "amount": 99000,
+                    "currency": "IDR",
+                    "status": "PENDING",
+                }
+            ],
+        )
+
+    async with _client(httpx.MockTransport(handler)) as http:
+        client = XenditClient(_settings(), http)
+        invoice = await client.find_invoice_by_external_id("bill_found")
+
+    assert captured["path"] == "/v2/invoices"
+    assert captured["query"] == "bill_found"
+    assert invoice is not None
+    assert invoice.id == "inv_found"
+
+
+@pytest.mark.asyncio
 async def test_create_invoice_provider_error_is_billing_unavailable() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, json={"error_code": "SERVER_ERROR"})

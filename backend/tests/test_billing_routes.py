@@ -292,18 +292,35 @@ async def test_checkout_redrives_a_zombie_pending_invoice(
         )
         await session.commit()
 
-    async def fake_create_invoice(
+    async def fake_find_invoice(
+        self: object,
+        external_id: str,
+    ) -> XenditInvoice:
+        return XenditInvoice(
+            id="inv_recovered",
+            invoice_url="https://checkout-staging.xendit.co/web/recovered",
+            amount=99000,
+            currency="IDR",
+            status="PENDING",
+            expires_at=None,
+        )
+
+    async def fail_create_invoice(
         self: object,
         external_id: str,
         amount: int,
         description: str,
         payer_email: str | None,
     ) -> XenditInvoice:
-        return _fake_invoice(external_id, amount)
+        raise AssertionError("create_invoice should not be called on recovery")
 
     monkeypatch.setattr(
+        "app.services.xendit.XenditClient.find_invoice_by_external_id",
+        fake_find_invoice,
+    )
+    monkeypatch.setattr(
         "app.services.xendit.XenditClient.create_invoice",
-        fake_create_invoice,
+        fail_create_invoice,
     )
     async with _client(app) as client:
         response = await client.post(
@@ -319,7 +336,36 @@ async def test_checkout_redrives_a_zombie_pending_invoice(
         )
         assert invoice is not None
         assert invoice.invoice_url.startswith("https://checkout-staging")
-        assert invoice.provider_invoice_id != "bill_zombie"
+        assert invoice.provider_invoice_id == "inv_recovered"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_project_pack_checkout_is_rejected_while_pro_is_active(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    async with _client(app) as client:
+        await client.get("/api/v1/billing/plans")
+    async with app.state.session_factory() as session:
+        user = await session.get(User, uuid.UUID(DEV_USER_ID))
+        assert user is not None
+        user.plan = "pro"
+        session.add(
+            Subscription(
+                user_id=user.id,
+                plan="pro",
+                status="active",
+                current_period_end=datetime.now(UTC) + timedelta(days=20),
+            )
+        )
+        await session.commit()
+    async with _client(app) as client:
+        response = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "project_pack", "mode": "invoice"},
+            headers={"Idempotency-Key": "idem-pack-pro"},
+        )
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "CONFLICT"
     await engine.dispose()
 
 

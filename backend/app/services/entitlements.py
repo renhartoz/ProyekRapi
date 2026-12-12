@@ -114,7 +114,8 @@ class EntitlementService:
             db_user = await session.get(User, self._user_id(user))
             if db_user is not None and db_user.plan != Plan.FREE.value:
                 db_user.plan = Plan.FREE.value
-                await session.commit()
+            subscription.status = "expired"
+            await session.commit()
         return Plan.FREE
 
     def _user_id(self, user: CurrentUser) -> uuid.UUID:
@@ -158,7 +159,9 @@ class EntitlementService:
                     )
                 )
                 if subscription is not None:
-                    return subscription.current_period_start - timedelta(seconds=1)
+                    start = subscription.current_period_start or subscription.created_at
+                    if start is not None:
+                        return start - timedelta(seconds=1)
         return None
 
     async def can_create_project(self, user: CurrentUser) -> bool:

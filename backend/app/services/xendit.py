@@ -124,6 +124,43 @@ class XenditClient:
             expires_at=_parse_datetime(body.get("expiry_date")),
         )
 
+    async def find_invoice_by_external_id(
+        self,
+        external_id: str,
+    ) -> XenditInvoice | None:
+        try:
+            response = await self._request(
+                "GET",
+                "/v2/invoices",
+                params={"external_id": external_id},
+            )
+            response.raise_for_status()
+        except httpx.HTTPError:
+            logger.warning("Xendit invoice lookup failed", exc_info=True)
+            raise AppError(
+                503,
+                ErrorCode.BILLING_UNAVAILABLE,
+                "Billing provider is unavailable.",
+            ) from None
+        body = response.json()
+        if not isinstance(body, list) or not body:
+            return None
+        invoice = body[0]
+        if not isinstance(invoice, dict):
+            return None
+        invoice_id = invoice.get("id")
+        invoice_url = invoice.get("invoice_url")
+        if not isinstance(invoice_id, str) or not isinstance(invoice_url, str):
+            return None
+        return XenditInvoice(
+            id=invoice_id,
+            invoice_url=invoice_url,
+            amount=int(invoice.get("amount") or 0),
+            currency=str(invoice.get("currency") or "IDR"),
+            status=str(invoice.get("status") or "PENDING"),
+            expires_at=_parse_datetime(invoice.get("expiry_date")),
+        )
+
     async def create_subscription_session(
         self,
         reference_id: str,
