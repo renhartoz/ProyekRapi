@@ -66,7 +66,7 @@ _UNTRUSTED_LABEL_PREFIXES: tuple[str, ...] = (
     "shared retrieved evidence",
     "end of user-provided metrics",
 )
-_MARKDOWN_DECORATION_PATTERN: re.Pattern[str] = re.compile(r"^[\s>*_`#]+(?:\d+[.)]\s*)?")
+_MARKDOWN_DECORATION_PATTERN: re.Pattern[str] = re.compile(r"^[\s>*_`#-]*(?:\d+[.)]\s*)?")
 _SETEXT_UNDERLINE_PATTERN: re.Pattern[str] = re.compile(r"^=+\s*$")
 
 

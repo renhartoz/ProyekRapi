@@ -18,6 +18,7 @@ from app.schemas.facts import RepoFacts
 from app.schemas.metrics import ProjectMetrics, metrics_to_markdown
 from app.schemas.project import GenerateProjectResponse, SecurityReport, TemplateType
 from app.schemas.projects import JobStep
+from app.services.artifacts import aggregate_autonomy_mode, apply_section_validation
 from app.services.fact_pack import build_repo_facts, facts_to_markdown
 from app.services.llm import LLMOrchestrator
 from app.services.rag import RetrievedChunk
@@ -388,6 +389,22 @@ class ProjectPipeline:
                         job_id,
                         exc_info=True,
                     )
+
+        spec_sections = {section.section_id: section for section in spec.sections}
+        validated_sections = [
+            apply_section_validation(
+                section,
+                spec_sections[section.section_id].required_artifacts
+                if section.section_id in spec_sections
+                else (),
+                extracted_repo.facts,
+                business_metrics,
+                spec.language,
+            )
+            for section in outputs.business_sections
+        ]
+        autonomy_mode = aggregate_autonomy_mode(validated_sections)
+        outputs = outputs.model_copy(update={"business_sections": validated_sections})
 
         report(JobStep.PERSISTING, 97)
         return GenerateProjectResponse(

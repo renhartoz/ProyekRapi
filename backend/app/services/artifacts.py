@@ -1,13 +1,24 @@
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
 
+from app.schemas.artifacts import ArtifactKind, ArtifactRequirement
 from app.schemas.facts import RepoFacts
 from app.schemas.metrics import ProjectMetrics
 from app.schemas.project import AutonomyMode, BusinessSectionOutput
 
-ArtifactKind = Literal["table", "mermaid"]
+__all__ = [
+    "ArtifactKind",
+    "ArtifactRequirement",
+    "ArtifactValidation",
+    "aggregate_autonomy_mode",
+    "apply_section_validation",
+    "count_gfm_tables",
+    "extract_mermaid_blocks",
+    "is_valid_mermaid",
+    "validate_artifacts",
+    "validate_numeric_claims",
+]
 
 _FENCE_PATTERN: re.Pattern[str] = re.compile(
     r"^[ \t]{0,3}(?P<fence>`{3,}|~{3,})(?P<info>[^`\n]*)$"
@@ -23,12 +34,6 @@ _ALLOWED_CURRENCY_UNITS: frozenset[str] = frozenset(
     {"rp", "idr", "usd", "$", "juta", "ribu", "million", "billion"}
 )
 _MAX_NOTE_ITEMS: int = 3
-
-
-@dataclass(frozen=True)
-class ArtifactRequirement:
-    kind: ArtifactKind
-    label: str
 
 
 @dataclass(frozen=True)

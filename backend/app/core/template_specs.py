@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
+from app.schemas.artifacts import ArtifactRequirement
 from app.schemas.project import TemplateType
-from app.services.artifacts import ArtifactRequirement
 
 
 @dataclass(frozen=True)
