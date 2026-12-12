@@ -1,3 +1,4 @@
+import base64
 import html
 import logging
 import re
@@ -16,6 +17,7 @@ from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.core.template_specs import get_template_spec
 from app.schemas.project import ExportProjectRequest
+from app.services.mermaid_renderer import MermaidRenderer
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,11 @@ UNSAFE_HREF_PATTERN = re.compile(
 RESIDUAL_BOLD_PATTERN = re.compile(r"\*{2,}")
 RESIDUAL_UNDER_PATTERN = re.compile(r"(?<!\w)_{2,}|_{2,}(?!\w)")
 RESIDUAL_HASH_PATTERN = re.compile(r"^#{2,}\s*|^#\s+", re.MULTILINE)
+MERMAID_FENCE_PATTERN = re.compile(
+    r"^[ \t]{0,3}```mermaid[ \t]*\n(?P<source>.*?)^[ \t]{0,3}```[ \t]*$",
+    re.MULTILINE | re.DOTALL,
+)
+MERMAID_TOKEN_TEMPLATE = "MERMAIDDIAGRAM{}PLACEHOLDER"
 
 
 @dataclass(frozen=True)
@@ -163,13 +170,66 @@ def _strip_duplicate_section_title(title: str, content: str) -> str:
     return "\n".join(remainder)
 
 
-def render_clean_html(text: str) -> str:
-    normalized = _normalize_markdown_lists(text)
+def _extract_mermaid_blocks(text: str) -> tuple[str, list[str]]:
+    sources: list[str] = []
+
+    def replace(match: re.Match[str]) -> str:
+        sources.append(match.group("source").strip("\n"))
+        return f"\n\n{MERMAID_TOKEN_TEMPLATE.format(len(sources) - 1)}\n\n"
+
+    return MERMAID_FENCE_PATTERN.sub(replace, text), sources
+
+
+def _mermaid_figure(source: str, image: bytes | None, language: str) -> str:
+    if image is not None:
+        encoded = base64.b64encode(image).decode("ascii")
+        return (
+            '<figure class="mermaid-figure">'
+            f'<img src="data:image/png;base64,{encoded}" alt="Diagram" />'
+            "</figure>"
+        )
+    notice = (
+        "Diagram tidak dapat dirender otomatis."
+        if language.strip().lower().startswith(("indonesian", "bahasa", "id"))
+        else "The diagram could not be rendered automatically."
+    )
+    return (
+        '<figure class="mermaid-figure mermaid-fallback">'
+        f'<pre><code class="language-mermaid">{html.escape(source)}</code></pre>'
+        f"<figcaption>{notice}</figcaption>"
+        "</figure>"
+    )
+
+
+def _inject_mermaid_figures(
+    rendered: str,
+    sources: list[str],
+    renderer: MermaidRenderer | None,
+    language: str,
+) -> str:
+    for index, source in enumerate(sources):
+        image = renderer.render(source) if renderer is not None else None
+        figure = _mermaid_figure(source, image, language)
+        rendered = rendered.replace(
+            f"<p>{MERMAID_TOKEN_TEMPLATE.format(index)}</p>",
+            figure,
+        )
+    return rendered
+
+
+def render_clean_html(
+    text: str,
+    mermaid_renderer: MermaidRenderer | None = None,
+    language: str = "Indonesian",
+) -> str:
+    without_mermaid, mermaid_sources = _extract_mermaid_blocks(text)
+    normalized = _normalize_markdown_lists(without_mermaid)
     escaped = _restore_blockquote_markers(html.escape(normalized, quote=False))
     rendered = markdown.markdown(escaped, extensions=["fenced_code", "tables", "sane_lists"])
     unescaped_code = _unescape_code_elements(rendered)
     sanitized_links = UNSAFE_HREF_PATTERN.sub('href="#"', unescaped_code)
-    return _strip_residual_markdown_markers(sanitized_links)
+    cleaned = _strip_residual_markdown_markers(sanitized_links)
+    return _inject_mermaid_figures(cleaned, mermaid_sources, mermaid_renderer, language)
 
 
 def _write_staged_files(file_payloads: list[tuple[Path, bytes]]) -> None:
@@ -209,6 +269,11 @@ class DocumentExporter:
         self._jinja_env = Environment(
             loader=FileSystemLoader(str(self._templates_dir)),
             autoescape=select_autoescape(["html", "xml"]),
+        )
+        self._mermaid_renderer = MermaidRenderer(
+            cli_path=settings.mermaid_cli_path,
+            timeout_seconds=settings.mermaid_render_timeout_seconds,
+            enabled=settings.mermaid_render_enabled,
         )
 
     def _validate_job_id(self, job_id: str) -> None:
@@ -257,7 +322,9 @@ class DocumentExporter:
                 title=section.title,
                 html_content=Markup(
                     render_clean_html(
-                        _strip_duplicate_section_title(section.title, section.content)
+                        _strip_duplicate_section_title(section.title, section.content),
+                        self._mermaid_renderer,
+                        spec.language,
                     )
                 ),
             )

@@ -19,7 +19,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     shared-mime-info \
     fonts-dejavu-core \
     fonts-liberation \
+    nodejs \
+    npm \
+    chromium \
     && rm -rf /var/lib/apt/lists/*
+
+RUN npm install -g @mermaid-js/mermaid-cli@11 \
+    && npm cache clean --force
+
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 COPY --from=ghcr.io/astral-sh/uv:0.7 /uv /uvx /usr/local/bin/
 

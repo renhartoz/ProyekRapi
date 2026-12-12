@@ -124,6 +124,52 @@ def test_render_clean_html_preserves_semantics_escapes_html_and_strips_residuals
     assert "##" not in rendered
 
 
+class _FakeMermaidRenderer:
+    def __init__(self, payload: bytes | None) -> None:
+        self.payload = payload
+        self.sources: list[str] = []
+
+    def render(self, source: str) -> bytes | None:
+        self.sources.append(source)
+        return self.payload
+
+
+def test_render_clean_html_embeds_mermaid_images() -> None:
+    renderer = _FakeMermaidRenderer(b"PNGDATA")
+
+    rendered = render_clean_html(
+        "| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```mermaid\nflowchart LR\n  A --> B\n```",
+        renderer,
+    )
+
+    assert "<table>" in rendered
+    assert 'class="mermaid-figure"' in rendered
+    assert "data:image/png;base64," in rendered
+    assert renderer.sources == ["flowchart LR\n  A --> B"]
+
+
+def test_render_clean_html_falls_back_when_mermaid_fails() -> None:
+    renderer = _FakeMermaidRenderer(None)
+
+    rendered = render_clean_html(
+        "```mermaid\nflowchart LR\n  A < B\n```",
+        renderer,
+        "English",
+    )
+
+    assert "mermaid-fallback" in rendered
+    assert "could not be rendered automatically" in rendered
+    assert "&lt; B" in rendered
+
+
+def test_render_clean_html_without_renderer_keeps_mermaid_source() -> None:
+    rendered = render_clean_html("```mermaid\nflowchart LR\n  A --> B\n```")
+
+    assert "mermaid-fallback" in rendered
+    assert "flowchart LR" in rendered
+    assert "Diagram tidak dapat dirender otomatis." in rendered
+
+
 def test_safe_url_fetcher_blocks_remote_schemes(tmp_path: Path) -> None:
     allowed_css = tmp_path / "styles.css"
     allowed_css.write_text("body {}", encoding="utf-8")
