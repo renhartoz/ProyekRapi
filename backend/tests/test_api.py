@@ -468,7 +468,15 @@ async def test_health_validation_oversized_audio_and_unhandled_error_responses(
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
         health = await client.get("/api/v1/health")
         assert health.status_code == 200
-        assert health.json() == {"status": "ok"}
+        assert health.json() == {
+            "status": "degraded",
+            "checks": {
+                "config": "missing",
+                "database": "not_configured",
+                "storage": "local",
+                "auth": "dev",
+            },
+        }
 
         bad_template = await client.post(
             "/api/v1/projects/generate",

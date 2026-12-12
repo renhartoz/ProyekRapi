@@ -11,6 +11,28 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    environment: Literal["development", "test", "production"] = "development"
+    auth_mode: Literal["dev", "clerk"] = "dev"
+
+    database_url: str = ""
+    database_direct_url: str = ""
+
+    clerk_issuer: str = ""
+    clerk_jwks_url: str = ""
+    clerk_authorized_parties: str = ""
+
+    upstash_redis_rest_url: str = ""
+    upstash_redis_rest_token: str = ""
+
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket: str = ""
+    r2_endpoint: str = ""
+
+    sentry_dsn: str = ""
+    rate_limit_enabled: bool = True
+
     groq_api_key: str = ""
     github_token: str = ""
     embedding_provider: Literal["chroma_onnx", "gemini"] = "chroma_onnx"
@@ -34,6 +56,41 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def storage_configured(self) -> bool:
+        return self.export_storage != "local" or bool(self.r2_bucket)
+
+    def required_config_fields(self) -> dict[str, str]:
+        fields = {
+            "database_url": self.database_url,
+            "clerk_issuer": self.clerk_issuer,
+            "clerk_jwks_url": self.clerk_jwks_url,
+            "clerk_authorized_parties": self.clerk_authorized_parties,
+            "upstash_redis_rest_url": self.upstash_redis_rest_url,
+            "upstash_redis_rest_token": self.upstash_redis_rest_token,
+            "r2_account_id": self.r2_account_id,
+            "r2_access_key_id": self.r2_access_key_id,
+            "r2_secret_access_key": self.r2_secret_access_key,
+            "r2_bucket": self.r2_bucket,
+            "r2_endpoint": self.r2_endpoint,
+            "groq_api_key": self.groq_api_key,
+        }
+        if self.embedding_provider == "gemini":
+            fields["gemini_api_key"] = self.gemini_api_key
+        return fields
+
+    def missing_config_fields(self) -> list[str]:
+        return [name for name, value in self.required_config_fields().items() if not value]
+
+    def validate_required(self) -> None:
+        if self.environment != "production":
+            return
+        problems = list(self.missing_config_fields())
+        if self.auth_mode != "clerk":
+            problems.append("auth_mode (must be 'clerk')")
+        if problems:
+            raise RuntimeError("Missing required production configuration: " + ", ".join(problems))
 
 
 @lru_cache

@@ -23,11 +23,6 @@ DOWNLOAD_FILENAME_PATTERN: re.Pattern[str] = re.compile(
 router = APIRouter()
 
 
-@router.get("/health")
-async def health_check() -> dict[str, str]:
-    return {"status": "ok"}
-
-
 @router.post("/projects/generate")
 async def generate_project(
     request: Request,

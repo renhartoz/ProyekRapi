@@ -41,6 +41,89 @@ def test_settings_vercel_deployment_defaults() -> None:
     assert settings.blob_store_id == ""
 
 
+def test_settings_production_foundation_defaults() -> None:
+    settings = Settings(_env_file=None)
+    assert settings.environment == "development"
+    assert settings.auth_mode == "dev"
+    assert settings.database_url == ""
+    assert settings.database_direct_url == ""
+    assert settings.clerk_issuer == ""
+    assert settings.upstash_redis_rest_url == ""
+    assert settings.r2_bucket == ""
+    assert settings.sentry_dsn == ""
+    assert settings.rate_limit_enabled is True
+    assert settings.storage_configured is False
+    assert settings.missing_config_fields()
+
+
+def _production_settings_kwargs() -> dict[str, str]:
+    return {
+        "environment": "production",
+        "auth_mode": "clerk",
+        "database_url": "postgresql://user:pass@localhost:5432/proyekrapi",
+        "clerk_issuer": "https://clerk.example.com",
+        "clerk_jwks_url": "https://clerk.example.com/.well-known/jwks.json",
+        "clerk_authorized_parties": "https://app.example.com",
+        "upstash_redis_rest_url": "https://redis.example.com",
+        "upstash_redis_rest_token": "upstash-token",
+        "r2_account_id": "account-id",
+        "r2_access_key_id": "access-key",
+        "r2_secret_access_key": "secret-key",
+        "r2_bucket": "bucket",
+        "r2_endpoint": "https://r2.example.com",
+        "groq_api_key": "gsk_test_key",
+    }
+
+
+def test_validate_required_is_noop_outside_production() -> None:
+    Settings(_env_file=None, environment="development").validate_required()
+    Settings(_env_file=None, environment="test").validate_required()
+
+
+def test_validate_required_passes_when_production_is_fully_configured() -> None:
+    Settings(_env_file=None, **_production_settings_kwargs()).validate_required()
+
+
+def test_validate_required_raises_when_production_keys_missing() -> None:
+    with pytest.raises(RuntimeError) as exc_info:
+        Settings(_env_file=None, environment="production", auth_mode="clerk").validate_required()
+    message = str(exc_info.value)
+    for field in (
+        "database_url",
+        "clerk_issuer",
+        "clerk_jwks_url",
+        "clerk_authorized_parties",
+        "upstash_redis_rest_url",
+        "upstash_redis_rest_token",
+        "r2_account_id",
+        "r2_access_key_id",
+        "r2_secret_access_key",
+        "r2_bucket",
+        "r2_endpoint",
+        "groq_api_key",
+    ):
+        assert field in message
+
+
+def test_validate_required_raises_when_auth_mode_is_not_clerk_in_production() -> None:
+    kwargs = _production_settings_kwargs()
+    kwargs["auth_mode"] = "dev"
+    with pytest.raises(RuntimeError) as exc_info:
+        Settings(_env_file=None, **kwargs).validate_required()
+    assert "auth_mode" in str(exc_info.value)
+
+
+def test_validate_required_requires_gemini_api_key_when_embedding_provider_is_gemini() -> None:
+    kwargs = _production_settings_kwargs()
+    kwargs["embedding_provider"] = "gemini"
+    with pytest.raises(RuntimeError) as exc_info:
+        Settings(_env_file=None, **kwargs).validate_required()
+    assert "gemini_api_key" in str(exc_info.value)
+
+    kwargs["gemini_api_key"] = "gemini-key"
+    Settings(_env_file=None, **kwargs).validate_required()
+
+
 def test_generate_response_matches_guide_contract() -> None:
     payload = GenerateProjectResponse(
         job_id="job_98765abc",

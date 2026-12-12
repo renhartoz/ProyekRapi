@@ -128,6 +128,37 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 
 *Kode Error Baku:* `INVALID_REPO_URL` (400), `MISSING_CONTEXT` (400), `RATE_LIMIT_EXCEEDED` (429), `INTERNAL_SERVER_ERROR` (500).
 
+## Production Access & Health
+
+**Autentikasi:** Setiap endpoint proyek/ekspor wajib menyertakan header `Authorization: Bearer <Clerk JWT>`. Token diterbitkan oleh Clerk dan divalidasi backend terhadap issuer, JWKS, dan `azp` yang dikonfigurasi. Endpoint publik yang tidak memerlukan autentikasi: `/`, `/api/v1/health`, `/api/v1/health/vector`, dan webhook.
+
+**Konfigurasi environment:**
+
+| Variabel | Nilai Lokal | Keterangan |
+| ----- | ----- | ----- |
+| `ENVIRONMENT` | `development` | `development`, `test`, atau `production`. Pada `production`, backend gagal menyala (*fail-fast*) bila ada kunci wajib yang kosong atau `AUTH_MODE` bukan `clerk`. |
+| `AUTH_MODE` | `dev` | `dev` untuk melewati autentikasi Clerk di lokal, `clerk` untuk produksi. |
+
+**Health check (`GET /api/v1/health`):** Mengembalikan status proses tanpa menghubungi layanan eksternal.
+
+```
+{
+  "status": "ok",
+  "checks": {
+    "config": "ok",
+    "database": "configured",
+    "storage": "configured",
+    "auth": "clerk"
+  }
+}
+```
+
+* `status`: `ok` bila seluruh konfigurasi wajib tersedia, `degraded` bila ada yang belum dikonfigurasi.
+* `config`: `ok` atau `missing` (ada kunci wajib yang kosong).
+* `database`: `configured` bila `DATABASE_URL` diisi, selain itu `not_configured`.
+* `storage`: `configured` bila memakai penyimpanan selain lokal (R2/Vercel Blob), selain itu `local`.
+* `auth`: `clerk` atau `dev`.
+
 ## 3. Panduan Implementasi UI Berdasarkan Guardrails (Untuk Role 3)
 
 Agar fitur **Hybrid Guardrails** terlihat menonjol saat demo:
