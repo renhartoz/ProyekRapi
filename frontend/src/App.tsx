@@ -760,6 +760,10 @@ function App() {
       isGenerating={isGenerating}
       unreadCount={unreadNotifications}
       profileImageUrl={profileImageUrl}
+      theme={theme}
+      onThemeChange={setTheme}
+      plan={selectedPlan}
+      profileName={profileName}
       onNavigate={navigateTo}
       onProfileImageError={handleProfileImageError}
     />
@@ -807,6 +811,10 @@ function App() {
       isGenerating={isGenerating}
       unreadCount={unreadNotifications}
       profileImageUrl={profileImageUrl}
+      theme={theme}
+      onThemeChange={setTheme}
+      plan={selectedPlan}
+      profileName={profileName}
       onRepoUrlChange={setRepoUrl}
       onAllowedFoldersChange={setAllowedFolders}
       onTemplateChange={setTemplate}

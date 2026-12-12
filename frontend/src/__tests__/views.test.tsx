@@ -535,6 +535,10 @@ describe('GeneratingView', () => {
         unreadCount={0}
         logoSrc="/logo.png"
         profileImageUrl=""
+        theme="light"
+        onThemeChange={vi.fn()}
+        plan="project"
+        profileName="Pengguna"
         onNavigate={vi.fn()}
         onProfileImageError={vi.fn()}
         onSpotlight={vi.fn()}
@@ -579,6 +583,10 @@ describe('CreateProjectView and AppHeader', () => {
         unreadCount={2}
         logoSrc="/logo.png"
         profileImageUrl="blob:broken-avatar"
+        theme="light"
+        onThemeChange={vi.fn()}
+        plan="project"
+        profileName="Pengguna"
         onRepoUrlChange={vi.fn()}
         onAllowedFoldersChange={vi.fn()}
         onTemplateChange={vi.fn()}
@@ -605,7 +613,7 @@ describe('CreateProjectView and AppHeader', () => {
     expect(helpPanel?.textContent).toContain('AUTOMATE')
     expect(helpPanel?.textContent).toContain('NEEDS_INPUT')
 
-    const avatarImg = host.querySelector('.avatar-button img') as HTMLImageElement
+    const avatarImg = host.querySelector('aside img') as HTMLImageElement
     act(() => {
       avatarImg.dispatchEvent(new Event('error'))
     })
@@ -626,6 +634,10 @@ describe('CreateProjectView and AppHeader', () => {
         isGenerating={false}
         unreadCount={0}
         profileImageUrl=""
+        theme="light"
+        onThemeChange={vi.fn()}
+        plan="project"
+        profileName="Pengguna"
         onRepoUrlChange={vi.fn()}
         onAllowedFoldersChange={vi.fn()}
         onTemplateChange={vi.fn()}
@@ -1165,7 +1177,7 @@ describe('App end-to-end state coordination', () => {
     })
 
     act(() => {
-      const historyNav = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const historyNav = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Riwayat'),
       ) as HTMLButtonElement
       historyNav.click()
@@ -1333,6 +1345,10 @@ describe('App end-to-end state coordination', () => {
         unreadCount={0}
         logoSrc="/logo.png"
         profileImageUrl=""
+        theme="light"
+        onThemeChange={vi.fn()}
+        plan="project"
+        profileName="Pengguna"
         onRepoUrlChange={vi.fn()}
         onAllowedFoldersChange={vi.fn()}
         onTemplateChange={vi.fn()}
@@ -1378,7 +1394,7 @@ describe('App end-to-end state coordination', () => {
     expect(host.querySelector('.generating-page')).not.toBeNull()
 
     act(() => {
-      const historyBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const historyBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Riwayat'),
       ) as HTMLButtonElement
       historyBtn.click()
