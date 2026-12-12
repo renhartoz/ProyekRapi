@@ -29,7 +29,8 @@ No card data or payment tokens are stored. Checkout is hosted by Xendit.
 4. It anonymizes the user row: email and name are cleared, `clerk_user_id` is replaced with
    `deleted_<random>`, and the plan is reset to Free.
 5. Billing invoices and payment events remain linked to the anonymized user row for
-   accounting; they contain no email, name, or card data.
+   accounting. Payer email and invoice URLs are scrubbed; only amounts, statuses, currency,
+   and provider IDs are retained.
 6. Export files are removed by the retention job (`scripts/cleanup_exports.py`) within
    `EXPORT_RETENTION_DAYS`.
 

@@ -13,7 +13,15 @@ from sqlalchemy import select
 
 from app.core.config import Settings
 from app.db.base import Base
-from app.db.models import Job, Project, User
+from app.db.models import (
+    BillingInvoice,
+    ExportRecord,
+    Job,
+    PaymentEvent,
+    Project,
+    Subscription,
+    User,
+)
 from app.main import create_app
 
 _SECRET = b"clerk-test-secret"
@@ -44,12 +52,56 @@ async def _make_app(tmp_path: Path) -> tuple[FastAPI, uuid.UUID]:
         project = Project(user_id=user.id, title="demo", status="COMPLETED")
         session.add(project)
         await session.flush()
+        job = Job(
+            user_id=user.id,
+            project_id=project.id,
+            status="COMPLETED",
+            step="COMPLETED",
+        )
+        session.add(job)
+        await session.flush()
         session.add(
-            Job(
+            ExportRecord(
                 user_id=user.id,
                 project_id=project.id,
-                status="COMPLETED",
-                step="COMPLETED",
+                job_id=job.id,
+                pdf_key="exports/demo/result.pdf",
+                readme_key="exports/demo/result.md",
+            )
+        )
+        session.add(
+            Subscription(
+                user_id=user.id,
+                plan="pro",
+                status="active",
+                provider_subscription_id="sub_1",
+                provider_plan_id="repl_1",
+            )
+        )
+        session.add(
+            BillingInvoice(
+                user_id=user.id,
+                plan="pro",
+                provider_invoice_id="inv_1",
+                external_id="bill_1",
+                amount=99000,
+                invoice_url="https://checkout.xendit.co/web/1",
+            )
+        )
+        session.add(
+            PaymentEvent(
+                user_id=user.id,
+                provider_event_id="evt_1",
+                event_type="invoice",
+                status="PAID",
+                amount=99000,
+                payload={
+                    "id": "evt_1",
+                    "status": "PAID",
+                    "amount": 99000,
+                    "currency": "IDR",
+                    "payer_email": "delete@example.com",
+                },
             )
         )
         await session.commit()
@@ -100,6 +152,29 @@ async def test_clerk_user_deleted_anonymizes_and_removes_personal_data(tmp_path:
         assert user.clerk_user_id.startswith("deleted_")
         assert await session.scalar(select(Project).where(Project.user_id == user_id)) is None
         assert await session.scalar(select(Job).where(Job.user_id == user_id)) is None
+        assert (
+            await session.scalar(select(ExportRecord).where(ExportRecord.user_id == user_id))
+            is None
+        )
+        subscription = await session.scalar(
+            select(Subscription).where(Subscription.user_id == user_id)
+        )
+        assert subscription is not None
+        assert subscription.status == "canceled"
+        assert subscription.provider_subscription_id is None
+        assert subscription.provider_plan_id is None
+        invoice = await session.scalar(
+            select(BillingInvoice).where(BillingInvoice.user_id == user_id)
+        )
+        assert invoice is not None
+        assert invoice.invoice_url == "redacted"
+        event = await session.scalar(
+            select(PaymentEvent).where(PaymentEvent.user_id == user_id)
+        )
+        assert event is not None
+        assert event.payload is not None
+        assert "payer_email" not in event.payload
+        assert event.payload["amount"] == 99000
     await app.state.engine.dispose()
 
 

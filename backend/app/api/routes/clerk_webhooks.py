@@ -6,13 +6,21 @@ import uuid
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_session
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
-from app.db.models import Job, Project, Subscription, UsageEvent
+from app.db.models import (
+    BillingInvoice,
+    ExportRecord,
+    Job,
+    PaymentEvent,
+    Project,
+    Subscription,
+    UsageEvent,
+)
 from app.db.repositories import UserRepository
 
 clerk_webhook_router = APIRouter()
@@ -76,10 +84,34 @@ async def anonymize_user(
     user = await UserRepository(session).get_by_clerk_id(clerk_user_id)
     if user is None:
         return False
+    await session.execute(delete(ExportRecord).where(ExportRecord.user_id == user.id))
     await session.execute(delete(Project).where(Project.user_id == user.id))
     await session.execute(delete(Job).where(Job.user_id == user.id))
     await session.execute(delete(UsageEvent).where(UsageEvent.user_id == user.id))
-    await session.execute(delete(Subscription).where(Subscription.user_id == user.id))
+    subscription = await session.scalar(
+        select(Subscription).where(Subscription.user_id == user.id)
+    )
+    if subscription is not None:
+        subscription.plan = "free"
+        subscription.status = "canceled"
+        subscription.provider_subscription_id = None
+        subscription.provider_plan_id = None
+        subscription.cancel_at_period_end = True
+    invoices = await session.scalars(
+        select(BillingInvoice).where(BillingInvoice.user_id == user.id)
+    )
+    for invoice in invoices:
+        invoice.invoice_url = "redacted"
+    events = await session.scalars(
+        select(PaymentEvent).where(PaymentEvent.user_id == user.id)
+    )
+    for event in events:
+        payload = event.payload if isinstance(event.payload, dict) else {}
+        event.payload = {
+            key: payload[key]
+            for key in ("id", "status", "amount", "currency")
+            if key in payload
+        }
     user.email = None
     user.name = "Deleted user"
     user.clerk_user_id = f"deleted_{uuid.uuid4().hex}"
