@@ -93,6 +93,14 @@ describe('MarkdownPreview', () => {
     expect(host.textContent).toContain('buruk')
   })
 
+  it('renders relative and protocol-relative links as text', () => {
+    const host = mount(<MarkdownPreview content={'[relatif](/docs) [host](//evil.example/path)'} />)
+
+    expect(host.querySelectorAll('a')).toHaveLength(0)
+    expect(host.textContent).toContain('relatif')
+    expect(host.textContent).toContain('host')
+  })
+
   it('does not render raw HTML from the document', () => {
     const host = mount(
       <MarkdownPreview content={'<script>alert(1)</script><img src=x onerror=alert(1)>'} />,

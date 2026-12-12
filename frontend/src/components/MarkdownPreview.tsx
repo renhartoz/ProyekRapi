@@ -8,12 +8,15 @@ export interface MarkdownPreviewProps {
   className?: string
 }
 
+const ABSOLUTE_URL_PATTERN = /^(?:https?:\/\/|mailto:)/i
+
 function safeHref(href: string | undefined): string | null {
-  if (!href) return null
+  const value = href?.trim()
+  if (!value || !ABSOLUTE_URL_PATTERN.test(value)) return null
   try {
-    const parsed = new URL(href, 'https://example.invalid')
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return href
-    if (parsed.protocol === 'mailto:') return href
+    const parsed = new URL(value)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return value
+    if (parsed.protocol === 'mailto:') return value
   } catch {
     return null
   }
