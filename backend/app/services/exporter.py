@@ -97,6 +97,8 @@ class RestrictedURLFetcher(URLFetcher):
             raise ValueError("Blocked data URI: invalid base64 payload") from exc
         if len(body) > MAX_DATA_IMAGE_BYTES:
             raise ValueError("Blocked data URI: image exceeds the size limit")
+        if not body.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("Blocked data URI: payload is not a PNG image")
         return URLFetcherResponse(url, body, {"Content-Type": "image/png"}, 200)
 
 
