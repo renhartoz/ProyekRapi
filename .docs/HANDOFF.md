@@ -326,7 +326,7 @@
 - **Golden evals:** `backend/tests/test_document_evals.py` with a sample repo fixture verifies deterministic facts, per-template valid/missing artifacts, unsupported vs metric-backed numbers, prompt requirements, and English NASA labels.
 
 ### Verification
-- **Backend:** `uv run pytest` — **360 passed, 5 skipped** (skips are live-Postgres pgvector/migration gates and a real `mmdc` render that needs the CLI); `uv run ruff check .` clean. `tests/fixtures` is excluded from pytest collection and Ruff.
+- **Backend:** `uv run pytest` — **366 passed, 5 skipped** (skips are live-Postgres pgvector/migration gates and a real `mmdc` render that needs the CLI); `uv run ruff check .` clean. `tests/fixtures` is excluded from pytest collection and Ruff.
 - **Frontend:** `npm test` — **212 passed** across 20 files; `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm run build` clean. Mermaid is code-split; the main chunk grows by `react-markdown`/`remark-gfm`.
 - **Not verified live:** no real `mmdc` render or PDF containing a diagram was produced in this environment (the renderer test skips when the CLI is absent). No live Neon/pgvector migration run for `0006`/`0007`.
 
