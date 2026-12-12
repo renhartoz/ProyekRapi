@@ -101,3 +101,19 @@ async def test_hsts_only_present_in_production() -> None:
     async with httpx.AsyncClient(transport=prod_transport, base_url="http://testserver") as client:
         prod_resp = await client.get("/api/v1/health")
     assert prod_resp.headers["strict-transport-security"] == "max-age=31536000; includeSubDomains"
+
+
+@pytest.mark.asyncio
+async def test_csp_connect_src_gated_by_environment() -> None:
+    dev_app = create_app(settings=_settings())
+    dev_transport = httpx.ASGITransport(app=dev_app)
+    async with httpx.AsyncClient(transport=dev_transport, base_url="http://testserver") as client:
+        dev_resp = await client.get("/api/v1/health")
+    assert "http://localhost:8000" in dev_resp.headers["content-security-policy"]
+
+    prod_app = create_app(settings=_production_settings())
+    prod_transport = httpx.ASGITransport(app=prod_app)
+    async with httpx.AsyncClient(transport=prod_transport, base_url="http://testserver") as client:
+        prod_resp = await client.get("/api/v1/health")
+    assert "http://localhost:8000" not in prod_resp.headers["content-security-policy"]
+    assert "https://*.clerk.accounts.dev" in prod_resp.headers["content-security-policy"]

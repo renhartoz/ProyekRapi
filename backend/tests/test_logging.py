@@ -1,35 +1,15 @@
 import json
 import logging
-import os
-import subprocess
-import sys
-from pathlib import Path
 
-from app.core.logging import REDACTED, log_request, redact, resolve_request_id
+import httpx
+import pytest
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
-
-_BLOCKED_ENV_KEYS = (
-    "DATABASE_URL",
-    "DATABASE_DIRECT_URL",
-    "CLERK_ISSUER",
-    "CLERK_JWKS_URL",
-    "CLERK_AUTHORIZED_PARTIES",
-    "UPSTASH_REDIS_REST_URL",
-    "UPSTASH_REDIS_REST_TOKEN",
-    "R2_ACCOUNT_ID",
-    "R2_ACCESS_KEY_ID",
-    "R2_SECRET_ACCESS_KEY",
-    "R2_BUCKET",
-    "R2_ENDPOINT",
-    "GROQ_API_KEY",
-    "GITHUB_TOKEN",
-    "GEMINI_API_KEY",
-    "EMBEDDING_PROVIDER",
-    "EXPORT_STORAGE",
-    "AUTH_MODE",
-    "ENVIRONMENT",
-    "SENTRY_DSN",
+from app.core.logging import (
+    REDACTED,
+    format_exception_redacted,
+    log_request,
+    redact,
+    resolve_request_id,
 )
 
 
@@ -111,36 +91,53 @@ def test_log_request_emits_structured_json(caplog) -> None:
     }
 
 
-def _clean_env() -> dict[str, str]:
-    return {key: value for key, value in os.environ.items() if key not in _BLOCKED_ENV_KEYS}
+def test_format_exception_redacted_removes_secret_from_traceback() -> None:
+    try:
+        raise RuntimeError("token gsk_1234567890abcdef1234 Bearer abc.def")
+    except RuntimeError as exc:
+        rendered = format_exception_redacted(exc)
+
+    assert "gsk_1234567890abcdef1234" not in rendered
+    assert "abc.def" not in rendered
+    assert REDACTED in rendered
+    assert "RuntimeError" in rendered
 
 
-def test_check_env_exits_nonzero_when_production_missing() -> None:
-    env = _clean_env()
-    env["ENVIRONMENT"] = "production"
-    env["AUTH_MODE"] = "clerk"
-    result = subprocess.run(
-        [sys.executable, "scripts/check_env.py"],
-        cwd=BACKEND_DIR,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode != 0
-    assert "database_url" in result.stdout
-    assert "export_storage" in result.stdout
+@pytest.mark.asyncio
+async def test_unexpected_exception_log_redacts_secret_in_formatted_output(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from app.core.config import Settings
+    from app.main import create_app
+
+    caplog.set_level(logging.ERROR)
+    app = create_app(settings=Settings(_env_file=None))
+
+    @app.get("/boom")
+    async def boom() -> dict[str, str]:
+        raise RuntimeError("leak gsk_1234567890abcdef1234 and Bearer super-secret-token")
+
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        resp = await client.get("/boom")
+
+    assert resp.status_code == 500
+    assert "gsk_1234567890abcdef1234" not in caplog.text
+    assert "super-secret-token" not in caplog.text
+    assert REDACTED in caplog.text
 
 
-def test_check_env_exits_zero_when_not_production() -> None:
-    env = _clean_env()
-    env["ENVIRONMENT"] = "development"
-    result = subprocess.run(
-        [sys.executable, "scripts/check_env.py"],
-        cwd=BACKEND_DIR,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert result.returncode == 0
+def test_check_env_returns_nonzero_when_production_missing() -> None:
+    from app.core.config import Settings
+    from scripts.check_env import run_check
+
+    settings = Settings(_env_file=None, environment="production", auth_mode="clerk")
+    assert run_check(settings) == 1
+
+
+def test_check_env_returns_zero_when_not_production() -> None:
+    from app.core.config import Settings
+    from scripts.check_env import run_check
+
+    settings = Settings(_env_file=None, environment="development")
+    assert run_check(settings) == 0

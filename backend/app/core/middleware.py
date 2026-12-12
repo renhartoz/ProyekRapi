@@ -10,32 +10,41 @@ REQUEST_ID_HEADER = "X-Request-ID"
 HSTS_HEADER = "Strict-Transport-Security"
 HSTS_VALUE = "max-age=31536000; includeSubDomains"
 
-CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; "
-    "script-src 'self' https://*.clerk.accounts.dev; "
-    "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: https://img.clerk.com https://*.clerk.accounts.dev; "
-    "font-src 'self' data:; "
-    "connect-src 'self' http://localhost:8000 https://*.clerk.accounts.dev "
-    "https://api.clerk.com; "
-    "frame-src https://*.clerk.accounts.dev; "
-    "object-src 'none'; "
-    "base-uri 'self'; "
-    "form-action 'self'"
-)
-
-SECURITY_HEADERS: dict[str, str] = {
+BASE_SECURITY_HEADERS: dict[str, str] = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Content-Security-Policy": CONTENT_SECURITY_POLICY,
 }
+
+
+def _build_content_security_policy(production: bool) -> str:
+    connect_src = (
+        "'self' https://*.clerk.accounts.dev https://api.clerk.com"
+        if production
+        else "'self' http://localhost:8000 https://*.clerk.accounts.dev https://api.clerk.com"
+    )
+    return (
+        "default-src 'self'; "
+        "script-src 'self' https://*.clerk.accounts.dev; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: https://img.clerk.com https://*.clerk.accounts.dev; "
+        "font-src 'self' data:; "
+        f"connect-src {connect_src}; "
+        "frame-src https://*.clerk.accounts.dev; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    )
 
 
 class SecurityHeadersMiddleware:
     def __init__(self, app: ASGIApp, production: bool) -> None:
         self.app = app
         self.production = production
+        self.security_headers = {
+            **BASE_SECURITY_HEADERS,
+            "Content-Security-Policy": _build_content_security_policy(production),
+        }
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -53,7 +62,7 @@ class SecurityHeadersMiddleware:
                 status_code = message["status"]
                 headers = MutableHeaders(scope=message)
                 headers[REQUEST_ID_HEADER] = request_id
-                for key, value in SECURITY_HEADERS.items():
+                for key, value in self.security_headers.items():
                     headers[key] = value
                 if self.production:
                     headers[HSTS_HEADER] = HSTS_VALUE

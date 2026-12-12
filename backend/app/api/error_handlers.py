@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.exceptions import AppError, ErrorCode
-from app.core.logging import redact
+from app.core.logging import format_exception_redacted
 from app.schemas.project import ErrorResponse
 
 logger = logging.getLogger(__name__)
@@ -61,7 +61,7 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_exception(_request: Request, exc: Exception) -> JSONResponse:
-        logger.exception("Unhandled exception: %s", redact(str(exc)), exc_info=exc)
+        logger.error("Unhandled exception: %s", format_exception_redacted(exc))
         return _error_json_response(
             500,
             ErrorCode.INTERNAL_SERVER_ERROR,

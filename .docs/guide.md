@@ -215,7 +215,7 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 * Setiap respons menyertakan `X-Request-ID`. Backend memakai nilai masuk bila valid (maks. 128 karakter, `[A-Za-z0-9._:-]`), selain itu membuat UUID baru. Request ID hanya muncul di header — tidak ditambahkan ke body error, sehingga envelope `{error_code, message}` tetap tidak berubah.
 * Log request terstruktur (JSON) mencatat `request_id`, `method`, `path`, `status`, dan `duration_ms`. Header otorisasi, API key, payload audio, dan isi repositori tidak pernah dicatat; kunci sensitif di-redact.
 
-**CSP & asal API (frontend):** CSP frontend (`frontend/vercel.json`) mengizinkan `'self'`, `http://localhost:8000`, dan `https://*.clerk.accounts.dev` untuk pengembangan lokal. Pada deployment produksi, asal API harus ditambahkan ke `connect-src` melalui `VITE_API_BASE_URL`/konfigurasi deployment agar panggilan `fetch` dari browser tidak diblokir CSP.
+**CSP & asal API (frontend):** CSP frontend (`frontend/vercel.json`) mengizinkan `'self'`, `http://localhost:8000`, `https://*.clerk.accounts.dev`, `https://fonts.googleapis.com` (stylesheet) dan `https://fonts.gstatic.com` (font Geist/Geist Mono). Pada deployment produksi, ganti placeholder `https://<API_ORIGIN>` pada `connect-src` dengan asal backend yang sebenarnya (bagian origin dari `VITE_API_BASE_URL`, mis. `https://proyekrapi-backend.vercel.app`). Tanpa penggantian ini, panggilan `fetch` lintas-origin ke backend akan diblokir CSP.
 
 ## 3. Panduan Implementasi UI Berdasarkan Guardrails (Untuk Role 3)
 

@@ -1,6 +1,10 @@
 import logging
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.core.config import Settings
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -11,12 +15,7 @@ def _ensure_backend_on_path() -> None:
         sys.path.insert(0, backend_path)
 
 
-def main() -> int:
-    _ensure_backend_on_path()
-    from app.core.config import Settings
-
-    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
-    settings = Settings()
+def run_check(settings: "Settings") -> int:
     if settings.environment != "production":
         logging.info("ENVIRONMENT is not production; nothing to validate.")
         return 0
@@ -27,6 +26,14 @@ def main() -> int:
     for problem in problems:
         logging.info("- %s", problem)
     return 1
+
+
+def main() -> int:
+    _ensure_backend_on_path()
+    from app.core.config import Settings
+
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
+    return run_check(Settings())
 
 
 if __name__ == "__main__":

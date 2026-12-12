@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import traceback
 import uuid
 from contextvars import ContextVar
 
@@ -67,6 +68,11 @@ def redact(value: object) -> object:
     if isinstance(value, str):
         return _redact_string(value)
     return value
+
+
+def format_exception_redacted(exc: BaseException) -> str:
+    rendered = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+    return str(redact(rendered))
 
 
 def log_request(
