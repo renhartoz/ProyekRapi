@@ -32,11 +32,23 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
   "template_type": "GEMASTIK",
   "text_notes": "Catatan tambahan",
   "allowed_folders": "src,app",
-  "metrics": null
+  "metrics": {
+    "target_users": "UMKM kuliner di kota tier-2",
+    "problem": "Pencatatan stok masih manual.",
+    "solution": "Aplikasi inventaris ringan berbasis web.",
+    "impact_metrics": [
+      { "value": 25, "unit": "%", "source": "survei awal 12 responden" },
+      { "value": 10, "unit": "juta", "source": "asumsi" }
+    ],
+    "competitors": ["Stokku", "CatatStok"],
+    "assumptions": ["Biaya server belum divalidasi."]
+  }
 }
 ```
 
-`repo_url`, `template_type`, dan `text_notes` (tidak boleh kosong) wajib; `allowed_folders` default string kosong; `metrics` opsional dan disimpan pada proyek.
+`repo_url`, `template_type`, dan `text_notes` (tidak boleh kosong) wajib; `allowed_folders` default string kosong. `metrics` opsional dan disimpan sebagai `business_metrics` pada proyek; nilai ini **bukan** fakta terverifikasi. Batas: `target_users` 2.000 karakter, `problem`/`solution` 4.000, maksimal 50 impact metric/kompetitor/asumsi, `value >= 0` dan finite, `unit` 1–64 karakter, `source` maksimal 500 karakter. Nilai negatif, `NaN`/`Infinity`, atau teks melebihi batas dibalas `422` validasi.
+
+*Response detail* (`GET /api/v1/projects/{id}`) menambahkan `business_metrics` (objek yang sama atau `null`). Field `metrics` yang sudah ada tetap berisi telemetri operasional (`overall_confidence`, `autonomy_mode`, `duration_ms`) dan tidak dicampur dengan metrik pengguna.
 
 **Response Sukses (`202 Accepted`):**
 
@@ -48,7 +60,7 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 }
 ```
 
-`202` berarti proyek dan job sudah tercatat; respons **tidak** menunggu pipeline selesai. `text_notes` wajib berisi teks (belum ada input audio di alur async); nilai kosong mengembalikan `400 MISSING_CONTEXT` sebelum kuota dipakai atau job di-dispatch. Deduplikasi hanya memakai `Idempotency-Key`; replay key yang sama mengembalikan job yang sama, dan job `QUEUED` yang belum pernah ter-dispatch akan dikirim ulang. Bila dispatch ke worker gagal, backend menandai job `FAILED` non-retryable, mengembalikan kuota, dan merespons `503 INTERNAL_SERVER_ERROR` dengan pesan aman. Kegagalan async terminal (`retryable=false`, termasuk `JOB_TIMEOUT`) juga mengembalikan unit proyek dengan menghapus tepat satu `usage_event_id` yang tersimpan di `job.payload`; refund bersifat idempoten sehingga percobaan ulang tidak memotong kuota dua kali. Kegagalan transien yang masih akan di-retry tidak me-refund agar retry yang sukses tidak menjadi gratis. Setiap job dibatasi `JOB_MAX_SECONDS` (default `180`); Inngest diberi timeout sedikit lebih panjang sebagai jaring pengaman, dan checkpoint per-tahap penuh baru direncanakan untuk Phase 3. Di development/test job dijalankan in-process; di production event `proyekrapi/job.requested` dikirim ke Inngest dan `INNGEST_EVENT_KEY` serta `INNGEST_SIGNING_KEY` wajib diisi.
+`202` berarti proyek dan job sudah tercatat; respons **tidak** menunggu pipeline selesai. `text_notes` wajib berisi teks (belum ada input audio di alur async); nilai kosong mengembalikan `400 MISSING_CONTEXT` sebelum kuota dipakai atau job di-dispatch. Deduplikasi hanya memakai `Idempotency-Key`; replay key yang sama mengembalikan job yang sama, dan job `QUEUED` yang belum pernah ter-dispatch akan dikirim ulang. Bila dispatch ke worker gagal, backend menandai job `FAILED` non-retryable, mengembalikan kuota, dan merespons `503 INTERNAL_SERVER_ERROR` dengan pesan aman. Kegagalan async terminal (`retryable=false`, termasuk `JOB_TIMEOUT`) juga mengembalikan unit proyek dengan menghapus tepat satu `usage_event_id` yang tersimpan di `job.payload`; refund bersifat idempoten sehingga percobaan ulang tidak memotong kuota dua kali. Kegagalan transien yang masih akan di-retry tidak me-refund agar retry yang sukses tidak menjadi gratis. Setiap job dibatasi `JOB_MAX_SECONDS` (default `180`); Inngest diberi timeout sedikit lebih panjang sebagai jaring pengaman, dan checkpoint per-tahap penuh belum diimplementasikan. Di development/test job dijalankan in-process; di production event `proyekrapi/job.requested` dikirim ke Inngest dan `INNGEST_EVENT_KEY` serta `INNGEST_SIGNING_KEY` wajib diisi.
 
 #### B. Status Job
 
@@ -81,7 +93,7 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 
 * **Method & URL:** `GET /api/v1/projects?page=1&page_size=20`
 
-`page_size` menerima nilai `1`–`100`. Klien riwayat saat ini meminta halaman pertama dengan `page_size=100` agar sebagian besar proyek tetap terlihat; pemuatan bertahap (load-more) untuk proyek ke-101 dan seterusnya baru direncanakan pada Phase 3. Baris cache yang tidak muncul pada halaman pertama tetap dipertahankan sebagai halaman tambahan selama `total` server lebih besar dari jumlah item yang dikembalikan.
+`page_size` menerima nilai `1`–`100`. Klien riwayat saat ini meminta halaman pertama dengan `page_size=100` agar sebagian besar proyek tetap terlihat; pemuatan bertahap (load-more) untuk proyek ke-101 dan seterusnya belum dijadwalkan. Baris cache yang tidak muncul pada halaman pertama tetap dipertahankan sebagai halaman tambahan selama `total` server lebih besar dari jumlah item yang dikembalikan.
 
 ```
 {
@@ -134,7 +146,15 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
   "section_versions": { "sec_1": 2 },
   "readme_draft": "# ProyekRapi AI",
   "readme_version": 4,
-  "metrics": { "duration_ms": 9000 }
+  "metrics": { "duration_ms": 9000 },
+  "business_metrics": {
+    "target_users": "UMKM kuliner",
+    "problem": "Pencatatan stok manual.",
+    "solution": "Aplikasi inventaris.",
+    "impact_metrics": [{ "value": 25, "unit": "%", "source": "asumsi" }],
+    "competitors": ["Stokku"],
+    "assumptions": ["Biaya server belum divalidasi."]
+  }
 }
 ```
 
@@ -427,6 +447,55 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 * Log request terstruktur (JSON) mencatat `request_id`, `method`, `path`, `status`, dan `duration_ms`. Header otorisasi, API key, payload audio, dan isi repositori tidak pernah dicatat; kunci sensitif di-redact.
 
 **CSP & asal API (frontend):** CSP frontend (`frontend/vercel.json`) mengizinkan `'self'`, `http://localhost:8000`, `https://*.clerk.accounts.dev`, `https://fonts.googleapis.com` (stylesheet) dan `https://fonts.gstatic.com` (font Geist/Geist Mono). Pada deployment produksi, ganti placeholder `https://<API_ORIGIN>` pada `connect-src` dengan asal backend yang sebenarnya (bagian origin dari `VITE_API_BASE_URL`, mis. `https://proyekrapi-backend.vercel.app`). Tanpa penggantian ini, panggilan `fetch` lintas-origin ke backend akan diblokir CSP.
+
+## Document Intelligence & Artefak (Phase 3)
+
+### Fakta repositori deterministik
+
+Setiap job membangun *fact pack* dari data yang sudah diambil pipeline (tree, commit terbaru, manifest, dan berkas aman) dan menyimpannya di `projects.facts` (migration `0006`). Sumbernya:
+
+- bahasa utama, topik, jumlah berkas, ringkasan direktori, dan hitungan bahasa;
+- tech stack dari `package.json`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Cargo.toml`, `composer.json`, `Gemfile`, `pom.xml`;
+- endpoint server yang terdeteksi dari dekorator FastAPI/Flask dan registrasi `app`/`router`/`server`/`fastify` (panggilan klien seperti `api.get(...)` diabaikan);
+- berkas tes, framework tes, deployment/CI, nama variabel environment, dan commit terbaru;
+- hitungan berkas aman/diblokir.
+
+Manifest yang hilang atau rusak menghasilkan nilai kosong, bukan error. Fakta dikirim ke prompt sebagai blok berlabel **untrusted reference data** dan model diminta mengabaikan instruksi di dalamnya. Jangan memperlakukan teks repositori sebagai instruksi.
+
+### Metrik bisnis pengguna
+
+Metrik berasal dari formulir "Fakta & metrik" (langkah 04), disimpan di `projects.business_metrics` (migration `0007`), dan dikirim ke prompt sebagai blok terpisah **USER-PROVIDED METRICS (unverified)**. Setiap impact metric wajib punya `value`, `unit`, dan `source`; UI memberi label "User-provided" atau "Asumsi". Metrik tidak pernah digabung ke fact pack dan tidak boleh disebut sebagai fakta terverifikasi.
+
+### Kontrak artefak per template
+
+| Template | Bagian | Artefak wajib |
+| ----- | ----- | ----- |
+| `GEMASTIK` | Bab 4 | Tabel tumpukan teknologi, diagram Mermaid arsitektur sistem |
+| `GEMASTIK` | Bab 5 | Tabel dampak terukur, tabel target SDGs |
+| `NASA_SPACE_APPS` | Section 3 | Data sources table, system architecture diagram |
+| `NASA_SPACE_APPS` | Section 4 | Impact and scale table |
+| `CLIENT_HANDOVER` | Bagian 2 | Diagram Mermaid modul |
+| `CLIENT_HANDOVER` | Bagian 3 | Tabel variabel environment |
+| `CLIENT_HANDOVER` | Bagian 4 | Tabel endpoint, tabel deployment |
+
+Tabel harus GFM valid (baris header + baris delimiter `| --- | --- |`). Diagram harus berupa fenced block dengan info string `mermaid` dan header yang dikenal (`flowchart`, `graph`, `sequenceDiagram`, `classDiagram`, `stateDiagram`, `erDiagram`, `journey`, `gantt`, `pie`, `mindmap`, `timeline`, `gitGraph`). Jangan memakai HTML mentah atau markdown di dalam diagram.
+
+### Validasi dan penurunan mode
+
+Setelah generasi, backend memvalidasi setiap bagian:
+
+- artefak wajib ada dan valid secara struktural;
+- klaim persentase (`40%`) dan mata uang (`Rp`, `$`, `USD`, `IDR`, `EUR`, `SGD`) harus cocok dengan metrik pengguna; tahun dan bilangan kecil diabaikan; blok kode diabaikan.
+
+Bila validasi gagal, isi bagian **tidak** dihapus atau ditulis ulang. Mode bagian diturunkan ke `AUGMENT` (mode `NEEDS_INPUT` dipertahankan), `review_note` diberi alasan yang bisa dibaca pengguna, dan mode agregat dihitung ulang. Bagian yang gagal tidak boleh tetap `AUTOMATE`.
+
+### Pratinjau workspace
+
+Editor dokumen punya tombol **Sunting / Pratinjau**. Pratinjau memakai `react-markdown` + `remark-gfm`, merender tabel GFM, dan memuat `mermaid` secara dinamis hanya saat ada blok diagram. HTML mentah diabaikan; tautan hanya `http`/`https`/`mailto` absolut (selain itu menjadi teks); gambar hanya `https`; diagram yang gagal dirender menampilkan sumbernya. Tidak ada `dangerouslySetInnerHTML`.
+
+### Ekspor PDF
+
+Saat ekspor, blok Mermaid diubah menjadi PNG melalui `mmdc` + Chromium lalu disematkan sebagai data URI. Hasil render di-cache berdasarkan hash sumber. Bila `mmdc` tidak tersedia, timeout, atau gagal, PDF tetap dibuat dan menampilkan blok kode Mermaid yang aman beserta catatan; ekspor tidak gagal karena diagram. Konfigurasi: `MERMAID_RENDER_ENABLED` (default `true`), `MERMAID_CLI_PATH` (default `mmdc`), `MERMAID_RENDER_TIMEOUT_SECONDS` (default `20`). Image Docker backend menyertakan Node.js, Chromium, dan `@mermaid-js/mermaid-cli`, sehingga ukurannya bertambah signifikan.
 
 ## 3. Panduan Implementasi UI Berdasarkan Guardrails (Untuk Role 3)
 
