@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { SignIn } from '@clerk/clerk-react'
-import { BrandMark } from '../../components/BrandMark'
+import { AuthLayout } from './AuthLayout'
 import { SignUpView } from './SignUpView'
 
 export function SignInView() {
@@ -11,16 +11,16 @@ export function SignInView() {
   }
 
   return (
-    <main className="auth-gate">
-      <div className="auth-gate__panel">
-        <BrandMark size="lg" />
-        <h1 className="auth-gate__title">Masuk ke ProyekRapi</h1>
-        <p className="auth-gate__subtitle">Lanjutkan menyusun proposal lomba Anda.</p>
-        <SignIn routing="hash" />
+    <AuthLayout
+      title="Masuk ke ProyekRapi"
+      subtitle="Lanjutkan menyusun proposal lomba Anda."
+      footer={
         <button type="button" className="auth-gate__switch" onClick={() => setMode('sign-up')}>
           Belum punya akun? Daftar
         </button>
-      </div>
-    </main>
+      }
+    >
+      <SignIn routing="hash" />
+    </AuthLayout>
   )
 }

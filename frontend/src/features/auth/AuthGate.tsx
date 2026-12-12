@@ -29,7 +29,42 @@ export function ClerkAuthGate({
   children: ReactNode
 }) {
   return (
-    <ClerkProvider publishableKey={publishableKey}>
+    <ClerkProvider
+      publishableKey={publishableKey}
+      appearance={{
+        layout: { logoPlacement: 'none' },
+        variables: {
+          colorPrimary: 'var(--primary)',
+          colorPrimaryForeground: 'var(--primary-foreground)',
+          colorBackground: 'var(--card)',
+          colorForeground: 'var(--card-foreground)',
+          colorMutedForeground: 'var(--muted-foreground)',
+          colorInput: 'var(--background)',
+          colorInputForeground: 'var(--foreground)',
+          colorDanger: 'var(--destructive)',
+          colorSuccess: 'var(--success)',
+          borderRadius: 'var(--radius)',
+          fontFamily: 'var(--font-sans)',
+        },
+        elements: {
+          rootBox: { width: '100%' },
+          cardBox: { width: '100%' },
+          card: {
+            width: '100%',
+            padding: 0,
+            border: 'none',
+            boxShadow: 'none',
+            backgroundColor: 'transparent',
+          },
+          header: { display: 'none' },
+          footerAction: { display: 'none' },
+          socialButtonsBlockButton: { borderColor: 'var(--border)' },
+          formFieldInput: { backgroundColor: 'var(--background)' },
+          dividerLine: { backgroundColor: 'var(--border)' },
+          dividerText: { color: 'var(--muted-foreground)' },
+        },
+      }}
+    >
       <ClerkAuthBridge>{children}</ClerkAuthBridge>
     </ClerkProvider>
   )
