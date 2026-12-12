@@ -113,9 +113,18 @@ def test_create_project_request_defaults_and_metrics() -> None:
         template_type=TemplateType.GEMASTIK,
         text_notes="Catatan",
         allowed_folders="src,app",
-        metrics={"latency_ms": 1200, "tokens": 42},
+        metrics={
+            "target_users": "UMKM",
+            "problem": "Manual",
+            "solution": "Otomatis",
+            "impact_metrics": [{"value": 12.5, "unit": "%", "source": "survei"}],
+            "competitors": ["Contoh"],
+            "assumptions": ["Belum divalidasi"],
+        },
     )
-    assert with_metrics.metrics == {"latency_ms": 1200, "tokens": 42}
+    assert with_metrics.metrics is not None
+    assert with_metrics.metrics.target_users == "UMKM"
+    assert with_metrics.metrics.impact_metrics[0].value == 12.5
     assert with_metrics.model_dump(mode="json")["template_type"] == "GEMASTIK"
 
 

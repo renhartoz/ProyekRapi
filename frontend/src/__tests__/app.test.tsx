@@ -438,6 +438,14 @@ describe('App end-to-end state coordination', () => {
         template="GEMASTIK"
         audioFile={null}
         notes=""
+        metrics={{
+          target_users: '',
+          problem: '',
+          solution: '',
+          impact_metrics: [],
+          competitors: [],
+          assumptions: [],
+        }}
         notice=""
         isRecording={false}
         isPreparingRecording={false}
@@ -453,6 +461,7 @@ describe('App end-to-end state coordination', () => {
         onTemplateChange={vi.fn()}
         onAudioFileSelect={vi.fn()}
         onNotesChange={vi.fn()}
+        onMetricsChange={vi.fn()}
         onStartRecording={vi.fn()}
         onStopRecording={vi.fn()}
         onGenerate={vi.fn()}

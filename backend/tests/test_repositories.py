@@ -15,6 +15,7 @@ from app.db.base import Base
 from app.db.models import Project, ProjectSection
 from app.db.repositories import JobRepository, ProjectRepository, UserRepository
 from app.main import create_app
+from app.schemas.facts import RepoFacts
 
 
 @pytest.fixture
@@ -241,6 +242,31 @@ async def test_job_update_status_returns_none_for_other_user(session_factory) ->
         job = await repo.create(owner_id)
         assert await repo.update_status(job.id, other_id, "COMPLETED") is None
         assert await repo.get_for_user(job.id, other_id) is None
+
+
+@pytest.mark.asyncio
+async def test_project_set_facts_persists_snapshot(session_factory) -> None:
+    async with session_factory() as session:
+        user_id = await _upsert_user(session, "user_facts")
+        repo = ProjectRepository(session)
+        project = await repo.create(user_id, "Facts Project")
+        assert project.facts is None
+
+        facts = RepoFacts(
+            repo="acme/demo",
+            language="Python",
+            tech_stack=["FastAPI"],
+            file_count=3,
+        )
+        await repo.set_facts(project.id, facts)
+
+        stored = await repo.get_by_id(project.id)
+        assert stored is not None
+        assert stored.facts is not None
+        assert stored.facts["repo"] == "acme/demo"
+        assert stored.facts["tech_stack"] == ["FastAPI"]
+
+        await repo.set_facts(uuid.uuid4(), facts)
 
 
 @pytest.mark.asyncio

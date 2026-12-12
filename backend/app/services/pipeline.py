@@ -14,8 +14,12 @@ from app.core.exceptions import AppError, ErrorCode
 from app.core.template_specs import TemplateSpec, get_template_spec
 from app.mcp_server.client import GitHubMCPClient
 from app.mcp_server.github_api import CommitSummary, RepoTreePayload, parse_github_url
+from app.schemas.facts import RepoFacts
+from app.schemas.metrics import ProjectMetrics, metrics_to_markdown
 from app.schemas.project import GenerateProjectResponse, SecurityReport, TemplateType
 from app.schemas.projects import JobStep
+from app.services.artifacts import aggregate_autonomy_mode, apply_section_validation
+from app.services.fact_pack import build_repo_facts, facts_to_markdown
 from app.services.llm import LLMOrchestrator
 from app.services.rag import RetrievedChunk
 from app.services.security import SecurityFilter
@@ -58,6 +62,10 @@ class _ExtractedRepo:
     safe_files: dict[str, str]
     blocked_sensitive_files: list[str]
     repo_summary: str
+    facts: RepoFacts
+
+
+_MAX_PENDING_FACTS: int = 32
 
 
 def _prioritize_app_error(errors: Sequence[AppError]) -> AppError:
@@ -122,6 +130,7 @@ class ProjectPipeline:
     _session_factory: async_sessionmaker[AsyncSession] | None
     _llm: LLMOrchestrator
     _mcp_client_factory: Callable[[str], GitHubMCPClientProtocol]
+    _pending_facts: dict[UUID, RepoFacts]
 
     def __init__(
         self,
@@ -145,6 +154,15 @@ class ProjectPipeline:
             if mcp_client_factory is not None
             else lambda token: GitHubMCPClient(github_token=token)
         )
+        self._pending_facts = {}
+
+    def _remember_facts(self, job_id: UUID, facts: RepoFacts) -> None:
+        self._pending_facts[job_id] = facts
+        while len(self._pending_facts) > _MAX_PENDING_FACTS:
+            self._pending_facts.pop(next(iter(self._pending_facts)))
+
+    def take_facts(self, job_id: UUID) -> RepoFacts | None:
+        return self._pending_facts.pop(job_id, None)
 
     async def _get_vector_store(self) -> VectorStore:
         if self._vector_store is None:
@@ -221,10 +239,17 @@ class ProjectPipeline:
             commits=commits,
             safe_paths=list(sanitize_result.safe_files.keys()),
         )
+        facts = build_repo_facts(
+            tree=tree,
+            commits=commits,
+            safe_files=sanitize_result.safe_files,
+            blocked_files=blocked_sensitive_files,
+        )
         return _ExtractedRepo(
             safe_files=sanitize_result.safe_files,
             blocked_sensitive_files=blocked_sensitive_files,
             repo_summary=repo_summary,
+            facts=facts,
         )
 
     async def _retrieve_chunks(
@@ -263,6 +288,7 @@ class ProjectPipeline:
         progress_callback: Callable[[JobStep, int], None] | None = None,
         project_id: UUID | None = None,
         job_id: UUID | None = None,
+        business_metrics: ProjectMetrics | None = None,
     ) -> GenerateProjectResponse:
         def report(step: JobStep, progress: int) -> None:
             if progress_callback is not None:
@@ -307,6 +333,10 @@ class ProjectPipeline:
         extracted_repo = repo_task.result()
         audio_transcript = stt_task.result() if stt_task is not None else ""
         business_context = _build_business_context(audio_transcript, cleaned_notes)
+        if job_id is not None:
+            self._remember_facts(job_id, extracted_repo.facts)
+        facts_markdown = facts_to_markdown(extracted_repo.facts)
+        metrics_markdown = metrics_to_markdown(business_metrics)
         report(JobStep.FILTERING, 30)
 
         readme_chunks: list[RetrievedChunk] = []
@@ -345,6 +375,8 @@ class ProjectPipeline:
                 business_context=business_context,
                 readme_chunks=readme_chunks,
                 section_chunks=section_chunks,
+                facts_markdown=facts_markdown,
+                metrics_markdown=metrics_markdown,
             )
             report(JobStep.VERIFYING, 90)
         finally:
@@ -357,6 +389,22 @@ class ProjectPipeline:
                         job_id,
                         exc_info=True,
                     )
+
+        spec_sections = {section.section_id: section for section in spec.sections}
+        validated_sections = [
+            apply_section_validation(
+                section,
+                spec_sections[section.section_id].required_artifacts
+                if section.section_id in spec_sections
+                else (),
+                extracted_repo.facts,
+                business_metrics,
+                spec.language,
+            )
+            for section in outputs.business_sections
+        ]
+        autonomy_mode = aggregate_autonomy_mode(validated_sections)
+        outputs = outputs.model_copy(update={"business_sections": validated_sections})
 
         report(JobStep.PERSISTING, 97)
         return GenerateProjectResponse(

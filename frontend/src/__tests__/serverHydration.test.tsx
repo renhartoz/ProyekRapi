@@ -127,6 +127,7 @@ function makeDetail(
     readme_draft: '# Proyek Server',
     readme_version: 0,
     metrics: null,
+    business_metrics: null,
     ...overrides,
   }
 }
@@ -302,6 +303,50 @@ describe('server hydration', () => {
       summary: { title: 'Proyek Buka' },
       section_drafts: { sec_1: 'Konten server terbaru' },
     })
+  })
+
+  it('hydrates non-null business metrics into the workspace card', async () => {
+    const detail = makeDetail(
+      makeSummary({ id: 'project-metrics-hydrate', title: 'Proyek Metrik' }),
+      {
+        business_metrics: {
+          target_users: 'UMKM kuliner',
+          problem: 'Stok masih manual.',
+          solution: 'Aplikasi inventaris.',
+          impact_metrics: [{ value: 25, unit: '%', source: 'asumsi' }],
+          competitors: ['Stokku'],
+          assumptions: ['Biaya server belum divalidasi.'],
+        },
+      },
+    )
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/projects?page=1')) {
+        return Promise.resolve(
+          jsonResponse({
+            items: [makeSummary({ id: 'project-metrics-hydrate', title: 'Proyek Metrik' })],
+            total: 1,
+          }),
+        )
+      }
+      if (url.endsWith('/projects/project-metrics-hydrate')) {
+        return Promise.resolve(jsonResponse(detail))
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    await flush()
+    await openHistory(host)
+    await openProjectRow(host, 'Proyek Metrik')
+    await flush()
+
+    const card = host.querySelector('.business-metrics-card')
+    expect(card).not.toBeNull()
+    expect(card?.textContent).toContain('UMKM kuliner')
+    expect(card?.textContent).toContain('25 %')
+    expect(card?.textContent).toContain('Asumsi')
   })
 
   it('polls a running history row after refresh, shows progress, then loads the detail', async () => {

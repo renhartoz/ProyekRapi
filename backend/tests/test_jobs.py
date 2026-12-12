@@ -17,6 +17,8 @@ from app.db.repositories import (
     UsageEventRepository,
     UserRepository,
 )
+from app.schemas.facts import RepoFacts
+from app.schemas.metrics import ProjectMetrics
 from app.schemas.project import (
     AutonomyMode,
     BusinessSectionOutput,
@@ -85,6 +87,14 @@ class _Pipeline:
         self.calls = 0
         self.progress: list[tuple[JobStep, int]] = []
         self.kwargs: dict[str, object] = {}
+        self.facts: RepoFacts | None = None
+        self.taken: list[uuid.UUID] = []
+
+    def take_facts(self, job_id: uuid.UUID) -> RepoFacts | None:
+        self.taken.append(job_id)
+        facts = self.facts
+        self.facts = None
+        return facts
 
     async def generate(self, **kwargs) -> GenerateProjectResponse:
         self.calls += 1
@@ -126,6 +136,45 @@ async def _seed(session_factory, *, queued: bool = True):
 
 
 @pytest.mark.asyncio
+async def test_run_job_parses_business_metrics_from_payload(session_factory) -> None:
+    async with session_factory() as session:
+        user = await UserRepository(session).upsert_by_clerk_id("user_metrics")
+        project = await ProjectRepository(session).create(
+            user.id,
+            "acme/metrics",
+            repo_url="https://github.com/acme/metrics",
+            template_type="GEMASTIK",
+        )
+        job = await JobRepository(session).create(
+            user.id,
+            project_id=project.id,
+            template_type="GEMASTIK",
+            repo_url="https://github.com/acme/metrics",
+            payload={
+                "text_notes": "Catatan",
+                "metrics": {
+                    "target_users": "UMKM",
+                    "problem": "Manual",
+                    "solution": "Otomatis",
+                    "impact_metrics": [
+                        {"value": 12.5, "unit": "%", "source": "survei"},
+                    ],
+                    "competitors": ["Contoh"],
+                    "assumptions": ["Belum divalidasi"],
+                },
+            },
+        )
+
+    pipeline = _Pipeline()
+    await run_job(job.id, session_factory=session_factory, pipeline=pipeline)
+
+    business_metrics = pipeline.kwargs["business_metrics"]
+    assert isinstance(business_metrics, ProjectMetrics)
+    assert business_metrics.target_users == "UMKM"
+    assert business_metrics.impact_metrics[0].value == 12.5
+
+
+@pytest.mark.asyncio
 async def test_run_job_persists_result_sections_events_and_progress(session_factory) -> None:
     _, project_id, job_id = await _seed(session_factory)
     async with session_factory() as session:
@@ -142,6 +191,7 @@ async def test_run_job_persists_result_sections_events_and_progress(session_fact
         await session.commit()
 
     pipeline = _Pipeline()
+    pipeline.facts = RepoFacts(repo="acme/demo", language="Python", tech_stack=["FastAPI"])
     await run_job(job_id, session_factory=session_factory, pipeline=pipeline)
     assert pipeline.kwargs["project_id"] == project_id
     assert pipeline.kwargs["job_id"] == job_id
@@ -161,6 +211,9 @@ async def test_run_job_persists_result_sections_events_and_progress(session_fact
         assert project.status == "COMPLETED"
         assert project.result is not None
         assert project.metrics is not None
+        assert project.facts is not None
+        assert project.facts["repo"] == "acme/demo"
+        assert project.facts["tech_stack"] == ["FastAPI"]
 
         sections = list(
             (
@@ -200,6 +253,39 @@ async def test_run_job_persists_result_sections_events_and_progress(session_fact
             .all()
         )
         assert chunks == []
+
+
+@pytest.mark.asyncio
+async def test_run_job_failure_drops_pending_facts(session_factory) -> None:
+    _, project_id, job_id = await _seed(session_factory)
+    failing = _Pipeline(error=AppError(503, ErrorCode.INTERNAL_SERVER_ERROR, "Sementara."))
+    failing.facts = RepoFacts(repo="acme/demo", language="Python", tech_stack=["FastAPI"])
+
+    with pytest.raises(AppError):
+        await run_job(job_id, session_factory=session_factory, pipeline=failing)
+
+    assert failing.taken == [job_id]
+    assert failing.take_facts(job_id) is None
+
+    async with session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        project = await ProjectRepository(session).get_by_id(project_id)
+        assert job is not None and project is not None
+        assert job.status == "FAILED"
+        assert job.retryable is True
+        assert project.facts is None
+
+
+@pytest.mark.asyncio
+async def test_run_job_drops_facts_when_generation_fails(session_factory) -> None:
+    _, _, job_id = await _seed(session_factory)
+    failing = _Pipeline(error=AppError(400, ErrorCode.MISSING_CONTEXT, "Konteks kosong."))
+    failing.facts = RepoFacts(repo="acme/demo", language="Python")
+
+    with pytest.raises(AppError):
+        await run_job(job_id, session_factory=session_factory, pipeline=failing)
+
+    assert failing.taken == [job_id]
 
 
 @pytest.mark.asyncio

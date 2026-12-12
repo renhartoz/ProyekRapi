@@ -313,3 +313,29 @@
 ### Next Steps
 1. Run `alembic upgrade head` to apply migration `0005` in staging/production.
 2. Re-run the async smoke with a running Inngest worker and confirm a forced failure refunds one project unit.
+
+## Phase 3 — Document Intelligence & Artefak
+
+### Achievements
+- **Deterministic repository facts:** `app/services/fact_pack.py` builds a `RepoFacts` pack from the already-fetched tree, recent commits, safe files, and manifests. It records language, topics, file/language counts, tree layout, tech stack (package.json, pyproject, requirements, go.mod, Cargo, composer, Gemfile, pom), server endpoints, test files/frameworks, deployment/CI, environment variable names, commits, and security counts. Missing or broken manifests degrade to empty values. Facts persist in `projects.facts` (migration `0006`).
+- **User-provided metrics:** `ProjectMetrics`/`ImpactMetric` validate target users, problem, solution, impact metrics (`value`, `unit`, `source`), competitors, and assumptions. They persist in `projects.business_metrics` (migration `0007`), return additively as `ProjectDetail.business_metrics`, and reach prompts as a separate untrusted block. The operational `metrics` field is unchanged. Frontend step 04 sends them, the cache round-trips them, and the workspace card labels each value "User-provided" or "Asumsi".
+- **Required artifacts:** template specs now declare tables/diagrams per section (GEMASTIK Bab 4/5, NASA sections 3/4 with English labels, Handover sections 2/3/4). Prompts list the requirements and include valid GFM table and Mermaid examples.
+- **Validation and downgrade:** `app/services/artifacts.py` detects GFM tables (fenced/indented code ignored), validates Mermaid structurally, and checks percentage/currency claims against user metrics (`Rp`, `$`, `USD`, `IDR`, `EUR`, `SGD`; years and small integers ignored). Failures preserve section content, cap the mode at `AUGMENT` (never retaining `AUTOMATE`), append a language-appropriate review note, and recompute the aggregate mode.
+- **Workspace preview:** Edit/Preview toggle in `DocumentEditor`; `MarkdownPreview` renders GFM tables with `react-markdown`/`remark-gfm`; `MermaidDiagram` loads Mermaid dynamically, renders via `DOMParser` (no `dangerouslySetInnerHTML`), removes scripts, and falls back to escaped source on failure. Raw HTML is skipped; links are limited to absolute http/https/mailto; images to https.
+- **PDF diagrams:** `MermaidRenderer` calls `mmdc`/Chromium with a bounded timeout and hash-based cache. `render_clean_html` extracts Mermaid fences, embeds PNG data URIs, and degrades to an escaped code block plus a note when rendering is unavailable. Docker installs Node.js, Chromium, and `@mermaid-js/mermaid-cli`; `MERMAID_RENDER_ENABLED`, `MERMAID_CLI_PATH`, and `MERMAID_RENDER_TIMEOUT_SECONDS` control it.
+- **Golden evals:** `backend/tests/test_document_evals.py` with a sample repo fixture verifies deterministic facts, per-template valid/missing artifacts, unsupported vs metric-backed numbers, prompt requirements, and English NASA labels.
+
+### Verification
+- **Backend:** `uv run pytest` — **366 passed, 5 skipped** (skips are live-Postgres pgvector/migration gates and a real `mmdc` render that needs the CLI); `uv run ruff check .` clean. `tests/fixtures` is excluded from pytest collection and Ruff.
+- **Frontend:** `npm test` — **212 passed** across 20 files; `npm run typecheck`, `npm run lint`, `npm run format:check`, and `npm run build` clean. Mermaid is code-split; the main chunk grows by `react-markdown`/`remark-gfm`.
+- **Not verified live:** no real `mmdc` render or PDF containing a diagram was produced in this environment (the renderer test skips when the CLI is absent). No live Neon/pgvector migration run for `0006`/`0007`.
+
+### Blockers
+- None for code. Image build now needs Chromium and `@mermaid-js/mermaid-cli`; expect a larger image and higher memory use during PDF export.
+- Live external services (Neon, R2, Inngest, Clerk) still have no credentials in this environment.
+
+### Next Steps
+1. Apply migrations `0006` and `0007` in staging/production.
+2. Build the Docker image and run one export with `MERMAID_RENDER_ENABLED=true`; confirm the PDF shows a diagram, then repeat with it disabled and confirm the fallback.
+3. Run the async smoke with real Inngest and a GEMASTIK project; inspect the generated sections for required tables/diagrams and any downgrade notes.
+4. Phase 4: Xendit billing (one-time QRIS invoices plus tokenized e-wallet/card subscriptions).

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from app.schemas.artifacts import ArtifactRequirement
 from app.schemas.project import TemplateType
 
 
@@ -8,6 +9,7 @@ class SectionSpec:
     section_id: str
     title: str
     guidance: str
+    required_artifacts: tuple[ArtifactRequirement, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,10 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                     "Paparkan arsitektur perangkat lunak, tumpukan teknologi, "
                     "integrasi komponen, serta detail implementasi berdasarkan repositori."
                 ),
+                required_artifacts=(
+                    ArtifactRequirement(kind="table", label="Tabel tumpukan teknologi"),
+                    ArtifactRequirement(kind="mermaid", label="Diagram arsitektur sistem"),
+                ),
             ),
             SectionSpec(
                 section_id="sec_5",
@@ -66,6 +72,10 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                 guidance=(
                     "Analisis dampak sosial-ekonomi, kelayakan implementasi, "
                     "serta kontribusi terhadap target Sustainable Development Goals."
+                ),
+                required_artifacts=(
+                    ArtifactRequirement(kind="table", label="Tabel dampak terukur"),
+                    ArtifactRequirement(kind="table", label="Tabel target SDGs"),
                 ),
             ),
             SectionSpec(
@@ -105,6 +115,10 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                     "Detail the system architecture, data sources, frameworks, APIs, "
                     "and implementation verified from the repository."
                 ),
+                required_artifacts=(
+                    ArtifactRequirement(kind="table", label="Data sources table"),
+                    ArtifactRequirement(kind="mermaid", label="System architecture diagram"),
+                ),
             ),
             SectionSpec(
                 section_id="sec_4",
@@ -112,6 +126,9 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                 guidance=(
                     "Explain measurable real-world benefits, target beneficiaries, "
                     "operational feasibility, and scalability potential."
+                ),
+                required_artifacts=(
+                    ArtifactRequirement(kind="table", label="Impact and scale table"),
                 ),
             ),
             SectionSpec(
@@ -146,6 +163,9 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                     "Jelaskan arsitektur sistem, dependensi, basis data, dan "
                     "keputusan teknis utama dalam repositori."
                 ),
+                required_artifacts=(
+                    ArtifactRequirement(kind="mermaid", label="Diagram modul"),
+                ),
             ),
             SectionSpec(
                 section_id="sec_3",
@@ -154,6 +174,9 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                     "Berikan langkah deployment, variabel environment yang dibutuhkan, "
                     "serta prosedur pengelolaan akses tanpa menyertakan rahasia."
                 ),
+                required_artifacts=(
+                    ArtifactRequirement(kind="table", label="Tabel variabel environment"),
+                ),
             ),
             SectionSpec(
                 section_id="sec_4",
@@ -161,6 +184,10 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                 guidance=(
                     "Petakan struktur direktori repositori, modul inti, dan "
                     "daftar endpoint atau fitur utama yang tersedia."
+                ),
+                required_artifacts=(
+                    ArtifactRequirement(kind="table", label="Tabel endpoint"),
+                    ArtifactRequirement(kind="table", label="Tabel deployment"),
                 ),
             ),
             SectionSpec(

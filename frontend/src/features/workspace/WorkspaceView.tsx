@@ -16,6 +16,7 @@ import type {
   ExportProjectResult,
   Page,
   Plan,
+  ProjectMetrics,
   ProjectResult,
   Theme,
 } from '../../types'
@@ -25,6 +26,7 @@ import { SectionOutline } from './SectionOutline'
 
 export interface WorkspaceViewProps {
   projectResult: ProjectResult
+  businessMetrics: ProjectMetrics | null
   activeTab: DocumentTab
   activeSection: string
   sectionDrafts: Record<string, string>
@@ -58,6 +60,7 @@ export interface WorkspaceViewProps {
 
 export function WorkspaceView({
   projectResult,
+  businessMetrics,
   activeTab,
   activeSection,
   sectionDrafts,
@@ -164,6 +167,7 @@ export function WorkspaceView({
           <aside className="hidden min-h-0 w-[300px] shrink-0 border-r border-border lg:flex">
             <ContextPanel
               projectResult={projectResult}
+              businessMetrics={businessMetrics}
               showAllSafeFiles={showAllSafeFiles}
               onToggleSafeFiles={onToggleSafeFiles}
             />
@@ -194,6 +198,7 @@ export function WorkspaceView({
                   </SheetHeader>
                   <ContextPanel
                     projectResult={projectResult}
+                    businessMetrics={businessMetrics}
                     showAllSafeFiles={showAllSafeFiles}
                     onToggleSafeFiles={onToggleSafeFiles}
                   />

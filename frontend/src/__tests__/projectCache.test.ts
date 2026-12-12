@@ -43,6 +43,7 @@ function makeDetail(
     readme_draft: '# ProyekRapi AI',
     readme_version: 0,
     metrics: { duration_ms: 9000 },
+    business_metrics: null,
   }
 }
 
@@ -60,6 +61,29 @@ describe('projectCache', () => {
     })
     await expect(bob.getProjects()).resolves.toEqual([])
     await expect(bob.getDetail('project-alice')).resolves.toBeNull()
+  })
+
+  it('round-trips non-null business metrics through the cache', async () => {
+    const cache = createProjectCache('user_metrics_roundtrip')
+    const detail = makeDetail(makeSummary({ id: 'project-metrics' }))
+    detail.business_metrics = {
+      target_users: 'UMKM kuliner',
+      problem: 'Stok masih manual.',
+      solution: 'Aplikasi inventaris.',
+      impact_metrics: [{ value: 25, unit: '%', source: 'asumsi' }],
+      competitors: ['Stokku'],
+      assumptions: ['Biaya server belum divalidasi.'],
+    }
+
+    await cache.putDetail(detail)
+
+    await expect(cache.getDetail('project-metrics')).resolves.toMatchObject({
+      business_metrics: {
+        target_users: 'UMKM kuliner',
+        impact_metrics: [{ value: 25, unit: '%', source: 'asumsi' }],
+        assumptions: ['Biaya server belum divalidasi.'],
+      },
+    })
   })
 
   it('keeps the newest summary and detail by updated_at', async () => {

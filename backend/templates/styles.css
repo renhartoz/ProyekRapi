@@ -349,6 +349,36 @@ body {
     font-weight: 700;
 }
 
+.mermaid-figure {
+    margin: 12pt 0;
+    text-align: center;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+.mermaid-figure img {
+    max-width: 100%;
+    height: auto;
+}
+
+.mermaid-fallback {
+    border: 0.75pt dashed #cbd5e1;
+    padding: 8pt;
+}
+
+.mermaid-fallback pre {
+    margin: 0;
+    white-space: pre-wrap;
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 8.5pt;
+}
+
+.mermaid-fallback figcaption {
+    margin-top: 6pt;
+    color: #64748b;
+    font-size: 8.5pt;
+}
+
 .handover-signoff {
     margin-top: 22pt;
     padding-top: 12pt;

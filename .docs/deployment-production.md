@@ -5,7 +5,10 @@ vector rollout: Clerk authentication, Neon Postgres + pgvector, Inngest async jo
 per-user rate limits and quotas, private R2 exports, security headers, observability,
 and CI.
 
-Billing (Xendit) and Phase 3/4 collaboration features are **not** part of Phase 2.
+Phase 3 adds deterministic repository facts, user-provided business metrics, required
+table/Mermaid artifacts, client-side preview, and Mermaid rendering in PDF exports.
+
+Billing (Xendit) and Phase 4 collaboration features are **not** part of Phase 3.
 Xendit keys are reserved for Phase 4; project collaboration, invitations, and billing
 flows are not claimed as delivered by this runbook.
 
@@ -395,6 +398,42 @@ listing the real frontend origin. The export endpoint consumes one monthly expor
 and is rate limited (20 requests/60s per user).
 
 ---
+
+### 4.1 Document intelligence (Phase 3)
+
+Apply migrations `0006_project_facts` and `0007_project_business_metrics`:
+
+```bash
+cd backend
+DATABASE_DIRECT_URL="postgresql://..." uv run alembic upgrade head
+```
+
+The backend image now installs Node.js, Chromium, and `@mermaid-js/mermaid-cli`, so the
+image grows substantially (roughly 0.5–1 GB) and PDF rendering needs more memory than
+before. Keep at least 1 GB of headroom per worker; Chromium is launched with
+`--no-sandbox` because the container runs as a non-root user.
+
+| Variable | Default | Purpose |
+| ----- | ----- | ----- |
+| `MERMAID_RENDER_ENABLED` | `true` | Set `false` to skip Mermaid rendering and always use the code-block fallback. |
+| `MERMAID_CLI_PATH` | `mmdc` | Path to the Mermaid CLI binary. |
+| `MERMAID_RENDER_TIMEOUT_SECONDS` | `20` | Per-diagram render timeout; a timeout falls back without failing the export. |
+
+Rendering is best-effort: missing `mmdc`, a Chromium crash, or a malformed diagram
+leaves the escaped Mermaid source plus a language-appropriate note in the PDF. Exports
+never fail solely because a diagram could not be rendered. Rendered PNGs are cached by
+source hash in the system temp directory, so ephemeral filesystems simply re-render.
+
+Verify in staging:
+
+1. Generate a GEMASTIK or CLIENT_HANDOVER project with the async API and confirm the
+   workspace preview shows a table and a Mermaid diagram.
+2. Export the project and confirm the PDF contains the diagram image (not raw Mermaid
+   text) and a table.
+3. Temporarily set `MERMAID_RENDER_ENABLED=false`, export again, and confirm the PDF
+   still succeeds with a readable code block and note.
+4. Check `GET /api/v1/health` and `GET /api/v1/health/vector` after the migration; the
+   new columns do not change their contract.
 
 ## 5. Post-deploy smoke checklist
 

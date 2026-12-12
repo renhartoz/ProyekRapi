@@ -3,6 +3,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +19,7 @@ from app.core.exceptions import AppError, ErrorCode
 from app.db.models import Job, Project
 from app.db.repositories import JobRepository, ProjectRepository
 from app.mcp_server.github_api import parse_github_url
+from app.schemas.metrics import ProjectMetrics
 from app.schemas.project import (
     ExportBusinessSection,
     ExportProjectRequest,
@@ -75,6 +77,16 @@ def _summary(project: Project, job_id: uuid.UUID | None = None) -> ProjectSummar
 
 def _user_id(current_user: CurrentUser) -> uuid.UUID:
     return uuid.UUID(current_user.id)
+
+
+def _stored_business_metrics(project: Project) -> ProjectMetrics | None:
+    if project.business_metrics is None:
+        return None
+    try:
+        return ProjectMetrics.model_validate(project.business_metrics)
+    except ValidationError:
+        logger.warning("Ignoring malformed business metrics for project_id=%s", project.id)
+        return None
 
 
 def _usage_event_id(job: Job) -> uuid.UUID | None:
@@ -210,7 +222,9 @@ async def create_project(
         repo_url=repo_url,
         template_type=template_type,
         status=JobStatus.QUEUED.value,
-        metrics=payload.metrics,
+        business_metrics=(
+            payload.metrics.model_dump(mode="json") if payload.metrics is not None else None
+        ),
     )
     project_id = project.id
     try:
@@ -223,7 +237,9 @@ async def create_project(
             payload={
                 "text_notes": payload.text_notes,
                 "allowed_folders": payload.allowed_folders,
-                "metrics": payload.metrics,
+                "metrics": (
+                    payload.metrics.model_dump(mode="json") if payload.metrics is not None else None
+                ),
             },
             idempotency_key=normalized_key,
         )
@@ -319,6 +335,7 @@ async def get_project(
         ),
         readme_version=project.readme_version,
         metrics=project.metrics,
+        business_metrics=_stored_business_metrics(project),
     )
 
 

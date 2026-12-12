@@ -7,11 +7,13 @@ import type {
   ExportProjectInput,
   ExportProjectResult,
   GenerateProjectInput,
+  ImpactMetric,
   JobStatus,
   JobStatusResponse,
   JobStep,
   ProjectDetail,
   ProjectListResponse,
+  ProjectMetrics,
   ProjectResult,
   ProjectSummary,
   ReadmeDraftResult,
@@ -207,6 +209,40 @@ function normalizeMetrics(value: unknown): Record<string, unknown> | null {
   return { ...value }
 }
 
+function normalizeStringArray(value: unknown, field: string): string[] {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value)) throw invalidResponse(field)
+  return value.map((item) => {
+    if (typeof item !== 'string') throw invalidResponse(field)
+    return item
+  })
+}
+
+function normalizeImpactMetric(value: unknown): ImpactMetric {
+  const record = requireRecord(value, 'impact_metrics')
+  const metricValue = requireNumberField(record, 'value')
+  if (metricValue < 0) throw invalidResponse('impact_metrics')
+  return {
+    value: metricValue,
+    unit: requireStringField(record, 'unit'),
+    source: optionalStringField(record, 'source'),
+  }
+}
+
+function normalizeBusinessMetrics(value: unknown): ProjectMetrics | null {
+  if (value === undefined || value === null) return null
+  const record = requireRecord(value, 'business_metrics')
+  if (!Array.isArray(record.impact_metrics)) throw invalidResponse('impact_metrics')
+  return {
+    target_users: optionalStringField(record, 'target_users'),
+    problem: optionalStringField(record, 'problem'),
+    solution: optionalStringField(record, 'solution'),
+    impact_metrics: record.impact_metrics.map((item) => normalizeImpactMetric(item)),
+    competitors: normalizeStringArray(record.competitors, 'competitors'),
+    assumptions: normalizeStringArray(record.assumptions, 'assumptions'),
+  }
+}
+
 function normalizeProjectSummary(raw: unknown): ProjectSummary {
   const record = requireRecord(raw, 'ringkasan proyek')
   if (!isOneOf(record.template_type, templateTypes)) throw invalidResponse('template_type')
@@ -293,6 +329,7 @@ function normalizeProjectDetail(raw: unknown): ProjectDetail {
     readme_draft: optionalStringField(record, 'readme_draft'),
     readme_version: normalizeVersionField(record, 'readme_version'),
     metrics: normalizeMetrics(record.metrics),
+    business_metrics: normalizeBusinessMetrics(record.business_metrics),
   }
 }
 

@@ -1,3 +1,4 @@
+import base64
 import html
 import logging
 import re
@@ -5,6 +6,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from uuid import uuid4
 
 import markdown
 import weasyprint
@@ -16,6 +18,8 @@ from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.core.template_specs import get_template_spec
 from app.schemas.project import ExportProjectRequest
+from app.services.artifacts import iter_mermaid_blocks
+from app.services.mermaid_renderer import MermaidRenderer
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +39,8 @@ UNSAFE_HREF_PATTERN = re.compile(
 RESIDUAL_BOLD_PATTERN = re.compile(r"\*{2,}")
 RESIDUAL_UNDER_PATTERN = re.compile(r"(?<!\w)_{2,}|_{2,}(?!\w)")
 RESIDUAL_HASH_PATTERN = re.compile(r"^#{2,}\s*|^#\s+", re.MULTILINE)
+MERMAID_TOKEN_TEMPLATE = "MERMAIDDIAGRAM{}END{}"
+MAX_DATA_IMAGE_BYTES = 8 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -69,7 +75,10 @@ class RestrictedURLFetcher(URLFetcher):
 
     def fetch(self, url: str, headers: dict[str, str] | None = None) -> URLFetcherResponse:
         parsed = urlsplit(url)
-        if parsed.scheme.lower() != "file":
+        scheme = parsed.scheme.lower()
+        if scheme == "data":
+            return self._fetch_data_uri(url)
+        if scheme != "file":
             raise ValueError(f"Blocked URL scheme: {parsed.scheme}")
         if parsed.netloc != "":
             raise ValueError(f"Blocked file URL with non-empty host: {parsed.netloc}")
@@ -77,6 +86,29 @@ class RestrictedURLFetcher(URLFetcher):
         if not local_path.is_relative_to(self._allowed_dir):
             raise ValueError(f"Blocked local file access outside allowed directory: {local_path}")
         return super().fetch(url, headers=headers)
+
+    def _fetch_data_uri(self, url: str) -> URLFetcherResponse:
+        header, separator, payload = url.partition(",")
+        if not separator or header.lower() != "data:image/png;base64":
+            raise ValueError("Blocked data URI: only base64 PNG images are allowed")
+        encoded_limit = (MAX_DATA_IMAGE_BYTES * 4 // 3) + 4
+        if len(payload) > encoded_limit:
+            raise ValueError("Blocked data URI: image exceeds the size limit")
+        try:
+            body = base64.b64decode(payload, validate=True)
+        except ValueError as exc:
+            raise ValueError("Blocked data URI: invalid base64 payload") from exc
+        if len(body) > MAX_DATA_IMAGE_BYTES:
+            raise ValueError("Blocked data URI: image exceeds the size limit")
+        if not body.startswith(b"\x89PNG\r\n\x1a\n") or len(body) < 24:
+            raise ValueError("Blocked data URI: payload is not a PNG image")
+        width = int.from_bytes(body[16:20], "big")
+        height = int.from_bytes(body[20:24], "big")
+        if width <= 0 or height <= 0 or width > 20_000 or height > 20_000:
+            raise ValueError("Blocked data URI: image dimensions are too large")
+        if width * height > 80_000_000:
+            raise ValueError("Blocked data URI: image pixel count is too large")
+        return URLFetcherResponse(url, body, {"Content-Type": "image/png"}, 200)
 
 
 def safe_url_fetcher(allowed_dir: Path) -> RestrictedURLFetcher:
@@ -163,13 +195,85 @@ def _strip_duplicate_section_title(title: str, content: str) -> str:
     return "\n".join(remainder)
 
 
-def render_clean_html(text: str) -> str:
-    normalized = _normalize_markdown_lists(text)
+def _extract_mermaid_blocks(text: str, token_prefix: str) -> tuple[str, list[str]]:
+    blocks = iter_mermaid_blocks(text)
+    if not blocks:
+        return text, []
+    lines = text.splitlines()
+    rebuilt: list[str] = []
+    sources: list[str] = []
+    cursor = 0
+    for index, block in enumerate(blocks):
+        rebuilt.extend(lines[cursor : block.start_line])
+        rebuilt.extend(["", MERMAID_TOKEN_TEMPLATE.format(token_prefix, index), ""])
+        sources.append(block.source)
+        cursor = block.end_line + 1
+    rebuilt.extend(lines[cursor:])
+    return "\n".join(rebuilt), sources
+
+
+def _mermaid_figure(source: str, image: bytes | None, language: str) -> str:
+    if image is not None:
+        encoded = base64.b64encode(image).decode("ascii")
+        return (
+            '<figure class="mermaid-figure">'
+            f'<img src="data:image/png;base64,{encoded}" alt="Diagram" />'
+            "</figure>"
+        )
+    notice = (
+        "Diagram tidak dapat dirender otomatis."
+        if language.strip().lower().startswith(("indonesian", "bahasa", "id"))
+        else "The diagram could not be rendered automatically."
+    )
+    return (
+        '<figure class="mermaid-figure mermaid-fallback">'
+        f'<pre><code class="language-mermaid">{html.escape(source)}</code></pre>'
+        f"<figcaption>{notice}</figcaption>"
+        "</figure>"
+    )
+
+
+def _inject_mermaid_figures(
+    rendered: str,
+    sources: list[str],
+    renderer: MermaidRenderer | None,
+    language: str,
+    token_prefix: str,
+) -> str:
+    for index, source in enumerate(sources):
+        try:
+            image = renderer.render(source) if renderer is not None else None
+        except Exception:
+            logger.warning("Mermaid rendering failed; using the code fallback", exc_info=True)
+            image = None
+        figure = _mermaid_figure(source, image, language)
+        rendered = rendered.replace(
+            f"<p>{MERMAID_TOKEN_TEMPLATE.format(token_prefix, index)}</p>",
+            figure,
+        )
+    return rendered
+
+
+def render_clean_html(
+    text: str,
+    mermaid_renderer: MermaidRenderer | None = None,
+    language: str = "Indonesian",
+) -> str:
+    token_prefix = uuid4().hex.upper()
+    without_mermaid, mermaid_sources = _extract_mermaid_blocks(text, token_prefix)
+    normalized = _normalize_markdown_lists(without_mermaid)
     escaped = _restore_blockquote_markers(html.escape(normalized, quote=False))
     rendered = markdown.markdown(escaped, extensions=["fenced_code", "tables", "sane_lists"])
     unescaped_code = _unescape_code_elements(rendered)
     sanitized_links = UNSAFE_HREF_PATTERN.sub('href="#"', unescaped_code)
-    return _strip_residual_markdown_markers(sanitized_links)
+    cleaned = _strip_residual_markdown_markers(sanitized_links)
+    return _inject_mermaid_figures(
+        cleaned,
+        mermaid_sources,
+        mermaid_renderer,
+        language,
+        token_prefix,
+    )
 
 
 def _write_staged_files(file_payloads: list[tuple[Path, bytes]]) -> None:
@@ -209,6 +313,11 @@ class DocumentExporter:
         self._jinja_env = Environment(
             loader=FileSystemLoader(str(self._templates_dir)),
             autoescape=select_autoescape(["html", "xml"]),
+        )
+        self._mermaid_renderer = MermaidRenderer(
+            cli_path=settings.mermaid_cli_path,
+            timeout_seconds=settings.mermaid_render_timeout_seconds,
+            enabled=settings.mermaid_render_enabled,
         )
 
     def _validate_job_id(self, job_id: str) -> None:
@@ -257,7 +366,9 @@ class DocumentExporter:
                 title=section.title,
                 html_content=Markup(
                     render_clean_html(
-                        _strip_duplicate_section_title(section.title, section.content)
+                        _strip_duplicate_section_title(section.title, section.content),
+                        self._mermaid_renderer,
+                        spec.language,
                     )
                 ),
             )
