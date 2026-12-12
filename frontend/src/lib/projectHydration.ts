@@ -6,11 +6,14 @@ import type {
   ProjectResult,
   ProjectSummary,
 } from '../types'
+import { normalizeSectionDrafts } from './markdown'
 import { isSectionNeedsInputResolved } from './projectHelpers'
 
 export function createSectionDrafts(result: ProjectResult): Record<string, string> {
-  return Object.fromEntries(
-    result.outputs.business_sections.map((section) => [section.section_id, section.content]),
+  return normalizeSectionDrafts(
+    Object.fromEntries(
+      result.outputs.business_sections.map((section) => [section.section_id, section.content]),
+    ),
   )
 }
 
@@ -87,9 +90,9 @@ export function buildHistoryItem(
   options: BuildHistoryItemOptions = {},
 ): HistoryItem {
   const origin = options.origin ?? 'server'
-  const sectionDrafts = detail ? { ...detail.section_drafts } : undefined
+  const sectionDrafts = detail ? normalizeSectionDrafts(detail.section_drafts) : undefined
   const status = detail
-    ? computeHistoryStatus(detail.result, detail.section_drafts)
+    ? computeHistoryStatus(detail.result, sectionDrafts ?? {})
     : statusLabelForJob(summary.status)
 
   return {

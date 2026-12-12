@@ -82,6 +82,15 @@ describe('MarkdownPreview', () => {
     expect(host.textContent).toContain('API')
   })
 
+  it('renders GFM tables when newlines were escaped as literal backslash-n', () => {
+    const host = mount(
+      <MarkdownPreview content={'| Komponen | Peran |\\n| --- | --- |\\n| FastAPI | API |'} />,
+    )
+
+    expect(host.querySelector('table')).not.toBeNull()
+    expect(host.textContent).toContain('FastAPI')
+  })
+
   it('only renders safe links as anchors', () => {
     const host = mount(
       <MarkdownPreview content={'[aman](https://example.com) [buruk](javascript:alert(1))'} />,

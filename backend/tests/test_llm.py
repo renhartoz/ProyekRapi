@@ -10,6 +10,7 @@ from groq import APIConnectionError, APIStatusError, RateLimitError
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.schemas.project import AutonomyMode, TemplateType
+from app.services.artifacts import count_gfm_tables
 from app.services.llm import LLMOrchestrator, apply_hybrid_guardrails, extract_json_object
 from app.services.rag import RetrievedChunk
 
@@ -23,6 +24,23 @@ def test_extract_json_handles_think_tags_and_fences() -> None:
     )
     parsed = extract_json_object(raw)
     assert parsed["sections"][0]["section_id"] == "sec_1"
+
+
+def test_hybrid_guardrails_normalizes_escaped_newlines_and_tables() -> None:
+    sections, _, _ = apply_hybrid_guardrails(
+        [
+            {
+                "section_id": "sec_1",
+                "title": "Tabel",
+                "content": "| Dampak | Indikator |\\n| --- | --- |\\n| Risiko | Turun |",
+                "confidence_score": 95.0,
+            }
+        ],
+        language="Indonesian",
+    )
+
+    assert "\\n" not in sections[0].content
+    assert count_gfm_tables(sections[0].content) == 1
 
 
 def test_extract_json_handles_prose_and_rejects_malformed() -> None:

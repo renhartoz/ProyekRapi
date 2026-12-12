@@ -18,6 +18,7 @@ import {
   createSectionDrafts,
   mergeServerHistory,
 } from './lib/projectHydration'
+import { normalizeSectionDrafts } from './lib/markdown'
 import { createProjectCache } from './lib/projectCache'
 import { createEmptyMetrics } from './lib/projectMetrics'
 import mockResult from './mocks/projectResult'
@@ -566,10 +567,10 @@ function App() {
       businessMetrics?: ProjectMetrics | null
     },
   ) => {
-    const nextSectionDrafts = {
+    const nextSectionDrafts = normalizeSectionDrafts({
       ...createSectionDrafts(result),
       ...(metadata.sectionDrafts ?? {}),
-    }
+    })
     const nextClarificationDrafts = createClarificationDrafts(result)
     const nextReadmeDraft = metadata.readmeDraft?.trim()
       ? metadata.readmeDraft
@@ -1102,7 +1103,7 @@ function App() {
     sectionVersionsRef.current = { ...(item.sectionVersions ?? {}) }
     setActiveJobTemplate(item.templateType)
     setActiveJobTitle(item.projectTitle)
-    setSectionDrafts(item.sectionDrafts ?? createSectionDrafts(item.result))
+    setSectionDrafts(normalizeSectionDrafts(item.sectionDrafts ?? createSectionDrafts(item.result)))
     setClarificationDrafts(createClarificationDrafts(item.result))
     setReadmeDraft(item.readmeDraft ?? item.result.outputs.technical_readme)
     readmeVersionRef.current = item.readmeVersion ?? 0

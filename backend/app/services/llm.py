@@ -91,11 +91,15 @@ def _strip_outer_code_fence(text: str) -> str:
     return match.group(1).strip()
 
 
+def _normalize_markdown_newlines(text: str) -> str:
+    return text.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+
+
 def _clean_readme_output(raw_text: str) -> str:
-    cleaned = _strip_think_tags(raw_text)
+    cleaned = _normalize_markdown_newlines(_strip_think_tags(raw_text))
     fence_match = _README_FENCE_PATTERN.match(cleaned)
     if fence_match is not None:
-        return fence_match.group(1).strip()
+        return _normalize_markdown_newlines(fence_match.group(1).strip())
     return cleaned
 
 
@@ -209,7 +213,7 @@ def apply_hybrid_guardrails(
             BusinessSectionOutput(
                 section_id=str(item.get("section_id", "")),
                 title=str(item.get("title", "")),
-                content=str(item.get("content", "")),
+                content=_normalize_markdown_newlines(str(item.get("content", ""))),
                 confidence_score=score,
                 mode=mode,
                 review_note=review_note,
@@ -745,7 +749,7 @@ class LLMOrchestrator:
             if section_id in content_by_id:
                 continue
             if isinstance(content, str):
-                cleaned_content = _strip_think_tags(content)
+                cleaned_content = _normalize_markdown_newlines(_strip_think_tags(content))
                 if cleaned_content:
                     content_by_id[section_id] = cleaned_content
 

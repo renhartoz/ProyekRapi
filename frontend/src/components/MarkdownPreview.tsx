@@ -1,6 +1,7 @@
 import { isValidElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { normalizeMarkdownNewlines } from '../lib/markdown'
 import { MermaidDiagram } from './MermaidDiagram'
 
 export interface MarkdownPreviewProps {
@@ -122,7 +123,7 @@ export function MarkdownPreview({ content, className }: MarkdownPreviewProps) {
   return (
     <div className={['text-sm text-foreground', className].filter(Boolean).join(' ')}>
       <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
-        {content}
+        {normalizeMarkdownNewlines(content)}
       </Markdown>
     </div>
   )
