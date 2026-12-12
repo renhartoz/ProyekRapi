@@ -76,7 +76,11 @@ async def export_project(
 
 
 @router.get("/downloads/{filename}")
-async def download_artifact(request: Request, filename: str) -> FileResponse:
+async def download_artifact(
+    request: Request,
+    filename: str,
+    _current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> FileResponse:
     if not DOWNLOAD_FILENAME_PATTERN.fullmatch(filename):
         raise AppError(
             400,

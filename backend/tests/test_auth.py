@@ -241,6 +241,49 @@ async def test_project_generate_requires_token_in_clerk_mode(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_download_requires_token_in_clerk_mode(tmp_path) -> None:
+    settings = Settings(
+        _env_file=None,
+        environment="development",
+        auth_mode="clerk",
+        clerk_issuer=TEST_ISSUER,
+        clerk_jwks_url=TEST_JWKS_URL,
+        clerk_authorized_parties=TEST_AUTHORIZED_PARTY,
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    app = create_app(settings=settings)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get("/api/v1/downloads/job_auth123_proposal.pdf")
+
+    assert resp.status_code == 401
+    assert resp.json()["error_code"] == "UNAUTHORIZED"
+
+
+@pytest.mark.asyncio
+async def test_download_works_in_dev_mode_without_auth(tmp_path) -> None:
+    export_dir = tmp_path / "exports"
+    export_dir.mkdir(parents=True, exist_ok=True)
+    (export_dir / "job_auth123_proposal.pdf").write_bytes(b"%PDF-1.4\n")
+    settings = Settings(
+        _env_file=None,
+        environment="development",
+        auth_mode="dev",
+        export_dir=str(export_dir),
+        chroma_dir=str(tmp_path / "chroma"),
+    )
+    app = create_app(settings=settings)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get("/api/v1/downloads/job_auth123_proposal.pdf")
+
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("application/pdf")
+    assert resp.content.startswith(b"%PDF-")
+
+
+@pytest.mark.asyncio
 async def test_me_upserts_user_for_valid_token_in_clerk_mode(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
