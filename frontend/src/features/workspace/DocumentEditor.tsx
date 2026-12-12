@@ -1,0 +1,261 @@
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  CircleAlert,
+  FileCode2,
+  FileText,
+  Info,
+  ShieldCheck,
+  type LucideIcon,
+} from 'lucide-react'
+import { Alert, AlertDescription } from '../../components/ui/alert'
+import { Button } from '../../components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
+import { cn } from '@/lib/utils'
+import type { AutonomyMode, BusinessSection, DocumentTab } from '../../types'
+
+export interface DocumentEditorProps {
+  sections: BusinessSection[]
+  activeTab: DocumentTab
+  activeSection: string
+  sectionDrafts: Record<string, string>
+  clarificationDrafts: Record<string, string>
+  readmeDraft: string
+  isExporting: boolean
+  isSubmittingClarification: boolean
+  isMockApi: boolean
+  onTabChange: (tab: DocumentTab) => void
+  onSectionSelect: (sectionId: string) => void
+  onSectionDraftChange: (sectionId: string, value: string) => void
+  onClarificationDraftChange: (sectionId: string, value: string) => void
+  onReadmeChange: (value: string) => void
+  onRegenerateWithClarification: (sectionId: string, clarification: string) => void
+}
+
+function resolveModeIcon(mode: AutonomyMode): LucideIcon {
+  if (mode === 'AUTOMATE') return ShieldCheck
+  if (mode === 'AUGMENT') return Info
+  return CircleAlert
+}
+
+function resolveModeBadgeText(section: BusinessSection): string {
+  if (section.mode === 'AUTOMATE') {
+    return `${section.confidence_score}% · AUTOMATE · Terverifikasi otomatis`
+  }
+  return `${section.confidence_score}% · ${section.mode}`
+}
+
+function ModeBadgeIcon({ mode }: { mode: AutonomyMode }) {
+  const Icon = resolveModeIcon(mode)
+  return <Icon size={14} aria-hidden="true" />
+}
+
+export function DocumentEditor({
+  sections,
+  activeTab,
+  activeSection,
+  sectionDrafts,
+  clarificationDrafts,
+  readmeDraft,
+  isExporting,
+  isSubmittingClarification,
+  isMockApi,
+  onTabChange,
+  onSectionSelect,
+  onSectionDraftChange,
+  onClarificationDraftChange,
+  onReadmeChange,
+  onRegenerateWithClarification,
+}: DocumentEditorProps) {
+  const currentSection =
+    sections.find((section) => section.section_id === activeSection) ?? sections[0]
+  const currentIndex = currentSection ? sections.indexOf(currentSection) : -1
+  const previousSection = currentIndex > 0 ? sections[currentIndex - 1] : undefined
+  const nextSection =
+    currentIndex >= 0 && currentIndex < sections.length - 1 ? sections[currentIndex + 1] : undefined
+  const currentDraft = currentSection
+    ? (sectionDrafts[currentSection.section_id] ?? currentSection.content)
+    : ''
+  const currentClarification = currentSection
+    ? (clarificationDrafts[currentSection.section_id] ?? '')
+    : ''
+
+  return (
+    <Tabs
+      value={activeTab}
+      onValueChange={(value) => onTabChange(value as DocumentTab)}
+      className="flex h-full min-h-0 flex-col gap-0"
+    >
+      <div className="editor-toolbar flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2">
+        <TabsList>
+          <TabsTrigger value="technical">
+            <FileCode2 aria-hidden="true" />
+            Technical
+          </TabsTrigger>
+          <TabsTrigger value="business">
+            <FileText aria-hidden="true" />
+            Business
+          </TabsTrigger>
+        </TabsList>
+        <span className="autosave">
+          <Check size={13} aria-hidden="true" />
+          Tersimpan otomatis
+        </span>
+      </div>
+
+      <TabsContent value="technical" className="min-h-0 flex-1 overflow-y-auto p-4">
+        <textarea
+          className="min-h-[360px] w-full resize-none rounded-md border border-input bg-background p-4 font-mono text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          value={readmeDraft}
+          onChange={(event) => onReadmeChange(event.target.value)}
+          aria-label="Editor README teknis"
+        />
+      </TabsContent>
+
+      <TabsContent value="business" className="min-h-0 flex-1 overflow-y-auto">
+        {currentSection ? (
+          <div className="section-content flex flex-col gap-4 p-4">
+            <div className="section-title-row flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-mono text-xs font-semibold text-muted-foreground">
+                  SECTION {String(currentIndex + 1).padStart(2, '0')}
+                </p>
+                <h2 className="mt-1 text-xl font-semibold tracking-tight">
+                  {currentSection.title}
+                </h2>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => previousSection && onSectionSelect(previousSection.section_id)}
+                  disabled={!previousSection}
+                  aria-label="Bagian sebelumnya"
+                >
+                  <ChevronLeft aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={() => nextSection && onSectionSelect(nextSection.section_id)}
+                  disabled={!nextSection}
+                  aria-label="Bagian berikutnya"
+                >
+                  <ChevronRight aria-hidden="true" />
+                </Button>
+                <span
+                  className={cn(
+                    'score-badge',
+                    currentSection.mode === 'AUTOMATE'
+                      ? 'automate'
+                      : currentSection.mode === 'AUGMENT'
+                        ? 'augment'
+                        : 'needs-input',
+                  )}
+                >
+                  <ModeBadgeIcon mode={currentSection.mode} />
+                  {resolveModeBadgeText(currentSection)}
+                </span>
+              </div>
+            </div>
+
+            {currentSection.mode === 'AUGMENT' && (
+              <div className="review-banner flex items-start gap-2.5 rounded-md border border-border border-l-2 border-l-secondary p-3 text-sm">
+                <CircleAlert className="size-4 shrink-0 text-secondary" aria-hidden="true" />
+                <div className="min-w-0">
+                  <strong className="font-semibold">Perlu tinjauan manusia</strong>
+                  <p className="mt-0.5 text-muted-foreground">
+                    {currentSection.review_note || 'Periksa kembali isi bagian ini sebelum ekspor.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {currentSection.mode === 'NEEDS_INPUT' ? (
+              <>
+                <div className="clarification-banner flex items-start gap-2.5 rounded-md border border-dashed border-primary p-3 text-sm">
+                  <CircleAlert className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <strong className="font-semibold">Klarifikasi diperlukan</strong>
+                    <p className="mt-0.5 text-muted-foreground">
+                      {currentSection.review_note ||
+                        'Sistem membutuhkan informasi tambahan untuk menyelesaikan bagian ini.'}
+                    </p>
+                  </div>
+                </div>
+                <textarea
+                  className="augment-editor needs-input min-h-[240px] w-full resize-y rounded-md border border-input border-l-2 border-l-secondary bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  value={currentDraft}
+                  onChange={(event) =>
+                    onSectionDraftChange(currentSection.section_id, event.target.value)
+                  }
+                  aria-label={`Editor ${currentSection.title}`}
+                />
+                <div className="clarification-form flex flex-col gap-2.5 rounded-md border border-border p-4">
+                  <label
+                    htmlFor={`clarification-${currentSection.section_id}`}
+                    className="text-sm font-semibold"
+                  >
+                    Jawaban klarifikasi untuk generate ulang
+                  </label>
+                  <textarea
+                    id={`clarification-${currentSection.section_id}`}
+                    className="min-h-[108px] w-full resize-y rounded-md border border-input bg-background p-3 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    value={currentClarification}
+                    onChange={(event) =>
+                      onClarificationDraftChange(currentSection.section_id, event.target.value)
+                    }
+                    placeholder="Tambahkan konteks yang dibutuhkan..."
+                  />
+                  {isMockApi && (
+                    <Alert>
+                      <Info className="size-4" aria-hidden="true" />
+                      <AlertDescription>
+                        Mode demo: Anda dapat menyunting draf di atas secara langsung atau aktifkan
+                        API backend untuk menyusun ulang otomatis.
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                  <Button
+                    className="clarification-submit self-start"
+                    type="button"
+                    onClick={() =>
+                      onRegenerateWithClarification(currentSection.section_id, currentClarification)
+                    }
+                    disabled={
+                      isExporting ||
+                      isSubmittingClarification ||
+                      !currentClarification.trim() ||
+                      isMockApi
+                    }
+                  >
+                    {isSubmittingClarification
+                      ? 'Mengirim & menyusun ulang...'
+                      : 'Kirim klarifikasi & generate ulang'}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <textarea
+                className={cn(
+                  'min-h-[240px] w-full resize-y rounded-md border border-input bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  currentSection.mode === 'AUGMENT'
+                    ? 'augment-editor augment border-l-2 border-l-secondary'
+                    : 'normal-editor automate border-b-2 border-b-tertiary',
+                )}
+                value={currentDraft}
+                onChange={(event) =>
+                  onSectionDraftChange(currentSection.section_id, event.target.value)
+                }
+                aria-label={`Editor ${currentSection.title}`}
+              />
+            )}
+          </div>
+        ) : (
+          <p className="p-4 text-sm text-muted-foreground">Tidak ada bagian dokumen.</p>
+        )}
+      </TabsContent>
+    </Tabs>
+  )
+}

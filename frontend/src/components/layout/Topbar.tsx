@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Bell, ChevronRight, CircleUserRound, Menu, Moon, Settings, Sun } from 'lucide-react'
 import { Button } from '../ui/button'
 import {
@@ -22,6 +23,7 @@ export interface TopbarProps {
   onNavigate: (page: Page) => void
   onProfileImageError: () => void
   onMenuOpen: () => void
+  actions?: ReactNode
 }
 
 export function Topbar({
@@ -34,6 +36,7 @@ export function Topbar({
   onNavigate,
   onProfileImageError,
   onMenuOpen,
+  actions,
 }: TopbarProps) {
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-4 sm:px-6">
@@ -57,6 +60,7 @@ export function Topbar({
         <span className="truncate font-medium">{PAGE_LABELS[activePage]}</span>
       </nav>
       <div className="ml-auto flex items-center gap-1">
+        {actions}
         <Button
           variant="ghost"
           size="icon"

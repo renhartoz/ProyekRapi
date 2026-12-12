@@ -1,0 +1,73 @@
+import { Check, CircleAlert } from 'lucide-react'
+import { cn } from '@/lib/utils'
+import { isSectionNeedsInputResolved, stripSectionPrefix } from '../../lib/projectHelpers'
+import type { BusinessSection } from '../../types'
+
+export interface SectionOutlineProps {
+  sections: BusinessSection[]
+  activeSection: string
+  sectionDrafts: Record<string, string>
+  onSectionSelect: (sectionId: string) => void
+}
+
+function resolveStatusLabel(section: BusinessSection, draft: string): string {
+  if (section.mode === 'AUTOMATE') return 'Terverifikasi otomatis'
+  if (section.mode === 'AUGMENT') return 'Perlu tinjauan'
+  return isSectionNeedsInputResolved(section, draft) ? 'Dilengkapi manual' : 'Menunggu klarifikasi'
+}
+
+export function SectionOutline({
+  sections,
+  activeSection,
+  sectionDrafts,
+  onSectionSelect,
+}: SectionOutlineProps) {
+  return (
+    <nav
+      className="section-nav flex h-full min-h-0 flex-col gap-2 overflow-y-auto p-3"
+      aria-label="Bagian dokumen"
+    >
+      {sections.map((section, index) => {
+        const draft = sectionDrafts[section.section_id] ?? section.content
+        const isResolved = isSectionNeedsInputResolved(section, draft)
+        const isActive = section.section_id === activeSection
+        return (
+          <button
+            type="button"
+            key={section.section_id}
+            onClick={() => onSectionSelect(section.section_id)}
+            aria-current={isActive ? 'true' : undefined}
+            className={cn(
+              'flex w-full items-center gap-2.5 rounded-md border px-3 py-2.5 text-left transition-colors',
+              isActive
+                ? 'border-primary bg-primary text-primary-foreground'
+                : 'border-transparent text-foreground hover:bg-accent',
+            )}
+          >
+            <span className="font-mono text-xs font-bold">
+              {String(index + 1).padStart(2, '0')}
+            </span>
+            <span className="min-w-0 flex-1">
+              <strong className="block truncate text-sm font-semibold">
+                {stripSectionPrefix(section.title)}
+              </strong>
+              <small
+                className={cn(
+                  'block truncate text-xs',
+                  isActive ? 'text-primary-foreground/80' : 'text-muted-foreground',
+                )}
+              >
+                {resolveStatusLabel(section, draft)}
+              </small>
+            </span>
+            {section.mode === 'AUTOMATE' || isResolved ? (
+              <Check className="size-4 shrink-0 text-tertiary" aria-hidden="true" />
+            ) : (
+              <CircleAlert className="size-4 shrink-0 text-error" aria-hidden="true" />
+            )}
+          </button>
+        )
+      })}
+    </nav>
+  )
+}

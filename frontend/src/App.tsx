@@ -782,6 +782,10 @@ function App() {
       notice={notice}
       unreadCount={unreadNotifications}
       profileImageUrl={profileImageUrl}
+      theme={theme}
+      onThemeChange={setTheme}
+      plan={selectedPlan}
+      profileName={profileName}
       onNavigate={navigateTo}
       onProfileImageError={handleProfileImageError}
       onTabChange={setActiveTab}

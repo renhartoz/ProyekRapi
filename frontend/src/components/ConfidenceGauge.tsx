@@ -1,4 +1,5 @@
-import { CircleAlert, Info, ShieldCheck } from 'lucide-react'
+import { CircleAlert, Info, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { cn } from '@/lib/utils'
 import type { AutonomyMode } from '../types'
 
 export interface ConfidenceGaugeProps {
@@ -8,19 +9,32 @@ export interface ConfidenceGaugeProps {
 
 type ConfidenceTier = 'automate' | 'augment' | 'needs-input'
 
-const GAUGE_RADIUS = 22
-const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS
-
-const TIER_LABELS: Record<ConfidenceTier, string> = {
-  automate: 'Siap Ekspor',
-  augment: 'Perlu Tinjauan',
-  'needs-input': 'Perlu Klarifikasi',
+interface TierConfig {
+  label: string
+  icon: LucideIcon
+  barClassName: string
+  badgeClassName: string
 }
 
-const TIER_BADGE_CLASSES: Record<ConfidenceTier, string> = {
-  automate: 'border-tertiary bg-tertiary-fixed text-on-tertiary-fixed',
-  augment: 'border-secondary bg-secondary-fixed text-on-secondary-fixed',
-  'needs-input': 'border-error bg-error-container text-on-error-container',
+const TIER_CONFIG: Record<ConfidenceTier, TierConfig> = {
+  automate: {
+    label: 'Siap Ekspor',
+    icon: ShieldCheck,
+    barClassName: 'bg-tertiary',
+    badgeClassName: 'border-tertiary bg-tertiary-fixed text-on-tertiary-fixed',
+  },
+  augment: {
+    label: 'Perlu Tinjauan',
+    icon: Info,
+    barClassName: 'bg-[var(--color-secondary)]',
+    badgeClassName: 'border-secondary bg-secondary-fixed text-on-secondary-fixed',
+  },
+  'needs-input': {
+    label: 'Perlu Klarifikasi',
+    icon: CircleAlert,
+    barClassName: 'bg-destructive',
+    badgeClassName: 'border-destructive bg-error-container text-on-error-container',
+  },
 }
 
 function resolveTier(score: number, autonomyMode?: AutonomyMode): ConfidenceTier {
@@ -36,56 +50,38 @@ function resolveTier(score: number, autonomyMode?: AutonomyMode): ConfidenceTier
 export function ConfidenceGauge({ score, autonomyMode }: ConfidenceGaugeProps) {
   const clamped = Number.isFinite(score) ? Math.max(0, Math.min(100, Math.round(score))) : 0
   const tier = resolveTier(clamped, autonomyMode)
-  const dashOffset = GAUGE_CIRCUMFERENCE * (1 - clamped / 100)
-  const TierIcon = tier === 'automate' ? ShieldCheck : tier === 'augment' ? Info : CircleAlert
+  const config = TIER_CONFIG[tier]
+  const Icon = config.icon
 
   return (
-    <div
-      className="confidence-gauge"
-      role="progressbar"
-      aria-label="Confidence keseluruhan"
-      aria-valuenow={clamped}
-      aria-valuemin={0}
-      aria-valuemax={100}
-    >
-      <svg
-        className="confidence-gauge-svg"
-        viewBox="0 0 56 56"
-        width="52"
-        height="52"
-        aria-hidden="true"
-      >
-        <circle
-          className="confidence-gauge-track"
-          cx="28"
-          cy="28"
-          r={GAUGE_RADIUS}
-          fill="none"
-          strokeWidth="4"
-        />
-        <circle
-          className={`confidence-gauge-progress ${tier}`}
-          cx="28"
-          cy="28"
-          r={GAUGE_RADIUS}
-          fill="none"
-          strokeWidth="4"
-          strokeDasharray={GAUGE_CIRCUMFERENCE}
-          strokeDashoffset={dashOffset}
-        />
-      </svg>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-2 text-[0.86rem]">
-          <span>Confidence keseluruhan</span>
-          <strong className="font-mono text-base">{clamped}%</strong>
-        </div>
-        <span
-          className={`confidence-gauge-tier ${tier} inline-flex items-center gap-1.5 self-start border px-2.5 py-1 font-label text-[0.72rem] font-semibold tracking-wider whitespace-nowrap ${TIER_BADGE_CLASSES[tier]}`}
-        >
-          <TierIcon size={13} />
-          {TIER_LABELS[tier]}
-        </span>
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-sm text-muted-foreground">Confidence keseluruhan</span>
+        <strong className="font-mono text-base font-semibold tabular-nums">{clamped}%</strong>
       </div>
+      <div
+        className="confidence-gauge h-2 w-full overflow-hidden rounded-sm bg-muted"
+        role="progressbar"
+        aria-label="Confidence keseluruhan"
+        aria-valuenow={clamped}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        data-tier={tier}
+      >
+        <div
+          className={cn('h-full rounded-sm transition-[width] duration-300', config.barClassName)}
+          style={{ width: `${clamped}%` }}
+        />
+      </div>
+      <span
+        className={cn(
+          'inline-flex w-fit items-center gap-1.5 self-start rounded-sm border px-2.5 py-1 text-xs font-semibold',
+          config.badgeClassName,
+        )}
+      >
+        <Icon className="size-3.5" aria-hidden="true" />
+        {config.label}
+      </span>
     </div>
   )
 }

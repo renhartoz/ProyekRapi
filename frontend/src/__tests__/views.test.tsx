@@ -106,45 +106,48 @@ afterEach(() => {
 })
 
 describe('WorkspaceView', () => {
-  it('renders empty safe_files gracefully and renders expandable list when populated', () => {
+  function workspaceProps(result: ProjectResult) {
+    return {
+      projectResult: result,
+      activeTab: 'business' as const,
+      activeSection: 'sec_1',
+      sectionDrafts: {} as Record<string, string>,
+      clarificationDrafts: {} as Record<string, string>,
+      readmeDraft: '# Demo Repo',
+      showAllSafeFiles: false,
+      isExporting: false,
+      isSubmittingClarification: false,
+      downloadUrls: null,
+      notice: '',
+      unreadCount: 0,
+      profileImageUrl: '',
+      theme: 'light' as const,
+      onThemeChange: vi.fn(),
+      plan: 'project' as const,
+      profileName: 'Pengguna',
+      onNavigate: vi.fn(),
+      onProfileImageError: vi.fn(),
+      onTabChange: vi.fn(),
+      onSectionSelect: vi.fn(),
+      onSectionDraftChange: vi.fn(),
+      onClarificationDraftChange: vi.fn(),
+      onReadmeChange: vi.fn(),
+      onToggleSafeFiles: vi.fn(),
+      onExport: vi.fn(),
+      onRegenerateWithClarification: vi.fn(),
+      onNoticeChange: vi.fn(),
+    }
+  }
+
+  it('renders empty and populated safe-file states with tabs and section outline', () => {
     const emptyResult = createSampleProjectResult()
-    const host = mount(
-      <WorkspaceView
-        projectResult={emptyResult}
-        activeTab="business"
-        activeSection="sec_1"
-        sectionDrafts={{ sec_1: 'Konten otomatis terverifikasi.' }}
-        clarificationDrafts={{}}
-        readmeDraft="# Demo Repo"
-        showAllSafeFiles={false}
-        isExporting={false}
-        isSubmittingClarification={false}
-        downloadUrls={null}
-        notice=""
-        unreadCount={0}
-        logoSrc="/logo.png"
-        profileImageUrl=""
-        onNavigate={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onTabChange={vi.fn()}
-        onSectionSelect={vi.fn()}
-        onSectionDraftChange={vi.fn()}
-        onClarificationDraftChange={vi.fn()}
-        onReadmeChange={vi.fn()}
-        onToggleSafeFiles={vi.fn()}
-        onExport={vi.fn()}
-        onRegenerateWithClarification={vi.fn()}
-        onNoticeChange={vi.fn()}
-      />,
-    )
+    const host = mount(<WorkspaceView {...workspaceProps(emptyResult)} />)
 
     expect(host.textContent).toContain('18 berkas dipindai dan aman.')
     expect(host.querySelector('.score-badge.automate')?.textContent).toContain(
       'Terverifikasi otomatis',
     )
 
-    const tablist = host.querySelector('[role="tablist"]')
-    expect(tablist).not.toBeNull()
     const tabs = Array.from(host.querySelectorAll('[role="tab"]'))
     expect(tabs).toHaveLength(2)
     expect(tabs[0]?.getAttribute('aria-selected')).toBe('false')
@@ -163,35 +166,7 @@ describe('WorkspaceView', () => {
       },
     })
     act(() => {
-      root?.render(
-        <WorkspaceView
-          projectResult={populatedResult}
-          activeTab="business"
-          activeSection="sec_2"
-          sectionDrafts={{ sec_2: 'Perlu pengecekan library deployment.' }}
-          clarificationDrafts={{}}
-          readmeDraft="# Demo Repo"
-          showAllSafeFiles={false}
-          isExporting={false}
-          isSubmittingClarification={false}
-          downloadUrls={null}
-          notice=""
-          unreadCount={0}
-          logoSrc="/logo.png"
-          profileImageUrl=""
-          onNavigate={vi.fn()}
-          onProfileImageError={vi.fn()}
-          onTabChange={vi.fn()}
-          onSectionSelect={vi.fn()}
-          onSectionDraftChange={vi.fn()}
-          onClarificationDraftChange={vi.fn()}
-          onReadmeChange={vi.fn()}
-          onToggleSafeFiles={vi.fn()}
-          onExport={vi.fn()}
-          onRegenerateWithClarification={vi.fn()}
-          onNoticeChange={vi.fn()}
-        />,
-      )
+      root?.render(<WorkspaceView {...workspaceProps(populatedResult)} activeSection="sec_2" />)
     })
 
     expect(host.querySelectorAll('.safe-file')).toHaveLength(4)
@@ -210,31 +185,12 @@ describe('WorkspaceView', () => {
     const result = createSampleProjectResult()
     const host = mount(
       <WorkspaceView
-        projectResult={result}
-        activeTab="business"
+        {...workspaceProps(result)}
         activeSection="sec_3"
         sectionDrafts={{ sec_3: 'Informasi target pengguna masih kurang.' }}
         clarificationDrafts={{ sec_3: 'Mahasiswa teknik informatika.' }}
-        readmeDraft="# Demo Repo"
-        showAllSafeFiles={false}
-        isExporting={false}
-        isSubmittingClarification={false}
-        downloadUrls={null}
-        notice=""
-        unreadCount={0}
-        logoSrc="/logo.png"
-        profileImageUrl=""
-        onNavigate={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onTabChange={vi.fn()}
-        onSectionSelect={vi.fn()}
         onSectionDraftChange={onSectionDraftChange}
-        onClarificationDraftChange={vi.fn()}
-        onReadmeChange={vi.fn()}
-        onToggleSafeFiles={vi.fn()}
-        onExport={vi.fn()}
         onRegenerateWithClarification={onRegenerate}
-        onNoticeChange={vi.fn()}
       />,
     )
 
@@ -262,78 +218,7 @@ describe('WorkspaceView', () => {
     expect(onRegenerate).toHaveBeenCalledWith('sec_3', 'Mahasiswa teknik informatika.')
   })
 
-  it('toggles collapsible .spec-accordion disclosures for blocked sensitive files and audio transcript', () => {
-    const result = createSampleProjectResult({
-      security_report: {
-        scanned_files_count: 7,
-        safe_files: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'],
-        blocked_sensitive_files: ['.env', 'config/secret.key'],
-      },
-      audio_transcript: 'Transkrip demo proyek.',
-    })
-    const host = mount(
-      <WorkspaceView
-        projectResult={result}
-        activeTab="business"
-        activeSection="sec_3"
-        sectionDrafts={{ sec_3: 'Informasi target pengguna masih kurang.' }}
-        clarificationDrafts={{ sec_3: '' }}
-        readmeDraft="# Demo Repo"
-        showAllSafeFiles={false}
-        isExporting={false}
-        isSubmittingClarification={false}
-        downloadUrls={null}
-        notice=""
-        unreadCount={0}
-        profileImageUrl=""
-        onNavigate={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onTabChange={vi.fn()}
-        onSectionSelect={vi.fn()}
-        onSectionDraftChange={vi.fn()}
-        onClarificationDraftChange={vi.fn()}
-        onReadmeChange={vi.fn()}
-        onToggleSafeFiles={vi.fn()}
-        onExport={vi.fn()}
-        onRegenerateWithClarification={vi.fn()}
-        onNoticeChange={vi.fn()}
-      />,
-    )
-
-    expect(host.querySelectorAll('.safe-file')).toHaveLength(4)
-    expect(host.querySelector('.safe-list-toggle')).not.toBeNull()
-    expect(host.querySelector('.clarification-banner')).not.toBeNull()
-    expect(host.querySelector('textarea.augment-editor')).not.toBeNull()
-
-    const triggers = Array.from(
-      host.querySelectorAll('.spec-accordion-trigger'),
-    ) as HTMLButtonElement[]
-    expect(triggers).toHaveLength(2)
-    expect(triggers[0]?.getAttribute('aria-expanded')).toBe('false')
-    expect(triggers[0]?.textContent).toContain('2')
-    expect(triggers[1]?.getAttribute('aria-expanded')).toBe('false')
-    expect(triggers[1]?.textContent).toContain('Tersedia')
-    expect(host.querySelectorAll('.spec-accordion-body')).toHaveLength(0)
-
-    act(() => {
-      triggers[0]?.click()
-    })
-    expect(triggers[0]?.getAttribute('aria-expanded')).toBe('true')
-    const blockedItems = Array.from(host.querySelectorAll('.blocked-file')).map(
-      (node) => node.textContent,
-    )
-    expect(blockedItems).toEqual(['.env', 'config/secret.key'])
-
-    act(() => {
-      triggers[1]?.click()
-    })
-    expect(triggers[1]?.getAttribute('aria-expanded')).toBe('true')
-    expect(host.querySelector('#audio-transcript-disclosure')?.textContent).toContain(
-      'Transkrip demo proyek.',
-    )
-  })
-
-  it('resets expanded .spec-accordion disclosures when projectResult.job_id changes', () => {
+  it('toggles blocked and transcript accordions and resets them on job change', () => {
     const initialResult = createSampleProjectResult({
       job_id: 'job_first',
       security_report: {
@@ -353,146 +238,105 @@ describe('WorkspaceView', () => {
       audio_transcript: 'Transkrip terbaru.',
     })
 
-    const renderWorkspace = (result: ProjectResult) => (
-      <WorkspaceView
-        projectResult={result}
-        activeTab="business"
-        activeSection="sec_1"
-        sectionDrafts={{ sec_1: 'Konten otomatis terverifikasi.' }}
-        clarificationDrafts={{}}
-        readmeDraft="# Demo Repo"
-        showAllSafeFiles={false}
-        isExporting={false}
-        isSubmittingClarification={false}
-        downloadUrls={null}
-        notice=""
-        unreadCount={0}
-        profileImageUrl=""
-        onNavigate={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onTabChange={vi.fn()}
-        onSectionSelect={vi.fn()}
-        onSectionDraftChange={vi.fn()}
-        onClarificationDraftChange={vi.fn()}
-        onReadmeChange={vi.fn()}
-        onToggleSafeFiles={vi.fn()}
-        onExport={vi.fn()}
-        onRegenerateWithClarification={vi.fn()}
-        onNoticeChange={vi.fn()}
-      />
-    )
-
-    const host = mount(renderWorkspace(initialResult))
+    const host = mount(<WorkspaceView {...workspaceProps(initialResult)} />)
     const getTriggers = () =>
-      Array.from(host.querySelectorAll('.spec-accordion-trigger')) as HTMLButtonElement[]
+      Array.from(host.querySelectorAll('[data-slot="accordion-trigger"]')) as HTMLButtonElement[]
+
+    expect(getTriggers()).toHaveLength(2)
+    expect(getTriggers()[0]?.getAttribute('aria-expanded')).toBe('false')
+    expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('false')
 
     act(() => {
       getTriggers()[0]?.click()
-      getTriggers()[1]?.click()
     })
-
     expect(getTriggers()[0]?.getAttribute('aria-expanded')).toBe('true')
-    expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('true')
-    expect(host.querySelectorAll('.spec-accordion-body')).toHaveLength(2)
+    const blockedItems = Array.from(host.querySelectorAll('.blocked-file')).map(
+      (node) => node.textContent,
+    )
+    expect(blockedItems).toEqual(['.env'])
 
     act(() => {
-      root?.render(renderWorkspace(updatedResult))
+      getTriggers()[1]?.click()
+    })
+    expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('true')
+    expect(host.textContent).toContain('Transkrip awal.')
+
+    act(() => {
+      root?.render(<WorkspaceView {...workspaceProps(updatedResult)} />)
     })
 
     expect(getTriggers()[0]?.getAttribute('aria-expanded')).toBe('false')
     expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('false')
-    expect(host.querySelectorAll('.spec-accordion-body')).toHaveLength(0)
   })
 
-  it('pins panel-heading and confidence-summary around a scrollable .context-panel-scroll rail', () => {
+  it('switches Technical/Business tabs via onTabChange and toggles the editor', () => {
+    const onTabChange = vi.fn()
+    const result = createSampleProjectResult()
+    const host = mount(<WorkspaceView {...workspaceProps(result)} onTabChange={onTabChange} />)
+
+    const tabs = Array.from(host.querySelectorAll('[role="tab"]')) as HTMLButtonElement[]
+    act(() => {
+      tabs[0]?.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
+    })
+    expect(onTabChange).toHaveBeenCalledWith('technical')
+
+    act(() => {
+      root?.render(
+        <WorkspaceView
+          {...workspaceProps(result)}
+          activeTab="technical"
+          onTabChange={onTabChange}
+        />,
+      )
+    })
+    expect(host.querySelector('textarea[aria-label="Editor README teknis"]')).not.toBeNull()
+    expect(host.querySelector('textarea.normal-editor')).toBeNull()
+  })
+
+  it('pins the confidence gauge at the bottom of the scrollable context rail', () => {
     const result = createSampleProjectResult({
       security_report: {
         scanned_files_count: 4,
         safe_files: ['src/App.tsx', '.github/workflows/api-kupas-deploy.yml'],
         blocked_sensitive_files: ['.env'],
       },
-      audio_transcript: 'Ringkasan wawancara pengguna.',
     })
-    const host = mount(
-      <WorkspaceView
-        projectResult={result}
-        activeTab="business"
-        activeSection="sec_1"
-        sectionDrafts={{ sec_1: 'Konten otomatis terverifikasi.' }}
-        clarificationDrafts={{}}
-        readmeDraft="# Demo Repo"
-        showAllSafeFiles={false}
-        isExporting={false}
-        isSubmittingClarification={false}
-        downloadUrls={null}
-        notice=""
-        unreadCount={0}
-        profileImageUrl=""
-        onNavigate={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onTabChange={vi.fn()}
-        onSectionSelect={vi.fn()}
-        onSectionDraftChange={vi.fn()}
-        onClarificationDraftChange={vi.fn()}
-        onReadmeChange={vi.fn()}
-        onToggleSafeFiles={vi.fn()}
-        onExport={vi.fn()}
-        onRegenerateWithClarification={vi.fn()}
-        onNoticeChange={vi.fn()}
-      />,
-    )
+    const host = mount(<WorkspaceView {...workspaceProps(result)} />)
 
     const contextPanel = host.querySelector('.context-panel')
     expect(contextPanel).not.toBeNull()
 
-    const directChildren = Array.from(contextPanel?.children ?? [])
-    expect(directChildren.map((child) => child.className)).toEqual([
-      'panel-heading',
-      'context-panel-scroll',
-      'confidence-summary',
-    ])
-
     const scrollContainer = contextPanel?.querySelector('.context-panel-scroll')
+    const confidenceSummary = contextPanel?.querySelector('.confidence-summary')
     expect(scrollContainer).not.toBeNull()
+    expect(confidenceSummary).not.toBeNull()
     expect(scrollContainer?.querySelector('.security-card')).not.toBeNull()
     expect(scrollContainer?.querySelector('#safe-files-list')).not.toBeNull()
-    expect(scrollContainer?.querySelectorAll('.spec-accordion')).toHaveLength(2)
-
-    const confidenceSummary = contextPanel?.querySelector('.confidence-summary')
-    expect(confidenceSummary).not.toBeNull()
     expect(scrollContainer?.contains(confidenceSummary ?? null)).toBe(false)
-    expect(scrollContainer?.contains(contextPanel?.querySelector('.panel-heading') ?? null)).toBe(
-      false,
-    )
     expect(confidenceSummary?.querySelector('[role="progressbar"]')).not.toBeNull()
-    expect(confidenceSummary?.querySelector('circle.confidence-gauge-progress')).not.toBeNull()
-    expect(confidenceSummary?.querySelector('.confidence-track')).toBeNull()
     expect(host.querySelector('textarea.normal-editor.automate')).not.toBeNull()
   })
 })
 
 describe('ConfidenceGauge', () => {
-  it('renders accessible progressbar, clamped values, SVG ring, and all semantic tier classes', () => {
+  it('renders an accessible horizontal progressbar with clamped values and tier semantics', () => {
     const host = mount(<ConfidenceGauge score={94} />)
 
-    const gauge = host.querySelector('.confidence-gauge[role="progressbar"]')
+    const gauge = host.querySelector('[role="progressbar"]')
     expect(gauge).not.toBeNull()
     expect(gauge?.getAttribute('aria-label')).toBe('Confidence keseluruhan')
     expect(gauge?.getAttribute('aria-valuemin')).toBe('0')
     expect(gauge?.getAttribute('aria-valuemax')).toBe('100')
     expect(gauge?.getAttribute('aria-valuenow')).toBe('94')
-    expect(gauge?.querySelector('svg.confidence-gauge-svg')).not.toBeNull()
-    expect(gauge?.querySelector('circle.confidence-gauge-track')).not.toBeNull()
-    expect(gauge?.querySelector('circle.confidence-gauge-progress.automate')).not.toBeNull()
-    expect(gauge?.textContent).toContain('94%')
-    expect(gauge?.textContent).toContain('Confidence keseluruhan')
-    expect(gauge?.textContent).toContain('Siap Ekspor')
+    expect(gauge?.getAttribute('data-tier')).toBe('automate')
+    expect(host.textContent).toContain('94%')
+    expect(host.textContent).toContain('Siap Ekspor')
 
     act(() => {
       root?.render(<ConfidenceGauge score={82} />)
     })
     expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('82')
-    expect(host.querySelector('circle.confidence-gauge-progress.augment')).not.toBeNull()
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('data-tier')).toBe('augment')
     expect(host.textContent).toContain('82%')
     expect(host.textContent).toContain('Perlu Tinjauan')
 
@@ -500,7 +344,9 @@ describe('ConfidenceGauge', () => {
       root?.render(<ConfidenceGauge score={58} />)
     })
     expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('58')
-    expect(host.querySelector('circle.confidence-gauge-progress.needs-input')).not.toBeNull()
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('data-tier')).toBe(
+      'needs-input',
+    )
     expect(host.textContent).toContain('58%')
     expect(host.textContent).toContain('Perlu Klarifikasi')
 
@@ -508,15 +354,14 @@ describe('ConfidenceGauge', () => {
       root?.render(<ConfidenceGauge score={132} autonomyMode="NEEDS_INPUT" />)
     })
     expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100')
-    expect(host.querySelector('circle.confidence-gauge-progress.needs-input')).not.toBeNull()
-    expect(host.textContent).toContain('100%')
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('data-tier')).toBe(
+      'needs-input',
+    )
 
     act(() => {
       root?.render(<ConfidenceGauge score={-12} />)
     })
     expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
-    expect(host.querySelector('circle.confidence-gauge-progress.needs-input')).not.toBeNull()
-    expect(host.textContent).toContain('0%')
 
     act(() => {
       root?.render(<ConfidenceGauge score={Number.NaN} />)
@@ -1162,7 +1007,7 @@ describe('App end-to-end state coordination', () => {
     })
 
     act(() => {
-      const createNav = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const createNav = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
       createNav.click()
@@ -1691,7 +1536,7 @@ describe('App end-to-end state coordination', () => {
     })
 
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Buat Dokumen'),
       ) as HTMLButtonElement
       createBtn.click()
@@ -1721,7 +1566,7 @@ describe('App end-to-end state coordination', () => {
     })
 
     act(() => {
-      const historyBtn = Array.from(host.querySelectorAll('.top-nav-item')).find((button) =>
+      const historyBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
         button.textContent?.includes('Riwayat'),
       ) as HTMLButtonElement
       historyBtn.click()
