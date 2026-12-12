@@ -51,6 +51,7 @@ def test_settings_production_foundation_defaults() -> None:
     assert settings.upstash_redis_rest_url == ""
     assert settings.r2_bucket == ""
     assert settings.sentry_dsn == ""
+    assert settings.sentry_traces_sample_rate == 0.1
     assert settings.rate_limit_enabled is True
     assert settings.storage_configured is False
     assert settings.missing_config_fields()
@@ -73,6 +74,7 @@ def _production_settings_kwargs() -> dict[str, str]:
         "r2_endpoint": "https://r2.example.com",
         "groq_api_key": "gsk_test_key",
         "export_storage": "r2",
+        "cors_origins": "https://app.example.com",
     }
 
 
@@ -121,6 +123,15 @@ def test_validate_required_raises_when_export_storage_is_not_r2_in_production() 
         with pytest.raises(RuntimeError) as exc_info:
             Settings(_env_file=None, **kwargs).validate_required()
         assert "export_storage (must be 'r2')" in str(exc_info.value)
+
+
+def test_validate_required_rejects_empty_or_localhost_cors_in_production() -> None:
+    for origins in ("", "http://localhost:3000", "https://app.example.com,http://localhost:3000"):
+        kwargs = _production_settings_kwargs()
+        kwargs["cors_origins"] = origins
+        with pytest.raises(RuntimeError) as exc_info:
+            Settings(_env_file=None, **kwargs).validate_required()
+        assert "cors_origins (must list production origins)" in str(exc_info.value)
 
 
 def test_validate_required_requires_gemini_api_key_when_embedding_provider_is_gemini() -> None:

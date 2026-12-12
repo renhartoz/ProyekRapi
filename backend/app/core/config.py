@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     r2_endpoint: str = ""
 
     sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.1
     rate_limit_enabled: bool = True
     monthly_project_limit: int = 20
     monthly_export_limit: int = 100
@@ -91,6 +92,9 @@ class Settings(BaseSettings):
             problems.append("auth_mode (must be 'clerk')")
         if self.export_storage != "r2":
             problems.append("export_storage (must be 'r2')")
+        cors_origins = self.cors_origins_list
+        if not cors_origins or "http://localhost:3000" in cors_origins:
+            problems.append("cors_origins (must list production origins)")
         return problems
 
     def validate_required(self) -> None:

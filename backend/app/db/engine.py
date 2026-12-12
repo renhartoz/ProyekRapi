@@ -1,3 +1,5 @@
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -7,10 +9,36 @@ from sqlalchemy.ext.asyncio import (
 
 from app.core.config import Settings
 
+_ASYNC_SSL_MODES = {
+    "allow": "allow",
+    "disable": "disable",
+    "prefer": "prefer",
+    "require": "require",
+    "verify-ca": "verify-ca",
+    "verify-full": "verify-full",
+}
+
+
+def _translate_ssl_params(url: str) -> str:
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    translated: list[tuple[str, str]] = []
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key == "sslmode":
+            translated.append(("ssl", _ASYNC_SSL_MODES.get(value.lower(), value)))
+        else:
+            translated.append((key, value))
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(translated), parts.fragment)
+    )
+
 
 def _normalize_async_url(url: str) -> str:
+    if url.startswith("postgresql+asyncpg://"):
+        return _translate_ssl_params(url)
     if url.startswith("postgresql://"):
-        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        return _translate_ssl_params(url.replace("postgresql://", "postgresql+asyncpg://", 1))
     if url.startswith("sqlite://"):
         return url.replace("sqlite://", "sqlite+aiosqlite://", 1)
     return url

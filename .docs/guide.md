@@ -184,10 +184,15 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 
 | Variabel | Nilai Lokal | Keterangan |
 | ----- | ----- | ----- |
-| `ENVIRONMENT` | `development` | `development`, `test`, atau `production`. Pada `production`, backend gagal menyala (*fail-fast*) bila ada kunci wajib yang kosong atau `AUTH_MODE` bukan `clerk`. |
+| `ENVIRONMENT` | `development` | `development`, `test`, atau `production`. Pada `production`, backend gagal menyala (*fail-fast*) bila ada kunci wajib yang kosong, `AUTH_MODE` bukan `clerk`, `EXPORT_STORAGE` bukan `r2`, atau `CORS_ORIGINS` kosong/`http://localhost:3000`. |
 | `AUTH_MODE` | `dev` | `dev` untuk melewati autentikasi Clerk di lokal, `clerk` untuk produksi. |
+| `DATABASE_URL` | *(kosong)* | URL Neon untuk runtime: `postgresql+asyncpg://user:pass@host/db?ssl=require`. asyncpg memakai parameter `ssl`, bukan `sslmode`; backend menerjemahkan `sslmode` lama ke `ssl` dan mempertahankan parameter query lain. |
+| `DATABASE_DIRECT_URL` | *(kosong)* | URL Neon langsung (non-pooled) untuk `alembic upgrade head`: `postgresql://user:pass@host/db?sslmode=require`. Alembic memakai driver sinkron psycopg 3. |
 | `EXPORT_STORAGE` | `local` | `local`, `r2`, atau `vercel_blob`. Mode `r2` memakai kunci `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, dan `R2_ENDPOINT`; mode `local` menyimpan ke `EXPORT_DIR` per direktori pengguna. Pada `ENVIRONMENT=production`, wajib `r2` — mode `local` dan `vercel_blob` membuat backend gagal menyala (*fail-fast*). |
 | `SENTRY_DSN` | *(kosong)* | DSN Sentry opsional. Saat kosong, backend dan frontend tidak menginisialisasi Sentry. |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | Sampel performance Sentry (0.0–1.0). |
+
+**Rate limit & kuota:** `POST /api/v1/projects/generate` dibatasi 10 request/60 detik per pengguna dan `POST /api/v1/projects/export` 20 request/60 detik per pengguna. Setelah generate/export sukses, pemakaian kuota bulanan (free: 3 proyek/10 ekspor; pro: `MONTHLY_PROJECT_LIMIT`/`MONTHLY_EXPORT_LIMIT`; project_pack: 1 proyek/3 ekspor) dicatat. Melebihi bucket atau kuota mengembalikan `429 RATE_LIMIT_EXCEEDED`. Di dev/test tanpa `RATE_LIMIT_ENABLED=true` dan Upstash, rate limit dilewati.
 
 **Health check (`GET /api/v1/health`):** Mengembalikan status proses tanpa menghubungi layanan eksternal.
 

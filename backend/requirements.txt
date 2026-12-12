@@ -61,6 +61,7 @@ certifi==2026.11.20
     #   kubernetes
     #   langchain-core
     #   requests
+    #   sentry-sdk
 cffi==2.1.1
     # via
     #   brotlicffi
@@ -270,6 +271,10 @@ protobuf==7.37.0
     #   googleapis-common-protos
     #   onnxruntime
     #   opentelemetry-proto
+psycopg==3.3.10
+    # via proyekrapi-backend
+psycopg-binary==3.3.10 ; implementation_name != 'pypy'
+    # via psycopg
 pybase64==1.5.2
     # via chromadb
 pycparser==3.12 ; implementation_name != 'PyPy'
@@ -361,6 +366,8 @@ rpds-py==2026.9.1
 ruff==0.17.6
 s3transfer==0.19.3
     # via boto3
+sentry-sdk==3.1.0
+    # via proyekrapi-backend
 shellingham==1.5.4
     # via typer
 six==1.17.0
@@ -424,6 +431,7 @@ typing-extensions==4.16.0
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions
+    #   psycopg
     #   pydantic
     #   pydantic-core
     #   pydantic-settings
@@ -438,11 +446,14 @@ typing-inspection==0.4.5
     #   mcp
     #   pydantic
     #   pydantic-settings
+tzdata==2026.6 ; sys_platform == 'win32'
+    # via psycopg
 urllib3==2.8.0
     # via
     #   botocore
     #   kubernetes
     #   requests
+    #   sentry-sdk
 uuid-utils==0.20.0
     # via
     #   langchain-core

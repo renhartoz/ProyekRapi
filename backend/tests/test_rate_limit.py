@@ -73,6 +73,18 @@ async def test_check_allows_when_disabled() -> None:
 
 
 @pytest.mark.asyncio
+async def test_check_allows_outside_production_when_redis_is_unconfigured() -> None:
+    limiter = RateLimiter(
+        Settings(_env_file=None, environment="development", rate_limit_enabled=True)
+    )
+    result = await limiter.check("user_1", "generate", limit=5, window_seconds=60)
+
+    assert result.allowed is True
+    assert result.remaining == 5
+    assert result.reset_at > datetime.now(UTC)
+
+
+@pytest.mark.asyncio
 async def test_burst_over_limit_is_not_allowed() -> None:
     fake = _FixedWindowUpstash(window_seconds=60)
     limiter = RateLimiter(_settings(), transport=httpx.MockTransport(fake.handle))

@@ -31,7 +31,7 @@ def _init_sentry(settings: Settings) -> None:
     sentry_sdk.init(
         dsn=settings.sentry_dsn,
         environment=settings.environment,
-        traces_sample_rate=1.0,
+        traces_sample_rate=settings.sentry_traces_sample_rate,
         integrations=[FastApiIntegration()],
         before_send_span=_drop_health_spans,
     )

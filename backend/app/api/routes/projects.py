@@ -5,6 +5,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 
+from app.api.deps import (
+    enforce_export_rate_limit,
+    enforce_generate_rate_limit,
+    get_entitlements,
+    require_export_quota,
+    require_project_quota,
+)
 from app.core.auth import CurrentUser, get_current_user
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
@@ -14,6 +21,7 @@ from app.schemas.project import (
     GenerateProjectResponse,
     TemplateType,
 )
+from app.services.entitlements import EntitlementService
 from app.services.pipeline import ProjectPipeline
 from app.services.storage import ExportStorage
 
@@ -27,7 +35,10 @@ router = APIRouter()
 @router.post("/projects/generate")
 async def generate_project(
     request: Request,
-    _current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    _rate_limit: Annotated[None, Depends(enforce_generate_rate_limit)],
+    _quota: Annotated[None, Depends(require_project_quota)],
+    entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
     repo_url: Annotated[str, Form()],
     template_type: Annotated[TemplateType, Form()],
     text_notes: Annotated[str | None, Form()] = None,
@@ -54,7 +65,7 @@ async def generate_project(
             audio_filename = audio_file.filename
             audio_bytes = raw_audio
 
-    return await pipeline.generate(
+    response = await pipeline.generate(
         repo_url=repo_url,
         template_type=template_type,
         audio_filename=audio_filename,
@@ -62,16 +73,22 @@ async def generate_project(
         text_notes=text_notes,
         allowed_folders=allowed_folders,
     )
+    await entitlements.consume_project(current_user)
+    return response
 
 
 @router.post("/projects/export")
 async def export_project(
     request: Request,
     payload: ExportProjectRequest,
-    _current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    _rate_limit: Annotated[None, Depends(enforce_export_rate_limit)],
+    _quota: Annotated[None, Depends(require_export_quota)],
+    entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
 ) -> ExportProjectResponse:
     export_storage: ExportStorage = request.app.state.export_storage
-    download_urls = await export_storage.publish(payload, _current_user)
+    download_urls = await export_storage.publish(payload, current_user)
+    await entitlements.consume_export(current_user)
     return ExportProjectResponse(download_urls=download_urls)
 
 

@@ -50,8 +50,13 @@ Environment values:
 
 | Variable | Project | Notes |
 | ----- | ----- | ----- |
-| `DATABASE_URL` | Backend | Pooled, `postgresql+asyncpg://user:pass@host/db?sslmode=require` |
-| `DATABASE_DIRECT_URL` | Backend | Direct, non-pooled; used by `alembic upgrade head` |
+| `DATABASE_URL` | Backend | Pooled, `postgresql+asyncpg://user:pass@host/db?ssl=require` (asyncpg uses `ssl`, not `sslmode`) |
+| `DATABASE_DIRECT_URL` | Backend | Direct, non-pooled; `postgresql://user:pass@host/db?sslmode=require`; used by `alembic upgrade head` |
+
+The runtime engine translates a legacy `sslmode` query parameter to asyncpg's `ssl`
+parameter (`require`, `disable`, `prefer`, `verify-ca`, `verify-full`) and preserves all
+other query parameters. Use `ssl=require` for new Neon configuration. Alembic uses
+psycopg 3, which accepts `sslmode` directly.
 
 **pgvector (Phase 2 note):** Phase 1 uses local/ONNX embeddings
 (`EMBEDDING_PROVIDER=chroma_onnx`) or Gemini embeddings, and does not create vector
@@ -107,21 +112,29 @@ Environment values:
 | `RATE_LIMIT_ENABLED` | Backend | `true` |
 
 The `RateLimiter` issues an atomic `INCR`/`EXPIRE NX`/`PTTL` pipeline per
-`rate:{user_id}:{bucket}` key. In production, a Redis failure raises `503
-RATE_LIMITER_UNAVAILABLE` (limits are never silently disabled); burst traffic past the
-per-bucket limit returns `429 RATE_LIMIT_EXCEEDED`.
+`rate:{user_id}:{bucket}` key. The live routes enforce a per-user `generate` bucket of
+**10 requests per 60 seconds** and an `export` bucket of **20 requests per 60 seconds**.
+After a successful generation/export, the route records a usage event for the user's
+monthly plan quota (free: 3 projects / 10 exports; pro: configurable
+`MONTHLY_PROJECT_LIMIT` / `MONTHLY_EXPORT_LIMIT`; project_pack: 1 project / 3 exports).
+In production, a Redis failure raises `503 RATE_LIMITER_UNAVAILABLE` (limits are never
+silently disabled); burst traffic past a bucket or an exhausted quota returns
+`429 RATE_LIMIT_EXCEEDED`. Outside production, rate limiting is bypassed when
+`RATE_LIMIT_ENABLED=false` or no Upstash URL/token is configured.
 
 ### 1.5 Sentry (observability, optional)
 
 | Variable | Project | Notes |
 | ----- | ----- | ----- |
 | `SENTRY_DSN` | Backend | Optional; empty disables Sentry |
+| `SENTRY_TRACES_SAMPLE_RATE` | Backend | Trace sample rate, default `0.1` |
 | `VITE_SENTRY_DSN` | Frontend | Optional; empty disables Sentry |
 
 When empty, neither backend nor frontend initializes Sentry. When set, backend request
 spans for `/`, `/api/v1/health`, and `/api/v1/health/vector` are dropped, and
 exceptions are redacted before they are reported (no tokens, API keys, audio, or
-repository contents leak).
+repository contents leak). `SENTRY_TRACES_SAMPLE_RATE` controls performance sampling
+without changing the default error-reporting behavior.
 
 ### 1.6 Xendit (billing — Phase 4, reserved)
 
@@ -183,8 +196,8 @@ The backend also sends its own `Content-Security-Policy` header via
 | ----- | ----- | ----- | ----- |
 | `ENVIRONMENT` | `production` | `development` | `test` or `production` |
 | `AUTH_MODE` | `clerk` | `dev` | `dev` bypasses Clerk locally |
-| `DATABASE_URL` | yes | `""` | Neon pooled asyncpg URL |
-| `DATABASE_DIRECT_URL` | yes (migrations) | `""` | Neon direct URL |
+| `DATABASE_URL` | yes | `""` | Neon pooled asyncpg URL with `?ssl=require` |
+| `DATABASE_DIRECT_URL` | yes (migrations) | `""` | Neon direct URL (psycopg 3, `?sslmode=require`) |
 | `CLERK_ISSUER` | yes | `""` | Clerk issuer |
 | `CLERK_JWKS_URL` | yes | `""` | Clerk JWKS endpoint |
 | `CLERK_AUTHORIZED_PARTIES` | yes | `""` | comma-separated `azp` |
@@ -200,6 +213,7 @@ The backend also sends its own `Content-Security-Policy` header via
 | `R2_ENDPOINT` | yes | `""` | S3-compatible endpoint |
 | `EXPORT_STORAGE` | `r2` | `local` | `r2` required in prod |
 | `SENTRY_DSN` | no | `""` | optional |
+| `SENTRY_TRACES_SAMPLE_RATE` | no | `0.1` | Sentry performance sample rate |
 | `GROQ_API_KEY` | yes | `""` | GroqCloud key |
 | `GITHUB_TOKEN` | no | `""` | PAT for private repos / rate limits |
 | `EMBEDDING_PROVIDER` | no | `chroma_onnx` | `chroma_onnx` or `gemini` |
@@ -210,7 +224,7 @@ The backend also sends its own `Content-Security-Policy` header via
 | `GROQ_GUARDRAIL_MODEL` | no | `openai/gpt-oss-20b` | |
 | `GROQ_STT_MODEL` | no | `whisper-large-v3-turbo` | |
 | `BASE_URL` | no | `http://localhost:8000` | backend public URL |
-| `CORS_ORIGINS` | yes | `http://localhost:3000` | comma-separated frontend origins |
+| `CORS_ORIGINS` | yes | `http://localhost:3000` | production must list a non-localhost origin; empty or `http://localhost:3000` fails fast |
 | `CORS_ORIGIN_REGEX` | no | `""` | optional preview regex |
 | `EXPORT_DIR` | no | `data/exports` | local-storage root only |
 | `BLOB_READ_WRITE_TOKEN` | no | `""` | Vercel Blob migration path |
@@ -237,8 +251,8 @@ The backend also sends its own `Content-Security-Policy` header via
 ### 4.1 Run migrations
 
 Run from `backend/` with the **direct** URL (the migration environment reads the process
-environment, not `.env`, and prefers `DATABASE_DIRECT_URL` over `DATABASE_URL`, syncing
-the asyncpg scheme to the sync driver):
+environment, not `.env`, and prefers `DATABASE_DIRECT_URL` over `DATABASE_URL`, switching
+the asyncpg scheme to the psycopg 3 sync driver):
 
 ```bash
 cd backend
@@ -298,9 +312,14 @@ Run against the live production URLs after deployment.
    - Download an artifact as user A, then request the same filename as user B ->
      `404 NOT_FOUND`. Downloads are scoped to the authenticated user's directory, so a
      foreign file simply does not exist for user B (this also avoids leaking existence).
-4. **429 burst behavior**
-   - Exceed the per-user rate-limit bucket for `/api/v1/projects/generate` -> `429`
-     `{"error_code":"RATE_LIMIT_EXCEEDED",...}`.
+4. **429 burst and quota behavior**
+   - `429` requires production Upstash Redis to be configured and reachable; in
+     dev/test with `RATE_LIMIT_ENABLED=false`, no Upstash URL/token, or no database the
+     limiter is bypassed.
+   - Exceed the per-user `generate` bucket (10 requests/60s) or `export` bucket
+     (20 requests/60s) -> `429 {"error_code":"RATE_LIMIT_EXCEEDED",...}`.
+   - Exhaust the authenticated user's plan quota (free: 3 projects / 10 exports) and
+     call the route again -> `429 RATE_LIMIT_EXCEEDED` before generation/export runs.
    - With `RATE_LIMIT_ENABLED=true` in production, a Redis outage must return `503
      RATE_LIMITER_UNAVAILABLE`, never silently allow.
 5. **Signed R2 URL expires**

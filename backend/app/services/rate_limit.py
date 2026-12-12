@@ -30,7 +30,13 @@ class RateLimiter:
         limit: int,
         window_seconds: int,
     ) -> RateLimitResult:
-        if not self.settings.rate_limit_enabled and self.settings.environment != "production":
+        unconfigured = (
+            not self.settings.upstash_redis_rest_url.strip()
+            or not self.settings.upstash_redis_rest_token.strip()
+        )
+        if self.settings.environment != "production" and (
+            not self.settings.rate_limit_enabled or unconfigured
+        ):
             return RateLimitResult(
                 allowed=True,
                 remaining=limit,
