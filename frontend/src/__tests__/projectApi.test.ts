@@ -1,5 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiClientError, exportProject, generateProject, isMockApi } from '../services/projectApi'
+import {
+  ApiClientError,
+  configureAuth,
+  createExport,
+  createProject,
+  exportProject,
+  generateProject,
+  getJob,
+  getProject,
+  isMockApi,
+  listProjects,
+  saveSectionDraft,
+} from '../services/projectApi'
 import type { ApiErrorCode } from '../types'
 
 function createValidProjectResponse(
@@ -434,5 +446,220 @@ describe('projectApi', () => {
         businessSections: [{ section_id: 'sec_1', title: 'Bab 1', content: 'Isi' }],
       }),
     ).rejects.toThrow()
+  })
+})
+
+describe('projectApi async flow', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    vi.resetModules()
+    configureAuth({ getToken: async () => null, onUnauthorized: () => {} })
+  })
+
+  it('creates a project with authorization and idempotency headers on 202', async () => {
+    configureAuth({ getToken: async () => 'clerk-token', onUnauthorized: () => {} })
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ job_id: 'job-1', project_id: 'project-1', status: 'QUEUED' }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await createProject(
+      {
+        repoUrl: ' https://github.com/user/repo ',
+        templateType: 'GEMASTIK',
+        textNotes: 'Catatan proyek',
+      },
+      ' idem-123 ',
+    )
+
+    expect(result).toEqual({ job_id: 'job-1', project_id: 'project-1', status: 'QUEUED' })
+
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('http://localhost:8000/api/v1/projects')
+    expect(requestInit.method).toBe('POST')
+    expect(requestInit.headers).toMatchObject({
+      'Content-Type': 'application/json',
+      'Idempotency-Key': 'idem-123',
+      Authorization: 'Bearer clerk-token',
+    })
+    expect(JSON.parse(String(requestInit.body))).toEqual({
+      repo_url: 'https://github.com/user/repo',
+      template_type: 'GEMASTIK',
+      text_notes: 'Catatan proyek',
+      allowed_folders: '',
+      metrics: null,
+    })
+  })
+
+  it('rejects createProject without an idempotency key before calling the backend', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(
+      createProject(
+        { repoUrl: 'https://github.com/user/repo', templateType: 'GEMASTIK', textNotes: 'Isi' },
+        '   ',
+      ),
+    ).rejects.toMatchObject({ status: 0, errorCode: 'INVALID_INPUT' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('parses job status and calls the unauthorized handler on 401', async () => {
+    const onUnauthorized = vi.fn()
+    configureAuth({ getToken: async () => 'clerk-token', onUnauthorized })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            job_id: 'job-1',
+            project_id: 'project-1',
+            status: 'RUNNING',
+            step: 'EMBEDDING',
+            progress: 40,
+            error_code: null,
+            message: null,
+            result_available: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error_code: 'UNAUTHORIZED', message: 'Sesi berakhir.' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(getJob('job-1')).resolves.toEqual({
+      job_id: 'job-1',
+      project_id: 'project-1',
+      status: 'RUNNING',
+      step: 'EMBEDDING',
+      progress: 40,
+      error_code: null,
+      message: null,
+      result_available: false,
+    })
+    await expect(getJob('job-2')).rejects.toMatchObject({ status: 401 })
+
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('http://localhost:8000/api/v1/jobs/job-1')
+    expect(requestInit.method).toBe('GET')
+    expect(requestInit.headers).toMatchObject({ Authorization: 'Bearer clerk-token' })
+    expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  })
+
+  it('parses project lists and project details', async () => {
+    const summary = {
+      id: 'project-1',
+      title: 'user/repo',
+      repo_url: 'https://github.com/user/repo',
+      template_type: 'GEMASTIK',
+      status: 'COMPLETED',
+      updated_at: '2026-12-12T10:00:00Z',
+    }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ items: [summary], total: 1 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            summary,
+            result: createValidProjectResponse(),
+            section_drafts: { sec_1: 'Draf' },
+            readme_draft: '# README',
+            metrics: null,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(listProjects(2)).resolves.toEqual({ items: [summary], total: 1 })
+    const detail = await getProject('project-1')
+
+    expect(detail.summary).toEqual(summary)
+    expect(detail.result.job_id).toBe('job_98765abc')
+    expect(detail.section_drafts).toEqual({ sec_1: 'Draf' })
+    expect(detail.readme_draft).toBe('# README')
+    expect(detail.metrics).toBeNull()
+
+    const [listUrl] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [detailUrl] = fetchMock.mock.calls[1] as [string, RequestInit]
+    expect(listUrl).toBe('http://localhost:8000/api/v1/projects?page=2')
+    expect(detailUrl).toBe('http://localhost:8000/api/v1/projects/project-1')
+  })
+
+  it('saves a section draft with version and maps 409 conflicts', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ section_id: 'sec_1', content: 'Isi baru', version: 3 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error_code: 'CONFLICT',
+            message: 'Draft version conflict. Reload the latest draft.',
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(saveSectionDraft('project-1', 'sec_1', 'Isi baru', 2)).resolves.toEqual({
+      section_id: 'sec_1',
+      content: 'Isi baru',
+      version: 3,
+    })
+
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('http://localhost:8000/api/v1/projects/project-1/sections/sec_1')
+    expect(requestInit.method).toBe('PATCH')
+    expect(JSON.parse(String(requestInit.body))).toEqual({ content: 'Isi baru', version: 2 })
+
+    await expect(saveSectionDraft('project-1', 'sec_1', 'Isi usang', 2)).rejects.toMatchObject({
+      status: 409,
+      errorCode: 'CONFLICT',
+      message: 'Draf sudah diperbarui di server. Muat ulang draf terbaru sebelum menyimpan.',
+    })
+  })
+
+  it('creates an export and returns validated download urls', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          download_urls: {
+            pdf_url: 'http://localhost:8000/api/v1/downloads/job-1_proposal.pdf',
+            readme_url: 'http://localhost:8000/api/v1/downloads/job-1_README.md',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(createExport('project-1')).resolves.toEqual({
+      pdf_url: 'http://localhost:8000/api/v1/downloads/job-1_proposal.pdf',
+      readme_url: 'http://localhost:8000/api/v1/downloads/job-1_README.md',
+    })
+
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('http://localhost:8000/api/v1/projects/project-1/exports')
+    expect(requestInit.method).toBe('POST')
   })
 })

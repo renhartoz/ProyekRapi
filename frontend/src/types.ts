@@ -28,6 +28,80 @@ export interface SecurityReport {
   blocked_sensitive_files: string[]
 }
 
+export type JobStatus = 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED'
+
+export type JobStep =
+  | 'QUEUED'
+  | 'SCANNING'
+  | 'FILTERING'
+  | 'TRANSCRIBING'
+  | 'EMBEDDING'
+  | 'RETRIEVING'
+  | 'GENERATING_README'
+  | 'GENERATING_SECTIONS'
+  | 'VERIFYING'
+  | 'PERSISTING'
+  | 'COMPLETED'
+  | 'FAILED'
+
+export interface JobStatusResponse {
+  job_id: string
+  project_id: string
+  status: JobStatus
+  step: JobStep
+  progress: number
+  error_code: string | null
+  message: string | null
+  result_available: boolean
+}
+
+export interface ProjectSummary {
+  id: string
+  title: string
+  repo_url: string
+  template_type: TemplateType
+  status: JobStatus
+  updated_at: string
+}
+
+export interface ProjectListResponse {
+  items: ProjectSummary[]
+  total: number
+}
+
+export interface ProjectDetail {
+  summary: ProjectSummary
+  result: ProjectResult
+  section_drafts: Record<string, string>
+  readme_draft: string
+  metrics: Record<string, unknown> | null
+}
+
+export interface CreateProjectInput {
+  repoUrl: string
+  templateType: TemplateType
+  textNotes: string
+  allowedFolders?: string
+  metrics?: Record<string, unknown> | null
+}
+
+export interface CreateProjectResult {
+  job_id: string
+  project_id: string
+  status: JobStatus
+}
+
+export interface SectionDraftResult {
+  section_id: string
+  content: string
+  version: number
+}
+
+export interface DownloadUrls {
+  pdf_url: string
+  readme_url: string
+}
+
 export interface ProjectResult {
   job_id: string
   status: string
@@ -64,10 +138,7 @@ export interface ExportProjectInput {
 }
 
 export interface ExportProjectResult {
-  download_urls: {
-    pdf_url: string
-    readme_url: string
-  }
+  download_urls: DownloadUrls
 }
 
 export type Page =

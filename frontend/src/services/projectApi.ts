@@ -1,10 +1,21 @@
 import { normalizeExportResult, normalizeProjectResult } from '../lib/projectHelpers'
 import mockResult from '../mocks/projectResult'
 import type {
+  CreateProjectInput,
+  CreateProjectResult,
+  DownloadUrls,
   ExportProjectInput,
   ExportProjectResult,
   GenerateProjectInput,
+  JobStatus,
+  JobStatusResponse,
+  JobStep,
+  ProjectDetail,
+  ProjectListResponse,
   ProjectResult,
+  ProjectSummary,
+  SectionDraftResult,
+  TemplateType,
 } from '../types'
 
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(
@@ -123,6 +134,240 @@ async function request(path: string, options: RequestInit): Promise<unknown> {
   }
 
   return result
+}
+
+const jobStatuses: readonly JobStatus[] = ['QUEUED', 'RUNNING', 'COMPLETED', 'FAILED']
+const jobSteps: readonly JobStep[] = [
+  'QUEUED',
+  'SCANNING',
+  'FILTERING',
+  'TRANSCRIBING',
+  'EMBEDDING',
+  'RETRIEVING',
+  'GENERATING_README',
+  'GENERATING_SECTIONS',
+  'VERIFYING',
+  'PERSISTING',
+  'COMPLETED',
+  'FAILED',
+]
+const templateTypes: readonly TemplateType[] = ['GEMASTIK', 'NASA_SPACE_APPS', 'CLIENT_HANDOVER']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isOneOf<T extends string>(value: unknown, options: readonly T[]): value is T {
+  return typeof value === 'string' && (options as readonly string[]).includes(value)
+}
+
+function invalidResponse(field: string): Error {
+  return new Error(`Respons backend tidak memiliki ${field} yang valid.`)
+}
+
+function requireRecord(value: unknown, field: string): Record<string, unknown> {
+  if (!isRecord(value)) throw invalidResponse(field)
+  return value
+}
+
+function requireStringField(record: Record<string, unknown>, field: string): string {
+  const value = record[field]
+  if (typeof value !== 'string' || !value.trim()) throw invalidResponse(field)
+  return value
+}
+
+function optionalStringField(record: Record<string, unknown>, field: string): string {
+  const value = record[field]
+  return typeof value === 'string' ? value : ''
+}
+
+function requireNumberField(record: Record<string, unknown>, field: string): number {
+  const value = record[field]
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidResponse(field)
+  return value
+}
+
+function requireBooleanField(record: Record<string, unknown>, field: string): boolean {
+  const value = record[field]
+  if (typeof value !== 'boolean') throw invalidResponse(field)
+  return value
+}
+
+function nullableStringField(record: Record<string, unknown>, field: string): string | null {
+  const value = record[field]
+  if (value === undefined || value === null) return null
+  if (typeof value !== 'string') throw invalidResponse(field)
+  return value
+}
+
+function normalizeMetrics(value: unknown): Record<string, unknown> | null {
+  if (value === undefined || value === null) return null
+  if (!isRecord(value)) throw invalidResponse('metrics')
+  return { ...value }
+}
+
+function normalizeProjectSummary(raw: unknown): ProjectSummary {
+  const record = requireRecord(raw, 'ringkasan proyek')
+  if (!isOneOf(record.template_type, templateTypes)) throw invalidResponse('template_type')
+  if (!isOneOf(record.status, jobStatuses)) throw invalidResponse('status proyek')
+  return {
+    id: requireStringField(record, 'id'),
+    title: requireStringField(record, 'title'),
+    repo_url: optionalStringField(record, 'repo_url'),
+    template_type: record.template_type,
+    status: record.status,
+    updated_at: requireStringField(record, 'updated_at'),
+  }
+}
+
+function normalizeDraftMap(value: unknown): Record<string, string> {
+  if (value === undefined || value === null) return {}
+  if (!isRecord(value)) throw invalidResponse('section_drafts')
+  const drafts: Record<string, string> = {}
+  for (const [sectionId, content] of Object.entries(value)) {
+    if (typeof content !== 'string') throw invalidResponse('section_drafts')
+    drafts[sectionId] = content
+  }
+  return drafts
+}
+
+function normalizeJobStatusResponse(raw: unknown): JobStatusResponse {
+  const record = requireRecord(raw, 'status job')
+  if (!isOneOf(record.status, jobStatuses)) throw invalidResponse('status job')
+  if (!isOneOf(record.step, jobSteps)) throw invalidResponse('step job')
+  const progress = requireNumberField(record, 'progress')
+  if (progress < 0 || progress > 100) throw invalidResponse('progress job')
+  return {
+    job_id: requireStringField(record, 'job_id'),
+    project_id: requireStringField(record, 'project_id'),
+    status: record.status,
+    step: record.step,
+    progress,
+    error_code: nullableStringField(record, 'error_code'),
+    message: nullableStringField(record, 'message'),
+    result_available: requireBooleanField(record, 'result_available'),
+  }
+}
+
+function normalizeCreateProjectResult(raw: unknown): CreateProjectResult {
+  const record = requireRecord(raw, 'respons pembuatan proyek')
+  if (!isOneOf(record.status, jobStatuses)) throw invalidResponse('status job')
+  return {
+    job_id: requireStringField(record, 'job_id'),
+    project_id: requireStringField(record, 'project_id'),
+    status: record.status,
+  }
+}
+
+function normalizeProjectDetail(raw: unknown): ProjectDetail {
+  const record = requireRecord(raw, 'detail proyek')
+  return {
+    summary: normalizeProjectSummary(record.summary),
+    result: normalizeProjectResult(record.result),
+    section_drafts: normalizeDraftMap(record.section_drafts),
+    readme_draft: optionalStringField(record, 'readme_draft'),
+    metrics: normalizeMetrics(record.metrics),
+  }
+}
+
+function normalizeSectionDraftResult(raw: unknown): SectionDraftResult {
+  const record = requireRecord(raw, 'respons draf bagian')
+  const version = requireNumberField(record, 'version')
+  if (!Number.isInteger(version) || version < 0) throw invalidResponse('version draf')
+  return {
+    section_id: requireStringField(record, 'section_id'),
+    content: optionalStringField(record, 'content'),
+    version,
+  }
+}
+
+export async function createProject(
+  input: CreateProjectInput,
+  idempotencyKey: string,
+): Promise<CreateProjectResult> {
+  const key = idempotencyKey.trim()
+  if (!key) {
+    throw new ApiClientError(
+      'Kunci idempotensi wajib diisi sebelum membuat proyek.',
+      0,
+      'INVALID_INPUT',
+    )
+  }
+
+  const raw = await request('/projects', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    },
+    body: JSON.stringify({
+      repo_url: input.repoUrl.trim(),
+      template_type: input.templateType,
+      text_notes: input.textNotes,
+      allowed_folders: input.allowedFolders ?? '',
+      metrics: input.metrics ?? null,
+    }),
+  })
+  return normalizeCreateProjectResult(raw)
+}
+
+export async function getJob(jobId: string): Promise<JobStatusResponse> {
+  const raw = await request(`/jobs/${encodeURIComponent(jobId)}`, { method: 'GET' })
+  return normalizeJobStatusResponse(raw)
+}
+
+export async function listProjects(page = 1): Promise<ProjectListResponse> {
+  const safePage = Number.isInteger(page) && page > 0 ? page : 1
+  const raw = await request(`/projects?page=${safePage}`, { method: 'GET' })
+  const record = requireRecord(raw, 'daftar proyek')
+  if (!Array.isArray(record.items)) throw invalidResponse('items proyek')
+  const total = requireNumberField(record, 'total')
+  if (!Number.isInteger(total) || total < 0) throw invalidResponse('total proyek')
+  return {
+    items: record.items.map((item) => normalizeProjectSummary(item)),
+    total,
+  }
+}
+
+export async function getProject(projectId: string): Promise<ProjectDetail> {
+  const raw = await request(`/projects/${encodeURIComponent(projectId)}`, { method: 'GET' })
+  return normalizeProjectDetail(raw)
+}
+
+export async function saveSectionDraft(
+  projectId: string,
+  sectionId: string,
+  content: string,
+  version: number,
+): Promise<SectionDraftResult> {
+  let raw: unknown
+  try {
+    raw = await request(
+      `/projects/${encodeURIComponent(projectId)}/sections/${encodeURIComponent(sectionId)}`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content, version }),
+      },
+    )
+  } catch (error) {
+    if (error instanceof ApiClientError && error.status === 409) {
+      throw new ApiClientError(
+        'Draf sudah diperbarui di server. Muat ulang draf terbaru sebelum menyimpan.',
+        409,
+        'CONFLICT',
+      )
+    }
+    throw error
+  }
+  return normalizeSectionDraftResult(raw)
+}
+
+export async function createExport(projectId: string): Promise<DownloadUrls> {
+  const raw = await request(`/projects/${encodeURIComponent(projectId)}/exports`, {
+    method: 'POST',
+  })
+  return normalizeExportResult(raw).download_urls
 }
 
 export async function generateProject({
