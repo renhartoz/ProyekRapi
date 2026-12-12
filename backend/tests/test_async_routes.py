@@ -91,6 +91,7 @@ async def _seed_project(
     *,
     clerk_user_id: str = "dev_user",
     with_result: bool = False,
+    business_metrics: dict[str, object] | None = None,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     async with app.state.session_factory() as session:
         if clerk_user_id == "dev_user":
@@ -103,6 +104,7 @@ async def _seed_project(
             "acme/demo",
             repo_url="https://github.com/acme/demo",
             template_type="GEMASTIK",
+            business_metrics=business_metrics,
         )
         job = await JobRepository(session).create(
             user.id,
@@ -140,7 +142,16 @@ async def test_create_project_returns_202_persists_and_consumes_quota(tmp_path: 
                 "template_type": "GEMASTIK",
                 "text_notes": "Catatan",
                 "allowed_folders": "src",
-                "metrics": {"duration_ms": 1},
+                "metrics": {
+                    "target_users": "UMKM kuliner",
+                    "problem": "Pencatatan stok manual",
+                    "solution": "Aplikasi inventaris",
+                    "impact_metrics": [
+                        {"value": 25.0, "unit": "%", "source": "survei awal"},
+                    ],
+                    "competitors": ["Stokku"],
+                    "assumptions": ["Biaya server belum divalidasi"],
+                },
             },
         )
 
@@ -163,12 +174,13 @@ async def test_create_project_returns_202_persists_and_consumes_quota(tmp_path: 
         assert job.payload is not None
         assert job.payload["text_notes"] == "Catatan"
         assert job.payload["allowed_folders"] == "src"
-        assert job.payload["metrics"] == {"duration_ms": 1}
+        assert job.payload["metrics"]["target_users"] == "UMKM kuliner"
         assert "usage_event_id" in job.payload
         assert job.project_id == project.id
         assert job.dispatched_at is not None
         assert project.status == "QUEUED"
-        assert project.metrics == {"duration_ms": 1}
+        assert project.metrics is None
+        assert project.business_metrics["target_users"] == "UMKM kuliner"
 
     assert dispatcher.jobs == [uuid.UUID(body["job_id"])]
     usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
@@ -412,7 +424,18 @@ async def test_job_status_reports_progress_and_terminal_state(tmp_path: Path) ->
 @pytest.mark.asyncio
 async def test_list_and_detail_projects(tmp_path: Path) -> None:
     app, engine = await _make_app(tmp_path)
-    project_id, job_id = await _seed_project(app, with_result=True)
+    project_id, job_id = await _seed_project(
+        app,
+        with_result=True,
+        business_metrics={
+            "target_users": "UMKM",
+            "problem": "Manual",
+            "solution": "Otomatis",
+            "impact_metrics": [{"value": 5.0, "unit": "%", "source": "survei"}],
+            "competitors": [],
+            "assumptions": [],
+        },
+    )
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
@@ -436,6 +459,8 @@ async def test_list_and_detail_projects(tmp_path: Path) -> None:
     assert detail["readme_draft"] == "# Demo"
     assert detail["readme_version"] == 0
     assert detail["metrics"] == {"duration_ms": 10}
+    assert detail["business_metrics"]["target_users"] == "UMKM"
+    assert detail["business_metrics"]["impact_metrics"][0]["value"] == 5.0
     await engine.dispose()
 
 

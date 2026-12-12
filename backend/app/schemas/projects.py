@@ -4,6 +4,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from app.schemas.metrics import ProjectMetrics
 from app.schemas.project import ProjectResult, TemplateType
 
 
@@ -34,7 +35,7 @@ class CreateProjectRequest(BaseModel):
     template_type: TemplateType
     text_notes: str = ""
     allowed_folders: str = ""
-    metrics: dict[str, object] | None = None
+    metrics: ProjectMetrics | None = None
 
 
 class CreateProjectResponse(BaseModel):
@@ -83,6 +84,7 @@ class ProjectDetail(BaseModel):
     readme_draft: str = ""
     readme_version: int = Field(default=0, ge=0)
     metrics: dict[str, object] | None = None
+    business_metrics: ProjectMetrics | None = None
 
 
 class UpdateSectionDraftRequest(BaseModel):

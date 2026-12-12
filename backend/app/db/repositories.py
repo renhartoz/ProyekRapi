@@ -72,6 +72,7 @@ class ProjectRepository:
         status: str = "QUEUED",
         result: dict[str, object] | None = None,
         metrics: dict[str, object] | None = None,
+        business_metrics: dict[str, object] | None = None,
     ) -> Project:
         project = Project(
             user_id=user_id,
@@ -81,6 +82,7 @@ class ProjectRepository:
             status=status,
             result=result,
             metrics=metrics,
+            business_metrics=business_metrics,
         )
         self.session.add(project)
         await self.session.commit()

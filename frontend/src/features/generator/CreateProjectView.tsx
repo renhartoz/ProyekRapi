@@ -7,8 +7,9 @@ import { Input } from '../../components/ui/input'
 import { Separator } from '../../components/ui/separator'
 import { MAX_AUDIO_MB } from '../../lib/audio'
 import { isMockApi } from '../../services/projectApi'
-import type { Page, Plan, TemplateType, Theme } from '../../types'
+import type { Page, Plan, ProjectMetrics, TemplateType, Theme } from '../../types'
 import { ContextComposer } from './ContextComposer'
+import { MetricsStep } from './MetricsStep'
 import { SetupRail } from './SetupRail'
 import { TemplatePicker } from './TemplatePicker'
 
@@ -38,6 +39,7 @@ export interface CreateProjectViewProps {
   template: TemplateType
   audioFile: File | null
   notes: string
+  metrics: ProjectMetrics
   notice: string
   isRecording: boolean
   isPreparingRecording: boolean
@@ -54,6 +56,7 @@ export interface CreateProjectViewProps {
   onTemplateChange: (value: TemplateType) => void
   onAudioFileSelect: (file: File | null) => void
   onNotesChange: (value: string) => void
+  onMetricsChange: (metrics: ProjectMetrics) => void
   onStartRecording: () => void
   onStopRecording: () => void
   onGenerate: () => void
@@ -68,6 +71,7 @@ export function CreateProjectView({
   template,
   audioFile,
   notes,
+  metrics,
   notice,
   isRecording,
   isPreparingRecording,
@@ -83,6 +87,7 @@ export function CreateProjectView({
   onTemplateChange,
   onAudioFileSelect,
   onNotesChange,
+  onMetricsChange,
   onStartRecording,
   onStopRecording,
   onGenerate,
@@ -211,6 +216,17 @@ export function CreateProjectView({
                   onStartRecording={onStartRecording}
                   onStopRecording={onStopRecording}
                 />
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardContent className="flex flex-col gap-4">
+                <SectionHeading
+                  number="04"
+                  title="Fakta & metrik"
+                  description="Lengkapi metrik bisnis sebagai klaim pengguna, bukan fakta terverifikasi"
+                />
+                <MetricsStep metrics={metrics} onChange={onMetricsChange} />
               </CardContent>
             </Card>
           </div>

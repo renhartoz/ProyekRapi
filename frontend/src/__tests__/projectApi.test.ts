@@ -496,6 +496,37 @@ describe('projectApi async flow', () => {
     })
   })
 
+  it('sends validated business metrics in the create payload', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ job_id: 'job-2', project_id: 'project-2', status: 'QUEUED' }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const metrics = {
+      target_users: 'UMKM',
+      problem: 'Manual',
+      solution: 'Otomatis',
+      impact_metrics: [{ value: 25, unit: '%', source: 'survei' }],
+      competitors: ['Contoh'],
+      assumptions: ['Belum divalidasi'],
+    }
+
+    await createProject(
+      {
+        repoUrl: 'https://github.com/user/repo',
+        templateType: 'GEMASTIK',
+        textNotes: 'Catatan proyek',
+        metrics,
+      },
+      'idem-metrics',
+    )
+
+    const [, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(JSON.parse(String(requestInit.body)).metrics).toEqual(metrics)
+  })
+
   it('rejects createProject without an idempotency key before calling the backend', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
@@ -600,11 +631,50 @@ describe('projectApi async flow', () => {
     expect(detail.readme_draft).toBe('# README')
     expect(detail.readme_version).toBe(4)
     expect(detail.metrics).toBeNull()
+    expect(detail.business_metrics).toBeNull()
 
     const [listUrl] = fetchMock.mock.calls[0] as [string, RequestInit]
     const [detailUrl] = fetchMock.mock.calls[1] as [string, RequestInit]
     expect(listUrl).toBe('http://localhost:8000/api/v1/projects?page=2&page_size=100')
     expect(detailUrl).toBe('http://localhost:8000/api/v1/projects/project-1')
+  })
+
+  it('normalizes persisted business_metrics on project detail', async () => {
+    const metrics = {
+      target_users: 'UMKM',
+      problem: 'Manual',
+      solution: 'Otomatis',
+      impact_metrics: [{ value: 25, unit: '%', source: 'survei' }],
+      competitors: ['Contoh'],
+      assumptions: ['Belum divalidasi'],
+    }
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          summary: {
+            id: 'project-bm',
+            title: 'Demo',
+            repo_url: 'https://github.com/user/repo',
+            template_type: 'GEMASTIK',
+            status: 'COMPLETED',
+            updated_at: '2026-12-12T10:00:00Z',
+          },
+          result: createValidProjectResponse(),
+          section_drafts: {},
+          section_versions: {},
+          readme_draft: '# README',
+          readme_version: 0,
+          metrics: null,
+          business_metrics: metrics,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const detail = await getProject('project-bm')
+
+    expect(detail.business_metrics).toEqual(metrics)
   })
 
   it('saves a section draft with version and maps 409 conflicts', async () => {

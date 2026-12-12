@@ -6,6 +6,8 @@ import {
   FolderLock,
   LockKeyhole,
   ShieldCheck,
+  Target,
+  TrendingUp,
 } from 'lucide-react'
 import {
   Accordion,
@@ -15,16 +17,19 @@ import {
 } from '../../components/ui/accordion'
 import { Badge } from '../../components/ui/badge'
 import { ConfidenceGauge } from '../../components/ConfidenceGauge'
-import type { ProjectResult } from '../../types'
+import { metricSourceLabel } from '../../lib/projectMetrics'
+import type { ProjectMetrics, ProjectResult } from '../../types'
 
 export interface ContextPanelProps {
   projectResult: ProjectResult
+  businessMetrics: ProjectMetrics | null
   showAllSafeFiles: boolean
   onToggleSafeFiles: () => void
 }
 
 export function ContextPanel({
   projectResult,
+  businessMetrics,
   showAllSafeFiles,
   onToggleSafeFiles,
 }: ContextPanelProps) {
@@ -187,6 +192,98 @@ export function ContextPanel({
             </AccordionContent>
           </AccordionItem>
         </Accordion>
+
+        {businessMetrics && (
+          <section className="business-metrics-card flex flex-col gap-2 rounded-md border border-border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-1.5 text-sm font-semibold">
+                <TrendingUp className="size-4 text-primary" aria-hidden="true" />
+                Metrik bisnis
+              </h3>
+              <Badge variant="outline" className="font-mono text-[10px]">
+                User-provided
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Klaim pengguna dan asumsi, bukan fakta terverifikasi.
+            </p>
+
+            {businessMetrics.target_users.trim() && (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Target pengguna
+                </span>
+                <p className="text-xs">{businessMetrics.target_users}</p>
+              </div>
+            )}
+            {businessMetrics.problem.trim() && (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Masalah
+                </span>
+                <p className="text-xs">{businessMetrics.problem}</p>
+              </div>
+            )}
+            {businessMetrics.solution.trim() && (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Solusi
+                </span>
+                <p className="text-xs">{businessMetrics.solution}</p>
+              </div>
+            )}
+
+            {businessMetrics.impact_metrics.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <Target className="size-3.5" aria-hidden="true" />
+                  Metrik dampak
+                </span>
+                {businessMetrics.impact_metrics.map((metric, index) => (
+                  <div
+                    className="impact-metric flex items-start justify-between gap-2"
+                    key={`${metric.unit}-${index}`}
+                  >
+                    <span className="text-xs tabular-nums">
+                      {metric.value} {metric.unit}
+                    </span>
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      {metricSourceLabel(metric)}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {businessMetrics.competitors.length > 0 && (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Kompetitor
+                </span>
+                <p className="text-xs">{businessMetrics.competitors.join(', ')}</p>
+              </div>
+            )}
+
+            {businessMetrics.assumptions.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Asumsi
+                </span>
+                {businessMetrics.assumptions.map((assumption, index) => (
+                  <div
+                    className="assumption-item flex items-start justify-between gap-2"
+                    key={index}
+                  >
+                    <span className="text-xs">{assumption}</span>
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      Asumsi
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       <section className="confidence-summary shrink-0 border-t border-border pt-4">

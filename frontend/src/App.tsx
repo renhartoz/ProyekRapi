@@ -19,6 +19,7 @@ import {
   mergeServerHistory,
 } from './lib/projectHydration'
 import { createProjectCache } from './lib/projectCache'
+import { createEmptyMetrics } from './lib/projectMetrics'
 import mockResult from './mocks/projectResult'
 import { pollJob } from './lib/polling'
 import {
@@ -42,6 +43,7 @@ import type {
   Page,
   Plan,
   ProjectDetail,
+  ProjectMetrics,
   ProjectResult,
   TemplateType,
   Theme,
@@ -92,6 +94,7 @@ function buildSubmissionFingerprint(input: {
   textNotes: string
   allowedFolders: string
   audioFile: File | null
+  metrics: ProjectMetrics | null
 }): string {
   const audioSignature = input.audioFile
     ? [input.audioFile.name, input.audioFile.size, input.audioFile.lastModified]
@@ -101,8 +104,20 @@ function buildSubmissionFingerprint(input: {
     input.templateType,
     input.textNotes,
     input.allowedFolders,
+    input.metrics,
     audioSignature,
   ])
+}
+
+function hasMetricsContent(metrics: ProjectMetrics): boolean {
+  return Boolean(
+    metrics.target_users.trim() ||
+    metrics.problem.trim() ||
+    metrics.solution.trim() ||
+    metrics.impact_metrics.length > 0 ||
+    metrics.competitors.length > 0 ||
+    metrics.assumptions.length > 0,
+  )
 }
 
 function formatSessionTimestamp(): string {
@@ -182,6 +197,8 @@ function App() {
   const [repoUrl, setRepoUrl] = useState('')
   const [notes, setNotes] = useState('')
   const [allowedFolders, setAllowedFolders] = useState('')
+  const [projectMetrics, setProjectMetrics] = useState<ProjectMetrics>(() => createEmptyMetrics())
+  const [businessMetrics, setBusinessMetrics] = useState<ProjectMetrics | null>(null)
   const [audioFile, setAudioFile] = useState<File | null>(null)
   const [isRecording, setIsRecording] = useState(false)
   const [isPreparingRecording, setIsPreparingRecording] = useState(false)
@@ -478,6 +495,7 @@ function App() {
       sectionVersions?: Record<string, number>
       readmeDraft?: string
       readmeVersion?: number
+      businessMetrics?: ProjectMetrics | null
     },
   ) => {
     const nextSectionDrafts = {
@@ -507,6 +525,7 @@ function App() {
     setReadmeDraft(nextReadmeDraft)
     setActiveTab('business')
     setActiveSection(nextActiveSection)
+    setBusinessMetrics(metadata.businessMetrics ?? null)
     activeProjectIdRef.current = metadata.projectId ?? null
     sectionVersionsRef.current = { ...(metadata.sectionVersions ?? {}) }
     readmeVersionRef.current = metadata.readmeVersion ?? 0
@@ -531,6 +550,7 @@ function App() {
       sectionVersions: detail.section_versions,
       readmeDraft: detail.readme_draft,
       readmeVersion: detail.readme_version,
+      businessMetrics: detail.business_metrics,
     })
   }
 
@@ -719,6 +739,7 @@ function App() {
       allowedFolders: trimmedFolders,
       audioFile,
     }
+    const submissionMetrics = hasMetricsContent(projectMetrics) ? projectMetrics : null
     const usesSyncGeneration = isMockApi || Boolean(audioFile)
 
     generationAbortRef.current?.abort()
@@ -745,11 +766,15 @@ function App() {
       let serverReadmeVersion: number | undefined
       let serverProjectId: string | undefined
       let serverJobId: string | undefined
+      let generatedBusinessMetrics: ProjectMetrics | null = null
 
       if (usesSyncGeneration) {
         result = await generateProject(submission)
       } else {
-        const fingerprint = buildSubmissionFingerprint(submission)
+        const fingerprint = buildSubmissionFingerprint({
+          ...submission,
+          metrics: submissionMetrics,
+        })
         if (submissionKeyRef.current?.fingerprint !== fingerprint) {
           submissionKeyRef.current = { fingerprint, key: createIdempotencyKey() }
         }
@@ -760,6 +785,7 @@ function App() {
             templateType: template,
             textNotes: trimmedNotes,
             allowedFolders: trimmedFolders,
+            metrics: submissionMetrics,
           },
           idempotencyKey,
         )
@@ -794,6 +820,7 @@ function App() {
         serverReadmeVersion = detail.readme_version
         serverProjectId = detail.summary.id
         serverJobId = finalStatus.job_id || created.job_id
+        generatedBusinessMetrics = detail.business_metrics
         await projectCache.putDetail(detail)
       }
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
@@ -812,6 +839,7 @@ function App() {
         sectionVersions: serverSectionVersions,
         readmeDraft: serverReadmeDraft,
         readmeVersion: serverReadmeVersion,
+        businessMetrics: generatedBusinessMetrics,
       })
 
       const newHistoryItem: HistoryItem = {
@@ -835,6 +863,7 @@ function App() {
         textNotes: trimmedNotes,
         allowedFolders: trimmedFolders,
         audioFile,
+        businessMetrics: generatedBusinessMetrics,
       }
 
       setHistory((items) => [newHistoryItem, ...items])
@@ -1009,6 +1038,7 @@ function App() {
     setClarificationDrafts(createClarificationDrafts(item.result))
     setReadmeDraft(item.readmeDraft ?? item.result.outputs.technical_readme)
     readmeVersionRef.current = item.readmeVersion ?? 0
+    setBusinessMetrics(item.businessMetrics ?? null)
     setDownloadUrls(item.downloadUrls ?? null)
     setShowAllSafeFiles(false)
     setActiveTab('business')
@@ -1153,6 +1183,7 @@ function App() {
   ) : page === 'workspace' ? (
     <WorkspaceView
       projectResult={projectResult}
+      businessMetrics={businessMetrics}
       activeTab={activeTab}
       activeSection={activeSection}
       sectionDrafts={sectionDrafts}
@@ -1193,6 +1224,7 @@ function App() {
       template={template}
       audioFile={audioFile}
       notes={notes}
+      metrics={projectMetrics}
       notice={notice}
       isRecording={isRecording}
       isPreparingRecording={isPreparingRecording}
@@ -1208,6 +1240,7 @@ function App() {
       onTemplateChange={setTemplate}
       onAudioFileSelect={handleAudioFileSelect}
       onNotesChange={setNotes}
+      onMetricsChange={setProjectMetrics}
       onStartRecording={() => void startAudioRecording()}
       onStopRecording={stopAudioRecording}
       onGenerate={() => void handleGenerate()}

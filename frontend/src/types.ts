@@ -65,6 +65,21 @@ export interface ProjectSummary {
   job_id?: string | null
 }
 
+export interface ImpactMetric {
+  value: number
+  unit: string
+  source: string
+}
+
+export interface ProjectMetrics {
+  target_users: string
+  problem: string
+  solution: string
+  impact_metrics: ImpactMetric[]
+  competitors: string[]
+  assumptions: string[]
+}
+
 export interface ProjectListResponse {
   items: ProjectSummary[]
   total: number
@@ -78,6 +93,7 @@ export interface ProjectDetail {
   readme_draft: string
   readme_version: number
   metrics: Record<string, unknown> | null
+  business_metrics: ProjectMetrics | null
 }
 
 export interface CreateProjectInput {
@@ -85,7 +101,7 @@ export interface CreateProjectInput {
   templateType: TemplateType
   textNotes: string
   allowedFolders?: string
-  metrics?: Record<string, unknown> | null
+  metrics?: ProjectMetrics | null
 }
 
 export interface CreateProjectResult {
@@ -197,4 +213,5 @@ export interface HistoryItem {
   textNotes?: string
   allowedFolders?: string
   audioFile?: File | null
+  businessMetrics?: ProjectMetrics | null
 }

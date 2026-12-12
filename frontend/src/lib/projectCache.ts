@@ -117,6 +117,20 @@ function toDetail(record: ProjectDetail): ProjectDetail {
     readme_draft: record.readme_draft,
     readme_version: record.readme_version ?? 0,
     metrics: record.metrics ? { ...record.metrics } : null,
+    business_metrics: record.business_metrics
+      ? {
+          target_users: record.business_metrics.target_users,
+          problem: record.business_metrics.problem,
+          solution: record.business_metrics.solution,
+          impact_metrics: record.business_metrics.impact_metrics.map((metric) => ({
+            value: metric.value,
+            unit: metric.unit,
+            source: metric.source,
+          })),
+          competitors: [...record.business_metrics.competitors],
+          assumptions: [...record.business_metrics.assumptions],
+        }
+      : null,
   }
 }
 

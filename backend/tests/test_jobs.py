@@ -18,6 +18,7 @@ from app.db.repositories import (
     UserRepository,
 )
 from app.schemas.facts import RepoFacts
+from app.schemas.metrics import ProjectMetrics
 from app.schemas.project import (
     AutonomyMode,
     BusinessSectionOutput,
@@ -130,6 +131,45 @@ async def _seed(session_factory, *, queued: bool = True):
             payload={"text_notes": "Catatan", "allowed_folders": ""},
         )
         return user.id, project.id, job.id
+
+
+@pytest.mark.asyncio
+async def test_run_job_parses_business_metrics_from_payload(session_factory) -> None:
+    async with session_factory() as session:
+        user = await UserRepository(session).upsert_by_clerk_id("user_metrics")
+        project = await ProjectRepository(session).create(
+            user.id,
+            "acme/metrics",
+            repo_url="https://github.com/acme/metrics",
+            template_type="GEMASTIK",
+        )
+        job = await JobRepository(session).create(
+            user.id,
+            project_id=project.id,
+            template_type="GEMASTIK",
+            repo_url="https://github.com/acme/metrics",
+            payload={
+                "text_notes": "Catatan",
+                "metrics": {
+                    "target_users": "UMKM",
+                    "problem": "Manual",
+                    "solution": "Otomatis",
+                    "impact_metrics": [
+                        {"value": 12.5, "unit": "%", "source": "survei"},
+                    ],
+                    "competitors": ["Contoh"],
+                    "assumptions": ["Belum divalidasi"],
+                },
+            },
+        )
+
+    pipeline = _Pipeline()
+    await run_job(job.id, session_factory=session_factory, pipeline=pipeline)
+
+    business_metrics = pipeline.kwargs["business_metrics"]
+    assert isinstance(business_metrics, ProjectMetrics)
+    assert business_metrics.target_users == "UMKM"
+    assert business_metrics.impact_metrics[0].value == 12.5
 
 
 @pytest.mark.asyncio

@@ -15,6 +15,7 @@ from app.core.template_specs import TemplateSpec, get_template_spec
 from app.mcp_server.client import GitHubMCPClient
 from app.mcp_server.github_api import CommitSummary, RepoTreePayload, parse_github_url
 from app.schemas.facts import RepoFacts
+from app.schemas.metrics import ProjectMetrics, metrics_to_markdown
 from app.schemas.project import GenerateProjectResponse, SecurityReport, TemplateType
 from app.schemas.projects import JobStep
 from app.services.fact_pack import build_repo_facts, facts_to_markdown
@@ -286,6 +287,7 @@ class ProjectPipeline:
         progress_callback: Callable[[JobStep, int], None] | None = None,
         project_id: UUID | None = None,
         job_id: UUID | None = None,
+        business_metrics: ProjectMetrics | None = None,
     ) -> GenerateProjectResponse:
         def report(step: JobStep, progress: int) -> None:
             if progress_callback is not None:
@@ -333,6 +335,7 @@ class ProjectPipeline:
         if job_id is not None:
             self._remember_facts(job_id, extracted_repo.facts)
         facts_markdown = facts_to_markdown(extracted_repo.facts)
+        metrics_markdown = metrics_to_markdown(business_metrics)
         report(JobStep.FILTERING, 30)
 
         readme_chunks: list[RetrievedChunk] = []
@@ -372,6 +375,7 @@ class ProjectPipeline:
                 readme_chunks=readme_chunks,
                 section_chunks=section_chunks,
                 facts_markdown=facts_markdown,
+                metrics_markdown=metrics_markdown,
             )
             report(JobStep.VERIFYING, 90)
         finally:

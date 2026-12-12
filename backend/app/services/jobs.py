@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from inngest import Inngest
+from pydantic import ValidationError
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -18,6 +19,7 @@ from app.db.repositories import (
     ProjectRepository,
     UsageEventRepository,
 )
+from app.schemas.metrics import ProjectMetrics
 from app.schemas.project import TemplateType
 from app.schemas.projects import JobStep
 from app.services.pipeline import ProjectPipeline
@@ -154,6 +156,7 @@ async def run_job(
         progress_queue.put_nowait((step, progress))
 
     consumer = asyncio.create_task(apply_progress())
+    business_metrics = _payload_business_metrics(payload)
     try:
         try:
             result = await pipeline.generate(
@@ -164,6 +167,7 @@ async def run_job(
                 progress_callback=report,
                 project_id=project_id,
                 job_id=job_id,
+                business_metrics=business_metrics,
             )
         finally:
             await progress_queue.join()
@@ -203,6 +207,17 @@ async def run_job(
             "job.completed",
             {"status": "COMPLETED", "progress": 100},
         )
+
+
+def _payload_business_metrics(payload: dict[str, object] | None) -> ProjectMetrics | None:
+    raw = (payload or {}).get("metrics")
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return ProjectMetrics.model_validate(raw)
+    except ValidationError:
+        logger.warning("Ignoring invalid business metrics in job payload")
+        return None
 
 
 def _payload_usage_event_id(payload: dict[str, object] | None) -> uuid.UUID | None:

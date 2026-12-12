@@ -113,6 +113,7 @@ export function buildHistoryItem(
     textNotes: '',
     allowedFolders: '',
     audioFile: null,
+    businessMetrics: detail?.business_metrics ?? null,
   }
 }
 

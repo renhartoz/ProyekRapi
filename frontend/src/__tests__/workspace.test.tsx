@@ -78,6 +78,7 @@ function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: str
 function workspaceProps(result: ProjectResult) {
   return {
     projectResult: result,
+    businessMetrics: null,
     activeTab: 'business' as const,
     activeSection: 'sec_1',
     sectionDrafts: {} as Record<string, string>,

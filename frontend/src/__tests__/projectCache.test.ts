@@ -43,6 +43,7 @@ function makeDetail(
     readme_draft: '# ProyekRapi AI',
     readme_version: 0,
     metrics: { duration_ms: 9000 },
+    business_metrics: null,
   }
 }
 

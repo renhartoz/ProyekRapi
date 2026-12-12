@@ -127,6 +127,7 @@ function makeDetail(
     readme_draft: '# Proyek Server',
     readme_version: 0,
     metrics: null,
+    business_metrics: null,
     ...overrides,
   }
 }

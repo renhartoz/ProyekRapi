@@ -74,6 +74,7 @@ class Project(TimestampMixin, Base):
         Integer, nullable=False, default=0, server_default="0"
     )
     facts: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    business_metrics: Mapped[dict[str, object] | None] = mapped_column(JSON)
 
 
 class ProjectSection(TimestampMixin, Base):

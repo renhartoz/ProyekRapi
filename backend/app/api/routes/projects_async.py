@@ -18,6 +18,7 @@ from app.core.exceptions import AppError, ErrorCode
 from app.db.models import Job, Project
 from app.db.repositories import JobRepository, ProjectRepository
 from app.mcp_server.github_api import parse_github_url
+from app.schemas.metrics import ProjectMetrics
 from app.schemas.project import (
     ExportBusinessSection,
     ExportProjectRequest,
@@ -210,7 +211,9 @@ async def create_project(
         repo_url=repo_url,
         template_type=template_type,
         status=JobStatus.QUEUED.value,
-        metrics=payload.metrics,
+        business_metrics=(
+            payload.metrics.model_dump(mode="json") if payload.metrics is not None else None
+        ),
     )
     project_id = project.id
     try:
@@ -223,7 +226,9 @@ async def create_project(
             payload={
                 "text_notes": payload.text_notes,
                 "allowed_folders": payload.allowed_folders,
-                "metrics": payload.metrics,
+                "metrics": (
+                    payload.metrics.model_dump(mode="json") if payload.metrics is not None else None
+                ),
             },
             idempotency_key=normalized_key,
         )
@@ -319,6 +324,11 @@ async def get_project(
         ),
         readme_version=project.readme_version,
         metrics=project.metrics,
+        business_metrics=(
+            ProjectMetrics.model_validate(project.business_metrics)
+            if project.business_metrics is not None
+            else None
+        ),
     )
 
 
