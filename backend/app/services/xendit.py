@@ -142,7 +142,14 @@ class XenditClient:
                 ErrorCode.BILLING_UNAVAILABLE,
                 "Billing provider is unavailable.",
             ) from None
-        body = response.json()
+        try:
+            body = response.json()
+        except ValueError:
+            raise AppError(
+                503,
+                ErrorCode.BILLING_UNAVAILABLE,
+                "Billing provider returned an invalid response.",
+            ) from None
         if not isinstance(body, list) or not body:
             return None
         invoice = body[0]
@@ -150,7 +157,11 @@ class XenditClient:
             return None
         invoice_id = invoice.get("id")
         invoice_url = invoice.get("invoice_url")
-        if not isinstance(invoice_id, str) or not isinstance(invoice_url, str):
+        if (
+            not isinstance(invoice_id, str)
+            or not isinstance(invoice_url, str)
+            or invoice.get("external_id") != external_id
+        ):
             return None
         return XenditInvoice(
             id=invoice_id,

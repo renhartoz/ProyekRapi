@@ -163,6 +163,12 @@ class BillingService:
         idempotency_key: str,
     ) -> CheckoutResponse:
         self._require_billing()
+        if await self._entitlements.effective_plan(user) is Plan.INTERNAL:
+            raise AppError(
+                409,
+                ErrorCode.CONFLICT,
+                "Akun internal tidak memerlukan pembelian paket.",
+            )
         if plan not in {Plan.PRO.value, Plan.PROJECT_PACK.value}:
             raise AppError(
                 400,
@@ -238,7 +244,7 @@ class BillingService:
             async with self._session_factory() as session:
                 repo = BillingRepository(session)
                 existing_subscription = await repo.get_subscription(user_id)
-                if existing_subscription is None or existing_subscription.status != "active":
+                if existing_subscription is None:
                     await repo.upsert_subscription(
                         user_id=user_id,
                         plan=Plan.PRO.value,
@@ -251,6 +257,20 @@ class BillingService:
                 if redrive and mode == "invoice"
                 else None
             )
+            if recovered is not None and (
+                recovered.status.upper() != "PENDING"
+                or recovered.amount != amount
+                or (
+                    recovered.expires_at is not None
+                    and recovered.expires_at <= datetime.now(UTC)
+                )
+            ):
+                await self._mark_invoice(invoice_id, "FAILED")
+                raise AppError(
+                    409,
+                    ErrorCode.CONFLICT,
+                    "Invoice lama tidak dapat dibayar. Silakan mulai checkout baru.",
+                )
             if recovered is not None:
                 provider_id = recovered.id
                 invoice_url = recovered.invoice_url
@@ -278,12 +298,15 @@ class BillingService:
             stored.invoice_url = invoice_url
             stored.expires_at = expires_at
             if mode == "subscription":
-                await BillingRepository(session).upsert_subscription(
-                    user_id=user_id,
-                    plan=Plan.PRO.value,
-                    status="pending",
-                    provider_subscription_id=provider_id,
-                )
+                repo = BillingRepository(session)
+                subscription = await repo.get_subscription(user_id)
+                if (
+                    subscription is not None
+                    and subscription.plan == Plan.PRO.value
+                    and subscription.status == "pending"
+                    and not subscription.provider_subscription_id
+                ):
+                    subscription.provider_subscription_id = provider_id
             await session.commit()
         return CheckoutResponse(
             invoice_id=str(invoice_id),
@@ -411,17 +434,30 @@ class BillingService:
         now = datetime.now(UTC)
         if invoice.plan == Plan.PROJECT_PACK.value:
             existing = await repo.get_subscription(user.id)
-            if (
-                existing is not None
-                and existing.plan == Plan.PRO.value
-                and existing.status == "active"
-            ):
-                logger.warning(
-                    "Project Pack paid while Pro is active; granted Pro remains active "
-                    "for user_id=%s",
-                    user.id,
-                )
-                return
+            if existing is not None and existing.plan == Plan.PRO.value:
+                period_end = existing.current_period_end
+                if period_end is not None and period_end.tzinfo is None:
+                    period_end = period_end.replace(tzinfo=UTC)
+                if existing.status == "active" and (
+                    period_end is None or period_end > now
+                ):
+                    user.plan = Plan.PRO.value
+                    start = now if period_end is None else max(now, period_end)
+                    await repo.upsert_subscription(
+                        user_id=user.id,
+                        plan=Plan.PRO.value,
+                        status="active",
+                        current_period_start=now,
+                        current_period_end=_add_month(start),
+                        cancel_at_period_end=existing.cancel_at_period_end,
+                    )
+                    logger.warning(
+                        "Project Pack paid while Pro is active; extended Pro by one month "
+                        "for user_id=%s",
+                        user.id,
+                    )
+                    return
+                existing.status = "expired"
             user.plan = Plan.PROJECT_PACK.value
             await repo.upsert_subscription(
                 user_id=user.id,
@@ -476,6 +512,21 @@ class BillingService:
                         Subscription.provider_plan_id == provider_plan_id
                     )
                 )
+            if subscription is None and isinstance(reference, str):
+                try:
+                    reference_user_id = uuid.UUID(reference)
+                except ValueError:
+                    reference_user_id = None
+                if reference_user_id is not None:
+                    reference_user = await session.get(User, reference_user_id)
+                    if reference_user is not None:
+                        subscription = Subscription(
+                            user_id=reference_user.id,
+                            plan=Plan.PRO.value,
+                            status="pending",
+                        )
+                        session.add(subscription)
+                        await session.flush()
             if subscription is None:
                 return "ignored"
             try:

@@ -341,6 +341,115 @@ async def test_checkout_redrives_a_zombie_pending_invoice(
 
 
 @pytest.mark.asyncio
+async def test_internal_user_cannot_checkout(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path, internal_clerk_user_ids="dev_user")
+    async with _client(app) as client:
+        response = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "pro", "mode": "invoice"},
+            headers={"Idempotency-Key": "idem-internal"},
+        )
+    assert response.status_code == 409
+    assert response.json()["error_code"] == "CONFLICT"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_pack_paid_while_pro_active_extends_pro(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    async with _client(app) as client:
+        await client.get("/api/v1/billing/plans")
+    async with app.state.session_factory() as session:
+        user = await session.get(User, uuid.UUID(DEV_USER_ID))
+        assert user is not None
+        user.plan = "pro"
+        old_end = datetime.now(UTC) + timedelta(days=10)
+        session.add(
+            Subscription(
+                user_id=user.id,
+                plan="pro",
+                status="active",
+                current_period_end=old_end,
+            )
+        )
+        session.add(
+            BillingInvoice(
+                user_id=user.id,
+                plan="project_pack",
+                provider_invoice_id="inv_pack_late",
+                external_id="bill_pack_late",
+                amount=29000,
+                invoice_url="https://checkout.xendit.co/web/late",
+            )
+        )
+        await session.commit()
+    async with _client(app) as client:
+        response = await client.post(
+            "/api/v1/webhooks/xendit",
+            json={
+                "id": "inv_pack_late",
+                "external_id": "bill_pack_late",
+                "status": "PAID",
+                "amount": 29000,
+                "paid_amount": 29000,
+            },
+            headers={"x-callback-token": "callback-token"},
+        )
+    assert response.json()["status"] == "processed"
+    async with app.state.session_factory() as session:
+        user = await session.get(User, uuid.UUID(DEV_USER_ID))
+        assert user is not None
+        assert user.plan == "pro"
+        subscription = await session.scalar(select(Subscription))
+        assert subscription is not None
+        assert subscription.plan == "pro"
+        assert subscription.current_period_end is not None
+        period_end = subscription.current_period_end
+        if period_end.tzinfo is None:
+            period_end = period_end.replace(tzinfo=UTC)
+        assert period_end > old_end
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_subscription_activation_works_with_existing_pack_row(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    async with _client(app) as client:
+        await client.get("/api/v1/billing/plans")
+    async with app.state.session_factory() as session:
+        user = await session.get(User, uuid.UUID(DEV_USER_ID))
+        assert user is not None
+        user.plan = "project_pack"
+        session.add(
+            Subscription(
+                user_id=user.id,
+                plan="project_pack",
+                status="active",
+            )
+        )
+        await session.commit()
+    async with _client(app) as client:
+        response = await client.post(
+            "/api/v1/webhooks/xendit",
+            json={
+                "event": "recurring_plan.activated",
+                "id": "evt_pack_to_pro",
+                "data": {
+                    "reference_id": DEV_USER_ID,
+                    "recurring_plan_id": "repl_upgrade",
+                },
+            },
+            headers={"x-callback-token": "callback-token"},
+        )
+    assert response.json()["status"] == "processed"
+    async with app.state.session_factory() as session:
+        user = await session.get(User, uuid.UUID(DEV_USER_ID))
+        assert user is not None
+        assert user.plan == "pro"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_project_pack_checkout_is_rejected_while_pro_is_active(tmp_path: Path) -> None:
     app, engine = await _make_app(tmp_path)
     async with _client(app) as client:

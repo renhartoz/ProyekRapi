@@ -80,6 +80,7 @@ async def test_find_invoice_by_external_id() -> None:
             json=[
                 {
                     "id": "inv_found",
+                    "external_id": "bill_found",
                     "invoice_url": "https://checkout-staging.xendit.co/web/found",
                     "amount": 99000,
                     "currency": "IDR",
