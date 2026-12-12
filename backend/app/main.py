@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.error_handlers import register_error_handlers
 from app.api.routes import health_router, me_router, router, usage_router
 from app.core.config import Settings, get_settings
+from app.core.middleware import SecurityHeadersMiddleware
 from app.db.engine import create_engine_and_session
 from app.services.entitlements import EntitlementService
 from app.services.exporter import DocumentExporter
@@ -11,10 +12,35 @@ from app.services.pipeline import ProjectPipeline
 from app.services.rate_limit import RateLimiter
 from app.services.storage import ExportStorage
 
+_IGNORED_SENTRY_PATHS = frozenset({"/", "/api/v1/health", "/api/v1/health/vector"})
+
+
+def _drop_health_spans(span: object, _hint: dict) -> object:
+    name = str(getattr(span, "name", "") or "")
+    if name in _IGNORED_SENTRY_PATHS or "/health" in name:
+        return None
+    return span
+
+
+def _init_sentry(settings: Settings) -> None:
+    if not settings.sentry_dsn:
+        return
+    import sentry_sdk
+    from sentry_sdk.integrations.fastapi import FastApiIntegration
+
+    sentry_sdk.init(
+        dsn=settings.sentry_dsn,
+        environment=settings.environment,
+        traces_sample_rate=1.0,
+        integrations=[FastApiIntegration()],
+        before_send_span=_drop_health_spans,
+    )
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     resolved_settings = settings if settings is not None else get_settings()
     resolved_settings.validate_required()
+    _init_sentry(resolved_settings)
     application = FastAPI(title="ProyekRapi AI API", version="0.1.0")
     application.add_middleware(
         CORSMiddleware,
@@ -22,6 +48,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origin_regex=resolved_settings.cors_origin_regex.strip() or None,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
+    )
+    application.add_middleware(
+        SecurityHeadersMiddleware,
+        production=resolved_settings.environment == "production",
     )
     application.state.settings = resolved_settings
     application.state.pipeline = ProjectPipeline(settings=resolved_settings)

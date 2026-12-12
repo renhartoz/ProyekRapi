@@ -72,6 +72,7 @@ def _production_settings_kwargs() -> dict[str, str]:
         "r2_bucket": "bucket",
         "r2_endpoint": "https://r2.example.com",
         "groq_api_key": "gsk_test_key",
+        "export_storage": "r2",
     }
 
 
@@ -111,6 +112,15 @@ def test_validate_required_raises_when_auth_mode_is_not_clerk_in_production() ->
     with pytest.raises(RuntimeError) as exc_info:
         Settings(_env_file=None, **kwargs).validate_required()
     assert "auth_mode" in str(exc_info.value)
+
+
+def test_validate_required_raises_when_export_storage_is_not_r2_in_production() -> None:
+    for storage in ("local", "vercel_blob"):
+        kwargs = _production_settings_kwargs()
+        kwargs["export_storage"] = storage
+        with pytest.raises(RuntimeError) as exc_info:
+            Settings(_env_file=None, **kwargs).validate_required()
+        assert "export_storage (must be 'r2')" in str(exc_info.value)
 
 
 def test_validate_required_requires_gemini_api_key_when_embedding_provider_is_gemini() -> None:

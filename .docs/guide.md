@@ -186,7 +186,8 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 | ----- | ----- | ----- |
 | `ENVIRONMENT` | `development` | `development`, `test`, atau `production`. Pada `production`, backend gagal menyala (*fail-fast*) bila ada kunci wajib yang kosong atau `AUTH_MODE` bukan `clerk`. |
 | `AUTH_MODE` | `dev` | `dev` untuk melewati autentikasi Clerk di lokal, `clerk` untuk produksi. |
-| `EXPORT_STORAGE` | `local` | `local`, `r2`, atau `vercel_blob`. Mode `r2` memakai kunci `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, dan `R2_ENDPOINT`; mode `local` menyimpan ke `EXPORT_DIR` per direktori pengguna. |
+| `EXPORT_STORAGE` | `local` | `local`, `r2`, atau `vercel_blob`. Mode `r2` memakai kunci `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, dan `R2_ENDPOINT`; mode `local` menyimpan ke `EXPORT_DIR` per direktori pengguna. Pada `ENVIRONMENT=production`, wajib `r2` — mode `local` dan `vercel_blob` membuat backend gagal menyala (*fail-fast*). |
+| `SENTRY_DSN` | *(kosong)* | DSN Sentry opsional. Saat kosong, backend dan frontend tidak menginisialisasi Sentry. |
 
 **Health check (`GET /api/v1/health`):** Mengembalikan status proses tanpa menghubungi layanan eksternal.
 
@@ -207,6 +208,14 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 * `database`: `configured` bila `DATABASE_URL` diisi, selain itu `not_configured`.
 * `storage`: `configured` bila memakai penyimpanan selain lokal (R2/Vercel Blob), selain itu `local`.
 * `auth`: `clerk` atau `dev`.
+
+**Security headers, request ID & observability:**
+
+* Setiap respons backend menyertakan header keamanan: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, dan `Content-Security-Policy`. Pada `ENVIRONMENT=production`, header `Strict-Transport-Security: max-age=31536000; includeSubDomains` juga dikirim.
+* Setiap respons menyertakan `X-Request-ID`. Backend memakai nilai masuk bila valid (maks. 128 karakter, `[A-Za-z0-9._:-]`), selain itu membuat UUID baru. Request ID hanya muncul di header — tidak ditambahkan ke body error, sehingga envelope `{error_code, message}` tetap tidak berubah.
+* Log request terstruktur (JSON) mencatat `request_id`, `method`, `path`, `status`, dan `duration_ms`. Header otorisasi, API key, payload audio, dan isi repositori tidak pernah dicatat; kunci sensitif di-redact.
+
+**CSP & asal API (frontend):** CSP frontend (`frontend/vercel.json`) mengizinkan `'self'`, `http://localhost:8000`, dan `https://*.clerk.accounts.dev` untuk pengembangan lokal. Pada deployment produksi, asal API harus ditambahkan ke `connect-src` melalui `VITE_API_BASE_URL`/konfigurasi deployment agar panggilan `fetch` dari browser tidak diblokir CSP.
 
 ## 3. Panduan Implementasi UI Berdasarkan Guardrails (Untuk Role 3)
 

@@ -85,12 +85,18 @@ class Settings(BaseSettings):
     def missing_config_fields(self) -> list[str]:
         return [name for name, value in self.required_config_fields().items() if not value]
 
-    def validate_required(self) -> None:
-        if self.environment != "production":
-            return
+    def production_config_problems(self) -> list[str]:
         problems = list(self.missing_config_fields())
         if self.auth_mode != "clerk":
             problems.append("auth_mode (must be 'clerk')")
+        if self.export_storage != "r2":
+            problems.append("export_storage (must be 'r2')")
+        return problems
+
+    def validate_required(self) -> None:
+        if self.environment != "production":
+            return
+        problems = self.production_config_problems()
         if problems:
             raise RuntimeError("Missing required production configuration: " + ", ".join(problems))
 
