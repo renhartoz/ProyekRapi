@@ -63,6 +63,7 @@ def test_count_gfm_tables_detects_valid_tables_only() -> None:
     assert count_gfm_tables(f"{_VALID_TABLE}\n{_VALID_TABLE}") == 2
     assert count_gfm_tables("| A | B |\n| --x | --- |\n| 1 | 2 |") == 0
     assert count_gfm_tables(f"```\n{_VALID_TABLE}```") == 0
+    assert count_gfm_tables("    | A | B |\n    | --- | --- |\n    | 1 | 2 |") == 0
     assert count_gfm_tables("No tables here, just prose.") == 0
 
 
@@ -117,11 +118,11 @@ def test_required_artifacts_matrix_per_template() -> None:
 
     nasa_3 = _requirements(TemplateType.NASA_SPACE_APPS, "sec_3")
     assert {(item.kind, item.label) for item in nasa_3} == {
-        ("table", "Tabel sumber data"),
-        ("mermaid", "Diagram arsitektur sistem"),
+        ("table", "Data sources table"),
+        ("mermaid", "System architecture diagram"),
     }
     nasa_4 = _requirements(TemplateType.NASA_SPACE_APPS, "sec_4")
-    assert [(item.kind, item.label) for item in nasa_4] == [("table", "Tabel dampak dan skala")]
+    assert [(item.kind, item.label) for item in nasa_4] == [("table", "Impact and scale table")]
 
     handover_2 = _requirements(TemplateType.CLIENT_HANDOVER, "sec_2")
     assert [(item.kind, item.label) for item in handover_2] == [("mermaid", "Diagram modul")]

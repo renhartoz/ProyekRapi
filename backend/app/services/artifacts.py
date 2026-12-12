@@ -29,7 +29,12 @@ _MERMAID_HEADER_PATTERN: re.Pattern[str] = re.compile(
     r"|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph)\b"
 )
 _PERCENTAGE_PATTERN: re.Pattern[str] = re.compile(r"\d+(?:[.,]\d+)?\s*%")
-_CURRENCY_PATTERN: re.Pattern[str] = re.compile(r"Rp\s?\d[\d.,]*")
+_CURRENCY_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"Rp\s?\d[\d.,]*", re.IGNORECASE),
+    re.compile(r"\$\s?\d[\d.,]*"),
+    re.compile(r"\b(?:USD|IDR|EUR|SGD)\s?\d[\d.,]*", re.IGNORECASE),
+)
+_NUMERIC_TOKEN_PATTERN: re.Pattern[str] = re.compile(r"\d[\d.,]*")
 _ALLOWED_CURRENCY_UNITS: frozenset[str] = frozenset(
     {"rp", "idr", "usd", "$", "juta", "ribu", "million", "billion"}
 )
@@ -101,6 +106,9 @@ def count_gfm_tables(content: str) -> int:
             index += 1
             continue
         if in_fence:
+            index += 1
+            continue
+        if len(lines[index]) - len(lines[index].lstrip(" ")) >= 4:
             index += 1
             continue
         if index + 1 < len(lines) and _is_header_row(lines[index]):
@@ -182,9 +190,9 @@ def validate_artifacts(
     required_diagrams = [item for item in requirements if item.kind == "mermaid"]
     missing: list[str] = []
     if table_count < len(required_tables):
-        missing.extend(item.label for item in required_tables[table_count:])
+        missing.extend(dict.fromkeys(item.label for item in required_tables))
     if diagram_count < len(required_diagrams):
-        missing.extend(item.label for item in required_diagrams[diagram_count:])
+        missing.extend(dict.fromkeys(item.label for item in required_diagrams))
 
     return ArtifactValidation(
         missing=tuple(missing),
@@ -265,7 +273,6 @@ def validate_numeric_claims(
     facts: RepoFacts,
     metrics: ProjectMetrics | None,
 ) -> list[str]:
-    del facts
     stripped = _strip_fenced_blocks(content)
     percentages = _supported_percentages(metrics)
     currency = _supported_currency(metrics)
@@ -283,15 +290,17 @@ def validate_numeric_claims(
         seen.add(claim)
         unsupported.append(claim)
 
-    for match in _CURRENCY_PATTERN.finditer(stripped):
-        claim = match.group(0).strip()
-        if claim in seen:
-            continue
-        numeric = _parse_number(claim[2:].strip())
-        if numeric is not None and numeric in currency:
-            continue
-        seen.add(claim)
-        unsupported.append(claim)
+    for pattern in _CURRENCY_PATTERNS:
+        for match in pattern.finditer(stripped):
+            claim = match.group(0).strip()
+            if claim in seen:
+                continue
+            numeric_match = _NUMERIC_TOKEN_PATTERN.search(claim)
+            numeric = _parse_number(numeric_match.group(0)) if numeric_match else None
+            if numeric is not None and numeric in currency:
+                continue
+            seen.add(claim)
+            unsupported.append(claim)
 
     return unsupported
 

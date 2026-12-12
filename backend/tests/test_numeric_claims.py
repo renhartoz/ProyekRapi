@@ -81,6 +81,29 @@ def test_currency_matching_uses_metric_units() -> None:
     assert juta_supported == []
 
 
+def test_dollar_and_usd_claims_are_validated() -> None:
+    supported = validate_numeric_claims(
+        "ARR reached $50,000 in the first year.",
+        _FACTS,
+        _metrics((50_000, "$")),
+    )
+    assert supported == []
+
+    unsupported = validate_numeric_claims(
+        "ARR reached $75,000 in the first year.",
+        _FACTS,
+        _metrics((50_000, "$")),
+    )
+    assert unsupported == ["$75,000"]
+
+    usd_supported = validate_numeric_claims(
+        "The market is USD 2 million.",
+        _FACTS,
+        _metrics((2, "million")),
+    )
+    assert usd_supported == []
+
+
 def test_currency_without_currency_metric_is_unsupported() -> None:
     claims = validate_numeric_claims(
         "Biaya operasional Rp 500.000 per bulan.",

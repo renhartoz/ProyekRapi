@@ -116,8 +116,8 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                     "and implementation verified from the repository."
                 ),
                 required_artifacts=(
-                    ArtifactRequirement(kind="table", label="Tabel sumber data"),
-                    ArtifactRequirement(kind="mermaid", label="Diagram arsitektur sistem"),
+                    ArtifactRequirement(kind="table", label="Data sources table"),
+                    ArtifactRequirement(kind="mermaid", label="System architecture diagram"),
                 ),
             ),
             SectionSpec(
@@ -128,7 +128,7 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                     "operational feasibility, and scalability potential."
                 ),
                 required_artifacts=(
-                    ArtifactRequirement(kind="table", label="Tabel dampak dan skala"),
+                    ArtifactRequirement(kind="table", label="Impact and scale table"),
                 ),
             ),
             SectionSpec(
