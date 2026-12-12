@@ -88,8 +88,10 @@ class _Pipeline:
         self.progress: list[tuple[JobStep, int]] = []
         self.kwargs: dict[str, object] = {}
         self.facts: RepoFacts | None = None
+        self.taken: list[uuid.UUID] = []
 
     def take_facts(self, job_id: uuid.UUID) -> RepoFacts | None:
+        self.taken.append(job_id)
         facts = self.facts
         self.facts = None
         return facts
@@ -251,6 +253,40 @@ async def test_run_job_persists_result_sections_events_and_progress(session_fact
             .all()
         )
         assert chunks == []
+
+
+@pytest.mark.asyncio
+async def test_run_job_failure_drops_pending_facts(session_factory) -> None:
+    _, project_id, job_id = await _seed(session_factory)
+    failing = _Pipeline(error=AppError(503, ErrorCode.INTERNAL_SERVER_ERROR, "Sementara."))
+    failing.facts = RepoFacts(repo="acme/demo", language="Python", tech_stack=["FastAPI"])
+
+    with pytest.raises(AppError):
+        await run_job(job_id, session_factory=session_factory, pipeline=failing)
+
+    assert failing.taken == [job_id]
+    assert failing.take_facts(job_id) is None
+
+    async with session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        project = await ProjectRepository(session).get_by_id(project_id)
+        assert job is not None and project is not None
+        assert job.status == "FAILED"
+        assert job.retryable is True
+        assert project.facts is None
+
+
+@pytest.mark.asyncio
+async def test_run_job_drops_facts_when_generation_fails(session_factory) -> None:
+    _, _, job_id = await _seed(session_factory)
+    failing = _Pipeline(error=AppError(400, ErrorCode.MISSING_CONTEXT, "Konteks kosong."))
+    failing.facts = RepoFacts(repo="acme/demo", language="Python")
+
+    with pytest.raises(AppError):
+        await run_job(job_id, session_factory=session_factory, pipeline=failing)
+
+    assert failing.taken == [job_id]
+    assert failing.facts is None
 
 
 @pytest.mark.asyncio

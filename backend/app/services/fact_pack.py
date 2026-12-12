@@ -1,4 +1,5 @@
 import json
+import logging
 import posixpath
 import re
 import tomllib
@@ -14,6 +15,8 @@ from app.schemas.facts import (
     SecurityFacts,
     TestFacts,
 )
+
+logger = logging.getLogger(__name__)
 
 MAX_ENDPOINTS: int = 50
 MAX_ENV_VARS: int = 40
@@ -172,7 +175,7 @@ _DECORATOR_ENDPOINT_PATTERN: re.Pattern[str] = re.compile(
     r"(?:[rRbBuUfF]{1,2})?['\"]([^'\"\n]+)['\"]"
 )
 _JS_ENDPOINT_PATTERN: re.Pattern[str] = re.compile(
-    r"\b(?:app|router|server|api|fastify)\.(get|post|put|patch|delete|head|options|all)\s*\(\s*"
+    r"\b(?:app|router|server|fastify)\.(get|post|put|patch|delete|head|options|all)\s*\(\s*"
     r"['\"`]([^'\"`\n]+)['\"`]"
 )
 _FLASK_METHODS_PATTERN: re.Pattern[str] = re.compile(r"methods\s*=\s*\[([^\]]*)\]")
@@ -206,6 +209,10 @@ _DEPLOYMENT_BY_PATH: tuple[tuple[re.Pattern[str], str], ...] = (
 
 _DEPENDENCY_NAME_PATTERN: re.Pattern[str] = re.compile(
     r"^(@[a-z0-9_.-]+/[a-z0-9_.-]+|[a-z0-9_.-]+)"
+)
+_REQUIREMENT_LINE_PATTERN: re.Pattern[str] = re.compile(
+    r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[A-Za-z0-9_,.\- ]*\])?"
+    r"(?:\s*(?:===|==|~=|!=|<=|>=|<|>|@|;).*)?$"
 )
 
 
@@ -283,10 +290,16 @@ def _toml_mapping_keys(value: object, exclude: set[str] | None = None) -> set[st
 
 def _parse_requirements(content: str) -> set[str] | None:
     dependencies: set[str] = set()
-    for line in content.splitlines():
-        name = _normalize_dependency(line.split("#", 1)[0])
-        if name:
-            dependencies.add(name)
+    for raw_line in content.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line or line.startswith(("-", ".", "/", "\\")):
+            continue
+        if "://" in line or line.startswith("git+"):
+            continue
+        match = _REQUIREMENT_LINE_PATTERN.match(line)
+        if match is None:
+            continue
+        dependencies.add(match.group(1).lower())
     return dependencies
 
 
@@ -574,6 +587,7 @@ def build_repo_facts(
     try:
         return _assemble(tree, commits, safe_files, blocked_files)
     except Exception:
+        logger.warning("Fact extraction failed; returning minimal facts", exc_info=True)
         return RepoFacts(repo=_repo_label(tree), language=tree.language or "unknown")
 
 
@@ -589,14 +603,14 @@ def facts_to_markdown(facts: RepoFacts) -> str:
     lines.append(f"- Files scanned (safe): {facts.security.safe_files_count}")
     lines.append(f"- Blocked sensitive files: {facts.security.blocked_files_count}")
     if facts.topics:
-        lines.append(f"- Topics: {', '.join(facts.topics)}")
+        lines.append(f"- Topics: {', '.join(_md_cell(topic) for topic in facts.topics)}")
     if facts.languages:
         language_text = ", ".join(
-            f"{name} ({count})" for name, count in facts.languages.items()
+            f"{_md_cell(name)} ({count})" for name, count in facts.languages.items()
         )
         lines.append(f"- Languages: {language_text}")
     if facts.tech_stack:
-        lines.append(f"- Tech stack: {', '.join(facts.tech_stack)}")
+        lines.append(f"- Tech stack: {', '.join(_md_cell(item) for item in facts.tech_stack)}")
     if facts.tests.files or facts.tests.frameworks:
         frameworks = ", ".join(facts.tests.frameworks) if facts.tests.frameworks else "unknown"
         lines.append(f"- Test files: {facts.tests.files}; frameworks: {frameworks}")
