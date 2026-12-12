@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import type { ProjectResult } from '../types'
+import type { ProjectResult, TemplateType } from '../types'
 
 function createSampleProjectResult(overrides: Partial<ProjectResult> = {}): ProjectResult {
   return {
@@ -82,6 +82,66 @@ function findSidebarItem(host: HTMLElement, text: string): HTMLButtonElement {
   return button
 }
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
+function asyncCreateResponse(jobId: string, projectId: string): Response {
+  return jsonResponse({ job_id: jobId, project_id: projectId, status: 'QUEUED' }, 202)
+}
+
+function asyncJobResponse(jobId: string, projectId: string): Response {
+  return jsonResponse({
+    job_id: jobId,
+    project_id: projectId,
+    status: 'COMPLETED',
+    step: 'COMPLETED',
+    progress: 100,
+    error_code: null,
+    message: null,
+    result_available: true,
+  })
+}
+
+function asyncDetailResponse(
+  result: ProjectResult,
+  overrides: {
+    projectId?: string
+    title?: string
+    repoUrl?: string
+    templateType?: TemplateType
+    sectionDrafts?: Record<string, string>
+    readmeDraft?: string
+  } = {},
+): Response {
+  return jsonResponse({
+    summary: {
+      id: overrides.projectId ?? `project_${result.job_id}`,
+      title: overrides.title ?? 'Demo Repo',
+      repo_url: overrides.repoUrl ?? 'https://github.com/user/demo-app',
+      template_type: overrides.templateType ?? 'GEMASTIK',
+      status: 'COMPLETED',
+      updated_at: '2026-12-12T12:00:00Z',
+    },
+    result,
+    section_drafts: overrides.sectionDrafts ?? {},
+    readme_draft: overrides.readmeDraft ?? result.outputs.technical_readme,
+    metrics: null,
+  })
+}
+
+async function submitGeneration(host: HTMLDivElement): Promise<void> {
+  await act(async () => {
+    ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
+  })
+  await act(async () => {
+    for (let index = 0; index < 12; index += 1) await Promise.resolve()
+  })
+}
+
 beforeEach(() => {
   window.localStorage.clear()
 })
@@ -118,7 +178,7 @@ describe('App boot', () => {
 
 describe('App end-to-end state coordination', () => {
   it('generates project, unlocks export after inline NEEDS_INPUT edit, isolates active job metadata, and records live history', async () => {
-    const sampleResponse = {
+    const sampleResponse = createSampleProjectResult({
       job_id: 'job_live_42',
       status: 'COMPLETED',
       overall_confidence: 87,
@@ -142,14 +202,21 @@ describe('App end-to-end state coordination', () => {
           },
         ],
       },
-    }
+    })
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
-      if (url.endsWith('/projects/generate')) {
-        return new Response(JSON.stringify(sampleResponse), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
+      if (url.endsWith('/projects') && init?.method === 'POST') {
+        return asyncCreateResponse('job_live_42', 'project_live_42')
+      }
+      if (url.endsWith('/jobs/job_live_42')) {
+        return asyncJobResponse('job_live_42', 'project_live_42')
+      }
+      if (url.endsWith('/projects/project_live_42')) {
+        return asyncDetailResponse(sampleResponse, {
+          projectId: 'project_live_42',
+          title: 'demo-app',
+          templateType: 'NASA_SPACE_APPS',
         })
       }
       if (url.endsWith('/projects/export')) {
@@ -205,10 +272,7 @@ describe('App end-to-end state coordination', () => {
       nasaCard.click()
     })
 
-    await act(async () => {
-      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
-      await Promise.resolve()
-    })
+    await submitGeneration(host)
 
     expect(host.querySelector('.workspace-page')).not.toBeNull()
     expect(host.querySelector('.section-nav strong')?.textContent).toBe('Project Summary')
@@ -280,7 +344,7 @@ describe('App end-to-end state coordination', () => {
   })
 
   it('regenerates NEEDS_INPUT clarification via /projects/generate preserving active job context', async () => {
-    const initialResponse = {
+    const initialResponse = createSampleProjectResult({
       job_id: 'job_clarify_1',
       status: 'COMPLETED',
       overall_confidence: 70,
@@ -304,7 +368,7 @@ describe('App end-to-end state coordination', () => {
           },
         ],
       },
-    }
+    })
 
     const updatedResponse = {
       ...initialResponse,
@@ -325,17 +389,23 @@ describe('App end-to-end state coordination', () => {
       },
     }
 
-    let generateCalls = 0
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
-      if (String(input).endsWith('/projects/generate')) {
-        generateCalls += 1
-        return new Response(
-          JSON.stringify(generateCalls === 1 ? initialResponse : updatedResponse),
-          {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        )
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/projects') && init?.method === 'POST') {
+        return asyncCreateResponse('job_clarify_1', 'project_clarify_1')
+      }
+      if (url.endsWith('/jobs/job_clarify_1')) {
+        return asyncJobResponse('job_clarify_1', 'project_clarify_1')
+      }
+      if (url.endsWith('/projects/project_clarify_1')) {
+        return asyncDetailResponse(initialResponse, {
+          projectId: 'project_clarify_1',
+          title: 'app',
+          repoUrl: 'https://github.com/org/app',
+        })
+      }
+      if (url.endsWith('/projects/generate')) {
+        return jsonResponse(updatedResponse)
       }
       return new Response('{}', { status: 404 })
     })
@@ -354,10 +424,7 @@ describe('App end-to-end state coordination', () => {
       setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Konteks dasar.')
     })
 
-    await act(async () => {
-      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
-      await Promise.resolve()
-    })
+    await submitGeneration(host)
 
     const clarificationInput = host.querySelector('#clarification-sec_1') as HTMLTextAreaElement
     act(() => {
@@ -369,8 +436,11 @@ describe('App end-to-end state coordination', () => {
       await Promise.resolve()
     })
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    const secondBody = fetchMock.mock.calls[1]?.[1]?.body as FormData
+    const generateCall = fetchMock.mock.calls.find(([input]) =>
+      String(input).endsWith('/projects/generate'),
+    )
+    expect(generateCall).toBeDefined()
+    const secondBody = generateCall?.[1]?.body as FormData
     expect(secondBody.get('repo_url')).toBe('https://github.com/org/app')
     expect(secondBody.get('allowed_folders')).toBe('src, app')
     expect(String(secondBody.get('text_notes'))).toContain('Konteks dasar.')
@@ -423,10 +493,10 @@ describe('App end-to-end state coordination', () => {
     vi.resetModules()
   })
 
-  it('ignores header navigation while generating and returns to CreateProjectView with error when generate fails', async () => {
-    let resolveGenerate!: (value: Response) => void
+  it('returns to CreateProjectView with a safe notice when project creation fails', async () => {
+    let resolveCreate!: (value: Response) => void
     const pendingFetch = new Promise<Response>((resolve) => {
-      resolveGenerate = resolve
+      resolveCreate = resolve
     })
     vi.stubGlobal('fetch', vi.fn().mockReturnValue(pendingFetch))
 
@@ -446,14 +516,8 @@ describe('App end-to-end state coordination', () => {
 
     expect(host.querySelector('.generating-page')).not.toBeNull()
 
-    act(() => {
-      findSidebarItem(host, 'Riwayat').click()
-    })
-
-    expect(host.querySelector('.generating-page')).not.toBeNull()
-
     await act(async () => {
-      resolveGenerate(
+      resolveCreate(
         new Response(
           JSON.stringify({
             error_code: 'INVALID_REPO_URL',
@@ -508,19 +572,24 @@ describe('App end-to-end state coordination', () => {
 
     let resolveClarification!: (value: Response) => void
     let resolveExport!: (value: Response) => void
-    let generateCall = 0
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
+      if (url.endsWith('/projects') && init?.method === 'POST') {
+        return Promise.resolve(asyncCreateResponse('job_mutual_1', 'project_mutual_1'))
+      }
+      if (url.endsWith('/jobs/job_mutual_1')) {
+        return Promise.resolve(asyncJobResponse('job_mutual_1', 'project_mutual_1'))
+      }
+      if (url.endsWith('/projects/project_mutual_1')) {
+        return Promise.resolve(
+          asyncDetailResponse(initialResponse, {
+            projectId: 'project_mutual_1',
+            title: 'mutual',
+            repoUrl: 'https://github.com/org/mutual',
+          }),
+        )
+      }
       if (url.endsWith('/projects/generate')) {
-        generateCall += 1
-        if (generateCall === 1) {
-          return Promise.resolve(
-            new Response(JSON.stringify(initialResponse), {
-              status: 200,
-              headers: { 'Content-Type': 'application/json' },
-            }),
-          )
-        }
         return new Promise<Response>((resolve) => {
           resolveClarification = resolve
         })
@@ -558,10 +627,7 @@ describe('App end-to-end state coordination', () => {
       setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan awal')
     })
 
-    await act(async () => {
-      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
-      await Promise.resolve()
-    })
+    await submitGeneration(host)
 
     act(() => {
       setInputValue(
@@ -691,22 +757,35 @@ describe('App end-to-end state coordination', () => {
     })
 
     let resolveStaleClarification!: (value: Response) => void
-    let generateCall = 0
-    const fetchMock = vi.fn(() => {
-      generateCall += 1
-      if (generateCall === 1) {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/projects') && init?.method === 'POST') {
+        const project = String(init.body).includes('project-b') ? 'b' : 'a'
         return Promise.resolve(
-          new Response(JSON.stringify(projectAResponse), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
+          asyncCreateResponse(`job_project_${project}`, `project_${project}_id`),
+        )
+      }
+      if (url.endsWith('/jobs/job_project_a')) {
+        return Promise.resolve(asyncJobResponse('job_project_a', 'project_a_id'))
+      }
+      if (url.endsWith('/jobs/job_project_b')) {
+        return Promise.resolve(asyncJobResponse('job_project_b', 'project_b_id'))
+      }
+      if (url.endsWith('/projects/project_a_id')) {
+        return Promise.resolve(
+          asyncDetailResponse(projectAResponse, {
+            projectId: 'project_a_id',
+            title: 'project-a',
+            repoUrl: 'https://github.com/org/project-a',
           }),
         )
       }
-      if (generateCall === 2) {
+      if (url.endsWith('/projects/project_b_id')) {
         return Promise.resolve(
-          new Response(JSON.stringify(projectBResponse), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
+          asyncDetailResponse(projectBResponse, {
+            projectId: 'project_b_id',
+            title: 'project-b',
+            repoUrl: 'https://github.com/org/project-b',
           }),
         )
       }
@@ -728,10 +807,7 @@ describe('App end-to-end state coordination', () => {
       )
       setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan A')
     })
-    await act(async () => {
-      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
-      await Promise.resolve()
-    })
+    await submitGeneration(host)
 
     act(() => {
       findSidebarItem(host, 'Buat Dokumen').click()
@@ -743,10 +819,7 @@ describe('App end-to-end state coordination', () => {
       )
       setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan B')
     })
-    await act(async () => {
-      ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
-      await Promise.resolve()
-    })
+    await submitGeneration(host)
 
     expect(host.querySelector('.section-nav strong')?.textContent).toBe('Proyek B')
 

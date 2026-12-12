@@ -12,18 +12,54 @@ import {
   isSectionNeedsInputResolved,
 } from './lib/projectHelpers'
 import mockResult from './mocks/projectResult'
-import { exportProject, generateProject, isMockApi } from './services/projectApi'
+import { pollJob } from './lib/polling'
+import {
+  ApiClientError,
+  createProject,
+  exportProject,
+  generateProject,
+  getProject,
+  isMockApi,
+} from './services/projectApi'
 import type {
   AppNotification,
   DocumentTab,
   ExportProjectResult,
   HistoryItem,
+  JobStatusResponse,
   Page,
   Plan,
   ProjectResult,
   TemplateType,
   Theme,
 } from './types'
+
+const JOB_FAILED_NOTICE = 'Proses pembuatan dokumen gagal di server. Silakan coba lagi.'
+const SESSION_EXPIRED_NOTICE = 'Sesi Anda berakhir. Silakan masuk kembali untuk melanjutkan.'
+
+function describeGenerationFailure(error: unknown): string {
+  if (error instanceof ApiClientError && error.status === 401) return SESSION_EXPIRED_NOTICE
+  return error instanceof Error ? error.message : 'Dokumen gagal dibuat.'
+}
+
+function buildSubmissionFingerprint(input: {
+  repoUrl: string
+  templateType: TemplateType
+  textNotes: string
+  allowedFolders: string
+  audioFile: File | null
+}): string {
+  const audioSignature = input.audioFile
+    ? [input.audioFile.name, input.audioFile.size, input.audioFile.lastModified]
+    : null
+  return JSON.stringify([
+    input.repoUrl,
+    input.templateType,
+    input.textNotes,
+    input.allowedFolders,
+    audioSignature,
+  ])
+}
 
 function createSectionDrafts(result: ProjectResult): Record<string, string> {
   return Object.fromEntries(
@@ -137,6 +173,7 @@ function App() {
   const [isRecording, setIsRecording] = useState(false)
   const [isPreparingRecording, setIsPreparingRecording] = useState(false)
   const [isGenerating, setIsGenerating] = useState(false)
+  const [jobStatus, setJobStatus] = useState<JobStatusResponse | null>(null)
   const [isExporting, setIsExporting] = useState(false)
   const [isSubmittingClarification, setIsSubmittingClarification] = useState(false)
   const [downloadUrls, setDownloadUrls] = useState<ExportProjectResult['download_urls'] | null>(
@@ -177,6 +214,8 @@ function App() {
   const recordingRequestedRef = useRef(false)
   const mountedRef = useRef(true)
   const workspaceSessionRef = useRef(0)
+  const generationAbortRef = useRef<AbortController | null>(null)
+  const submissionKeyRef = useRef<{ fingerprint: string; key: string } | null>(null)
   const profileImageUrlRef = useRef('')
 
   const unreadNotifications = notifications.filter((notification) => notification.unread).length
@@ -201,13 +240,23 @@ function App() {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      generationAbortRef.current?.abort()
+      generationAbortRef.current = null
       if (audioRecorderRef.current?.state === 'recording') audioRecorderRef.current.stop()
       audioStreamRef.current?.getTracks().forEach((track) => track.stop())
     }
   }, [])
 
+  const cancelGeneration = () => {
+    generationAbortRef.current?.abort()
+    generationAbortRef.current = null
+    workspaceSessionRef.current += 1
+    setIsGenerating(false)
+    setJobStatus(null)
+  }
+
   const navigateTo = (nextPage: Page) => {
-    if (isGenerating) return
+    if (isGenerating) cancelGeneration()
     setNotice('')
     setPage(nextPage)
   }
@@ -357,11 +406,18 @@ function App() {
       audioFile: File | null
       historyId: string
       preferredSectionId?: string
+      sectionDrafts?: Record<string, string>
+      readmeDraft?: string
     },
   ) => {
-    const nextSectionDrafts = createSectionDrafts(result)
+    const nextSectionDrafts = {
+      ...createSectionDrafts(result),
+      ...(metadata.sectionDrafts ?? {}),
+    }
     const nextClarificationDrafts = createClarificationDrafts(result)
-    const nextReadmeDraft = result.outputs.technical_readme
+    const nextReadmeDraft = metadata.readmeDraft?.trim()
+      ? metadata.readmeDraft
+      : result.outputs.technical_readme
     const nextActiveSection =
       metadata.preferredSectionId &&
       result.outputs.business_sections.some(
@@ -414,39 +470,95 @@ function App() {
       }
     }
 
+    const submission = {
+      repoUrl: trimmedRepoUrl,
+      templateType: template,
+      textNotes: trimmedNotes,
+      allowedFolders: trimmedFolders,
+      audioFile,
+    }
+    const fingerprint = buildSubmissionFingerprint(submission)
+    if (submissionKeyRef.current?.fingerprint !== fingerprint) {
+      submissionKeyRef.current = { fingerprint, key: crypto.randomUUID() }
+    }
+    const idempotencyKey = submissionKeyRef.current.key
+
+    generationAbortRef.current?.abort()
+    const controller = new AbortController()
+    generationAbortRef.current = controller
+
     const requestToken = ++workspaceSessionRef.current
     setIsExporting(false)
     setIsSubmittingClarification(false)
     setNotice('')
     setDownloadUrls(null)
+    setJobStatus(null)
     setIsGenerating(true)
     try {
-      const result = await generateProject({
-        repoUrl: trimmedRepoUrl,
-        templateType: template,
-        audioFile,
-        textNotes: trimmedNotes,
-        allowedFolders: trimmedFolders,
-      })
+      let result: ProjectResult
+      let projectTitle = deriveProjectTitle(trimmedRepoUrl)
+      let projectRepoUrl = trimmedRepoUrl
+      let projectTemplate = template
+      let serverSectionDrafts: Record<string, string> | undefined
+      let serverReadmeDraft: string | undefined
+
+      if (isMockApi) {
+        result = await generateProject(submission)
+      } else {
+        const created = await createProject(
+          {
+            repoUrl: trimmedRepoUrl,
+            templateType: template,
+            textNotes: trimmedNotes,
+            allowedFolders: trimmedFolders,
+          },
+          idempotencyKey,
+        )
+        const finalStatus = await pollJob(
+          created.job_id,
+          (status) => {
+            if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+            setJobStatus(status)
+          },
+          controller.signal,
+        )
+        if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+        if (finalStatus.status !== 'COMPLETED' || !finalStatus.result_available) {
+          submissionKeyRef.current = null
+          setPage('create')
+          setNotice(JOB_FAILED_NOTICE)
+          return
+        }
+
+        const detail = await getProject(finalStatus.project_id || created.project_id)
+        if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+        result = detail.result
+        projectTitle = detail.summary.title || projectTitle
+        projectRepoUrl = detail.summary.repo_url || projectRepoUrl
+        projectTemplate = detail.summary.template_type
+        serverSectionDrafts = detail.section_drafts
+        serverReadmeDraft = detail.readme_draft
+      }
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
 
-      const projectTitle = deriveProjectTitle(trimmedRepoUrl)
       const historyId = `${result.job_id}-${Date.now()}`
       const { nextSectionDrafts, nextReadmeDraft } = applyGeneratedWorkspace(result, {
-        repoUrl: trimmedRepoUrl,
-        templateType: template,
+        repoUrl: projectRepoUrl,
+        templateType: projectTemplate,
         projectTitle,
         textNotes: trimmedNotes,
         allowedFolders: trimmedFolders,
         audioFile,
         historyId,
+        sectionDrafts: serverSectionDrafts,
+        readmeDraft: serverReadmeDraft,
       })
 
       const newHistoryItem: HistoryItem = {
         id: historyId,
         projectTitle,
-        repoUrl: trimmedRepoUrl,
-        templateType: template,
+        repoUrl: projectRepoUrl,
+        templateType: projectTemplate,
         status: computeHistoryStatus(result, nextSectionDrafts),
         updatedAt: formatSessionTimestamp(),
         result,
@@ -463,12 +575,16 @@ function App() {
         ...buildGenerateNotifications(result, projectTitle, historyId),
         ...items,
       ])
+      submissionKeyRef.current = null
+      setJobStatus(null)
       setPage('workspace')
     } catch (error) {
+      if (controller.signal.aborted) return
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
       setPage('create')
-      setNotice(error instanceof Error ? error.message : 'Dokumen gagal dibuat.')
+      setNotice(describeGenerationFailure(error))
     } finally {
+      if (generationAbortRef.current === controller) generationAbortRef.current = null
       if (mountedRef.current && workspaceSessionRef.current === requestToken) {
         setIsGenerating(false)
       }
@@ -703,7 +819,7 @@ function App() {
   }
 
   const openHistoryItem = (item: HistoryItem) => {
-    if (isGenerating) return
+    if (isGenerating) cancelGeneration()
     workspaceSessionRef.current += 1
     setIsExporting(false)
     setIsSubmittingClarification(false)
@@ -727,7 +843,7 @@ function App() {
   }
 
   const openNotification = (notification: AppNotification) => {
-    if (isGenerating) return
+    if (isGenerating) cancelGeneration()
     setNotifications((items) =>
       items.map((item) => (item.id === notification.id ? { ...item, unread: false } : item)),
     )
@@ -757,6 +873,8 @@ function App() {
     <GeneratingView
       hasAudio={Boolean(audioFile)}
       isGenerating={isGenerating}
+      jobStatus={jobStatus}
+      simulateProgress={isMockApi}
       unreadCount={unreadNotifications}
       profileImageUrl={profileImageUrl}
       theme={theme}

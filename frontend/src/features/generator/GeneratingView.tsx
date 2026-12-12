@@ -4,13 +4,40 @@ import { AppShell } from '../../components/layout/AppShell'
 import { Card, CardContent } from '../../components/ui/card'
 import { Progress } from '../../components/ui/progress'
 import { cn } from '../../lib/utils'
-import type { Page, Plan, Theme } from '../../types'
+import type { JobStatusResponse, JobStep, Page, Plan, Theme } from '../../types'
 
 const STEP_ADVANCE_INTERVAL_MS = 1_200
+
+interface GeneratingStep {
+  key: string
+  label: string
+  note: string | null
+}
+
+const ASYNC_STEPS: ReadonlyArray<{ step: JobStep; label: string }> = [
+  { step: 'QUEUED', label: 'Menunggu antrean pekerjaan' },
+  { step: 'SCANNING', label: 'Memindai repositori' },
+  { step: 'FILTERING', label: 'Menyaring berkas sensitif' },
+  { step: 'TRANSCRIBING', label: 'Transkripsi memo suara' },
+  { step: 'EMBEDDING', label: 'Menyiapkan embedding konteks' },
+  { step: 'RETRIEVING', label: 'Mengambil referensi relevan' },
+  { step: 'GENERATING_README', label: 'Menyusun README teknis' },
+  { step: 'GENERATING_SECTIONS', label: 'Menyusun bagian proposal' },
+  { step: 'VERIFYING', label: 'Memverifikasi kualitas dokumen' },
+  { step: 'PERSISTING', label: 'Menyimpan hasil proyek' },
+  { step: 'COMPLETED', label: 'Selesai' },
+]
+
+function asyncStepIndex(step: JobStep): number {
+  const index = ASYNC_STEPS.findIndex((item) => item.step === step)
+  return index >= 0 ? index : 0
+}
 
 export interface GeneratingViewProps {
   hasAudio: boolean
   isGenerating: boolean
+  jobStatus?: JobStatusResponse | null
+  simulateProgress?: boolean
   unreadCount: number
   logoSrc?: string
   profileImageUrl: string
@@ -26,6 +53,8 @@ export interface GeneratingViewProps {
 export function GeneratingView({
   hasAudio,
   isGenerating,
+  jobStatus = null,
+  simulateProgress = true,
   unreadCount,
   profileImageUrl,
   theme,
@@ -37,6 +66,7 @@ export function GeneratingView({
 }: GeneratingViewProps) {
   const [elapsedStepIndex, setElapsedStepIndex] = useState(0)
   const [prevIsGenerating, setPrevIsGenerating] = useState(isGenerating)
+  const shouldSimulate = simulateProgress && !jobStatus
 
   if (isGenerating !== prevIsGenerating) {
     setPrevIsGenerating(isGenerating)
@@ -44,7 +74,7 @@ export function GeneratingView({
   }
 
   useEffect(() => {
-    if (!isGenerating) return
+    if (!isGenerating || !shouldSimulate) return
 
     const timerId = window.setInterval(() => {
       setElapsedStepIndex((current) => {
@@ -57,21 +87,44 @@ export function GeneratingView({
     return () => {
       window.clearInterval(timerId)
     }
-  }, [hasAudio, isGenerating])
+  }, [hasAudio, isGenerating, shouldSimulate])
 
-  const activeStepIndex = isGenerating ? elapsedStepIndex : 0
-
-  const steps = [
-    { label: 'Scanning Repo', note: null },
-    { label: 'Filtering Security', note: null },
+  const demoSteps: GeneratingStep[] = [
+    { key: 'scanning', label: 'Scanning Repo', note: null },
+    { key: 'filtering', label: 'Filtering Security', note: null },
     {
+      key: 'transcribing',
       label: 'Transcribing Audio',
       note: hasAudio ? 'Memo suara diproses' : 'Dilewati: tanpa audio',
     },
-    { label: 'Generating Docs', note: null },
+    { key: 'generating', label: 'Generating Docs', note: null },
   ]
 
-  const progressValue = Math.min(90, Math.round(((activeStepIndex + 1) / steps.length) * 100))
+  const asyncSteps: GeneratingStep[] = ASYNC_STEPS.map((item) => ({
+    key: item.step,
+    label: item.label,
+    note: item.step === 'TRANSCRIBING' && !hasAudio ? 'Dilewati: tanpa audio' : null,
+  }))
+
+  const usesAsyncSteps = Boolean(jobStatus) || !simulateProgress
+  const steps = usesAsyncSteps ? asyncSteps : demoSteps
+  const isCompleted = jobStatus?.status === 'COMPLETED'
+  const activeStepIndex = jobStatus
+    ? asyncStepIndex(jobStatus.step)
+    : usesAsyncSteps
+      ? -1
+      : isGenerating
+        ? elapsedStepIndex
+        : 0
+  const progressValue = jobStatus
+    ? Math.max(0, Math.min(100, Math.round(jobStatus.progress)))
+    : shouldSimulate
+      ? Math.min(90, Math.round(((activeStepIndex + 1) / steps.length) * 100))
+      : 0
+  const caption =
+    jobStatus || simulateProgress
+      ? 'AI sedang memproses repositori dan konteks proyek.'
+      : 'Menunggu status pekerjaan dari server.'
 
   return (
     <AppShell
@@ -109,9 +162,7 @@ export function GeneratingView({
               <path d="M22 4a18 18 0 0 1 18 18" stroke="currentColor" strokeWidth="2" />
             </svg>
             <div className="flex flex-col gap-1">
-              <p className="text-sm text-muted-foreground">
-                AI sedang memproses repositori dan konteks proyek.
-              </p>
+              <p className="text-sm text-muted-foreground">{caption}</p>
             </div>
             <Progress
               value={progressValue}
@@ -120,8 +171,8 @@ export function GeneratingView({
             />
             <div className="generation-steps flex w-full flex-col gap-2">
               {steps.map((step, index) => {
-                const isComplete = index < activeStepIndex
-                const isActive = index === activeStepIndex
+                const isComplete = isCompleted ? index <= activeStepIndex : index < activeStepIndex
+                const isActive = !isCompleted && index === activeStepIndex
                 return (
                   <div
                     className={cn(
@@ -132,7 +183,7 @@ export function GeneratingView({
                           ? 'active border-primary'
                           : 'border-border text-muted-foreground',
                     )}
-                    key={step.label}
+                    key={step.key}
                     aria-current={isActive ? 'step' : undefined}
                   >
                     <span className="flex size-6 shrink-0 items-center justify-center font-mono text-xs">
