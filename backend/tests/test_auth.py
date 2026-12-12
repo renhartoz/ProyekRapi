@@ -68,9 +68,7 @@ def test_verify_clerk_token_returns_claims_for_valid_token(
 ) -> None:
     private_key, public_key = _make_keypair()
     settings = _auth_settings()
-    monkeypatch.setattr(
-        "app.core.auth._resolve_signing_key", lambda _s, _t: public_key
-    )
+    monkeypatch.setattr("app.core.auth._resolve_signing_key", lambda _s, _t: public_key)
     token = _sign(_valid_claims(), private_key)
 
     claims = verify_clerk_token(token, settings)
@@ -83,9 +81,7 @@ def test_verify_clerk_token_returns_claims_for_valid_token(
 def test_verify_clerk_token_rejects_expired_token(monkeypatch: pytest.MonkeyPatch) -> None:
     private_key, public_key = _make_keypair()
     settings = _auth_settings()
-    monkeypatch.setattr(
-        "app.core.auth._resolve_signing_key", lambda _s, _t: public_key
-    )
+    monkeypatch.setattr("app.core.auth._resolve_signing_key", lambda _s, _t: public_key)
     token = _sign(_valid_claims(exp=datetime.now(UTC) - timedelta(seconds=1)), private_key)
 
     with pytest.raises(AppError) as exc_info:
@@ -98,9 +94,7 @@ def test_verify_clerk_token_rejects_expired_token(monkeypatch: pytest.MonkeyPatc
 def test_verify_clerk_token_rejects_wrong_issuer(monkeypatch: pytest.MonkeyPatch) -> None:
     private_key, public_key = _make_keypair()
     settings = _auth_settings()
-    monkeypatch.setattr(
-        "app.core.auth._resolve_signing_key", lambda _s, _t: public_key
-    )
+    monkeypatch.setattr("app.core.auth._resolve_signing_key", lambda _s, _t: public_key)
     token = _sign(_valid_claims(iss="https://evil.example.com"), private_key)
 
     with pytest.raises(AppError) as exc_info:
@@ -113,9 +107,7 @@ def test_verify_clerk_token_rejects_wrong_issuer(monkeypatch: pytest.MonkeyPatch
 def test_verify_clerk_token_rejects_missing_subject(monkeypatch: pytest.MonkeyPatch) -> None:
     private_key, public_key = _make_keypair()
     settings = _auth_settings()
-    monkeypatch.setattr(
-        "app.core.auth._resolve_signing_key", lambda _s, _t: public_key
-    )
+    monkeypatch.setattr("app.core.auth._resolve_signing_key", lambda _s, _t: public_key)
     claims = _valid_claims()
     claims.pop("sub")
     token = _sign(claims, private_key)
@@ -132,9 +124,7 @@ def test_verify_clerk_token_rejects_untrusted_authorized_party(
 ) -> None:
     private_key, public_key = _make_keypair()
     settings = _auth_settings()
-    monkeypatch.setattr(
-        "app.core.auth._resolve_signing_key", lambda _s, _t: public_key
-    )
+    monkeypatch.setattr("app.core.auth._resolve_signing_key", lambda _s, _t: public_key)
     token = _sign(_valid_claims(azp="https://evil.example.com"), private_key)
 
     with pytest.raises(AppError) as exc_info:
@@ -289,9 +279,7 @@ async def test_me_upserts_user_for_valid_token_in_clerk_mode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     private_key, public_key = _make_keypair()
-    monkeypatch.setattr(
-        "app.core.auth._resolve_signing_key", lambda _s, _t: public_key
-    )
+    monkeypatch.setattr("app.core.auth._resolve_signing_key", lambda _s, _t: public_key)
     settings = Settings(
         _env_file=None,
         environment="development",
@@ -310,9 +298,7 @@ async def test_me_upserts_user_for_valid_token_in_clerk_mode(
     token = _sign(_valid_claims(), private_key)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
-        resp = await client.get(
-            "/api/v1/me", headers={"Authorization": f"Bearer {token}"}
-        )
+        resp = await client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
 
     assert resp.status_code == 200
     body = resp.json()

@@ -30,7 +30,7 @@ class RateLimiter:
         limit: int,
         window_seconds: int,
     ) -> RateLimitResult:
-        if not self.settings.rate_limit_enabled:
+        if not self.settings.rate_limit_enabled and self.settings.environment != "production":
             return RateLimitResult(
                 allowed=True,
                 remaining=limit,

@@ -127,6 +127,21 @@ async def test_pipeline_sends_incr_expire_pttl() -> None:
 
 
 @pytest.mark.asyncio
+async def test_production_enforces_even_when_disabled() -> None:
+    fake = _FixedWindowUpstash(window_seconds=60)
+    limiter = RateLimiter(
+        _settings(environment="production", rate_limit_enabled=False),
+        transport=httpx.MockTransport(fake.handle),
+    )
+
+    first = await limiter.check("user_1", "generate", limit=1, window_seconds=60)
+    second = await limiter.check("user_1", "generate", limit=1, window_seconds=60)
+
+    assert first.allowed is True
+    assert second.allowed is False
+
+
+@pytest.mark.asyncio
 async def test_redis_down_production_raises_503() -> None:
     def down(_request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused")
