@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     r2_bucket: str = ""
     r2_endpoint: str = ""
 
+    inngest_event_key: str = ""
+    inngest_signing_key: str = ""
+
     sentry_dsn: str = ""
     sentry_traces_sample_rate: float = 0.1
     rate_limit_enabled: bool = True
@@ -78,6 +81,8 @@ class Settings(BaseSettings):
             "r2_bucket": self.r2_bucket,
             "r2_endpoint": self.r2_endpoint,
             "groq_api_key": self.groq_api_key,
+            "inngest_event_key": self.inngest_event_key,
+            "inngest_signing_key": self.inngest_signing_key,
         }
         if self.embedding_provider == "gemini":
             fields["gemini_api_key"] = self.gemini_api_key

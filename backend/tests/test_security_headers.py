@@ -36,6 +36,8 @@ def _production_settings() -> Settings:
         r2_bucket="bucket",
         r2_endpoint="https://r2.example.com",
         groq_api_key="gsk_test_key",
+        inngest_event_key="inngest-event-key",
+        inngest_signing_key="inngest-signing-key",
         cors_origins="https://app.example.com",
     )
 

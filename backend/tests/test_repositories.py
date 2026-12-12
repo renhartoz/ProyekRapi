@@ -87,7 +87,7 @@ async def test_project_create_and_get_for_user(session_factory) -> None:
         fetched = await repo.get_for_user(project.id, user_id)
         assert fetched is not None
         assert fetched.title == "My Project"
-        assert fetched.status == "draft"
+        assert fetched.status == "QUEUED"
 
 
 @pytest.mark.asyncio
@@ -212,24 +212,24 @@ async def test_job_create_get_and_update_status(session_factory) -> None:
     async with session_factory() as session:
         user_id = await _upsert_user(session, "user_1")
         repo = JobRepository(session)
-        job = await repo.create(user_id, status="queued", template_type="GEMASTIK")
-        assert job.status == "queued"
+        job = await repo.create(user_id, status="QUEUED", template_type="GEMASTIK")
+        assert job.status == "QUEUED"
 
         updated = await repo.update_status(
             job.id,
             user_id,
-            "completed",
+            "COMPLETED",
             result={"outputs": {"technical_readme": "# Hi"}},
             metrics={"overall_confidence": 88.5},
         )
         assert updated is not None
-        assert updated.status == "completed"
+        assert updated.status == "COMPLETED"
         assert updated.result == {"outputs": {"technical_readme": "# Hi"}}
         assert updated.metrics == {"overall_confidence": 88.5}
 
         fetched = await repo.get_for_user(job.id, user_id)
         assert fetched is not None
-        assert fetched.status == "completed"
+        assert fetched.status == "COMPLETED"
 
 
 @pytest.mark.asyncio
@@ -239,7 +239,7 @@ async def test_job_update_status_returns_none_for_other_user(session_factory) ->
         other_id = await _upsert_user(session, "other")
         repo = JobRepository(session)
         job = await repo.create(owner_id)
-        assert await repo.update_status(job.id, other_id, "completed") is None
+        assert await repo.update_status(job.id, other_id, "COMPLETED") is None
         assert await repo.get_for_user(job.id, other_id) is None
 
 

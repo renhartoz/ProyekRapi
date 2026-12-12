@@ -1,16 +1,26 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from inngest import fast_api as inngest_fast_api
 
 from app.api.error_handlers import register_error_handlers
-from app.api.routes import health_router, me_router, router, usage_router
+from app.api.routes import (
+    health_router,
+    jobs_router,
+    me_router,
+    projects_async_router,
+    router,
+    usage_router,
+)
 from app.core.config import Settings, get_settings
 from app.core.middleware import SecurityHeadersMiddleware
 from app.db.engine import create_engine_and_session
 from app.services.entitlements import EntitlementService
 from app.services.exporter import DocumentExporter
+from app.services.jobs import InlineDispatcher, InngestDispatcher
 from app.services.pipeline import ProjectPipeline
 from app.services.rate_limit import RateLimiter
 from app.services.storage import ExportStorage
+from app.worker.inngest_functions import build_inngest_bundle
 
 _IGNORED_SENTRY_PATHS = frozenset({"/", "/api/v1/health", "/api/v1/health/vector"})
 
@@ -46,7 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=resolved_settings.cors_origins_list,
         allow_origin_regex=resolved_settings.cors_origin_regex.strip() or None,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "OPTIONS"],
         allow_headers=["*"],
     )
     application.add_middleware(
@@ -71,11 +81,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.entitlements = EntitlementService(
         resolved_settings, application.state.session_factory
     )
+    inngest_client, inngest_functions = build_inngest_bundle(
+        resolved_settings,
+        application.state.session_factory,
+        application.state.pipeline,
+    )
+    application.state.inngest_client = inngest_client
+    application.state.job_dispatcher = (
+        InngestDispatcher(inngest_client)
+        if resolved_settings.environment == "production"
+        else InlineDispatcher(application.state.session_factory, application.state.pipeline)
+    )
     register_error_handlers(application)
     application.include_router(router, prefix="/api/v1")
     application.include_router(me_router, prefix="/api/v1")
     application.include_router(health_router, prefix="/api/v1")
     application.include_router(usage_router, prefix="/api/v1")
+    application.include_router(jobs_router, prefix="/api/v1")
+    application.include_router(projects_async_router, prefix="/api/v1")
+    inngest_fast_api.serve(application, inngest_client, inngest_functions)
 
     @application.get("/")
     async def root_health() -> dict[str, str]:

@@ -1,0 +1,365 @@
+import uuid
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.auth import DEV_USER_ID, CurrentUser
+from app.core.config import Settings
+from app.db.base import Base
+from app.db.repositories import JobRepository, ProjectRepository, UserRepository
+from app.main import create_app
+from app.schemas.project import (
+    AutonomyMode,
+    BusinessSectionOutput,
+    DownloadUrls,
+    GenerateProjectResponse,
+    ProjectOutputs,
+    SecurityReport,
+)
+from app.services.entitlements import EntitlementService
+
+
+def _settings(tmp_path: Path) -> Settings:
+    return Settings(
+        _env_file=None,
+        environment="test",
+        auth_mode="dev",
+        database_url=f"sqlite+aiosqlite:///{tmp_path / 'app.db'}",
+        export_dir=str(tmp_path / "exports"),
+        chroma_dir=str(tmp_path / "chroma"),
+        rate_limit_enabled=False,
+    )
+
+
+async def _make_app(tmp_path: Path) -> tuple[FastAPI, AsyncEngine]:
+    app = create_app(settings=_settings(tmp_path))
+    engine: AsyncEngine = app.state.engine
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    return app, engine
+
+
+def _dev_user() -> CurrentUser:
+    return CurrentUser(
+        id=DEV_USER_ID,
+        clerk_user_id="dev_user",
+        email="dev@proyekrapi.local",
+        name="Pengguna Lokal",
+        plan="free",
+    )
+
+
+def _generate_result(job_id: str) -> GenerateProjectResponse:
+    return GenerateProjectResponse(
+        job_id=job_id,
+        status="COMPLETED",
+        overall_confidence=90.0,
+        autonomy_mode=AutonomyMode.AUGMENT,
+        security_report=SecurityReport(scanned_files_count=1),
+        audio_transcript="",
+        outputs=ProjectOutputs(
+            technical_readme="# Demo",
+            business_sections=[
+                BusinessSectionOutput(
+                    section_id="sec_1",
+                    title="Bab 1",
+                    content="Isi",
+                    confidence_score=90.0,
+                    mode=AutonomyMode.AUGMENT,
+                    review_note=None,
+                )
+            ],
+        ),
+    )
+
+
+class _Dispatcher:
+    def __init__(self) -> None:
+        self.jobs: list[uuid.UUID] = []
+
+    async def dispatch(self, job_id: uuid.UUID) -> None:
+        self.jobs.append(job_id)
+
+
+async def _seed_project(
+    app: FastAPI,
+    *,
+    clerk_user_id: str = "dev_user",
+    with_result: bool = False,
+) -> tuple[uuid.UUID, uuid.UUID]:
+    async with app.state.session_factory() as session:
+        if clerk_user_id == "dev_user":
+            user = await UserRepository(session).upsert_dev_user(uuid.UUID(DEV_USER_ID), "dev_user")
+        else:
+            user = await UserRepository(session).upsert_by_clerk_id(clerk_user_id)
+        repo = ProjectRepository(session)
+        project = await repo.create(
+            user.id,
+            "acme/demo",
+            repo_url="https://github.com/acme/demo",
+            template_type="GEMASTIK",
+        )
+        job = await JobRepository(session).create(
+            user.id,
+            project_id=project.id,
+            template_type="GEMASTIK",
+            repo_url="https://github.com/acme/demo",
+            payload={"text_notes": "Catatan", "allowed_folders": ""},
+        )
+        if with_result:
+            result = _generate_result(str(job.id)).model_dump(mode="json")
+            await JobRepository(session).complete(job.id, result, {"duration_ms": 10})
+            await repo.set_result(project.id, result, {"duration_ms": 10}, "COMPLETED")
+            await repo.replace_generated_sections(
+                project.id,
+                [
+                    section.model_dump(mode="json")
+                    for section in _generate_result(str(job.id)).outputs.business_sections
+                ],
+            )
+        return project.id, job.id
+
+
+@pytest.mark.asyncio
+async def test_create_project_returns_202_persists_and_consumes_quota(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    dispatcher = _Dispatcher()
+    app.state.job_dispatcher = dispatcher
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects",
+            json={
+                "repo_url": "https://github.com/acme/demo",
+                "template_type": "GEMASTIK",
+                "text_notes": "Catatan",
+                "allowed_folders": "src",
+                "metrics": {"duration_ms": 1},
+            },
+        )
+
+    assert resp.status_code == 202
+    body = resp.json()
+    assert body["status"] == "QUEUED"
+    assert body["job_id"] and body["project_id"]
+
+    async with app.state.session_factory() as session:
+        job = await JobRepository(session).get_for_user(
+            uuid.UUID(body["job_id"]), uuid.UUID(DEV_USER_ID)
+        )
+        project = await ProjectRepository(session).get_for_user(
+            uuid.UUID(body["project_id"]), uuid.UUID(DEV_USER_ID)
+        )
+        assert job is not None and project is not None
+        assert job.status == "QUEUED"
+        assert job.step == "QUEUED"
+        assert job.progress == 0
+        assert job.payload == {
+            "text_notes": "Catatan",
+            "allowed_folders": "src",
+            "metrics": {"duration_ms": 1},
+        }
+        assert job.project_id == project.id
+        assert project.status == "QUEUED"
+
+    assert dispatcher.jobs == [uuid.UUID(body["job_id"])]
+    usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
+        _dev_user()
+    )
+    assert usage.projects_used == 1
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_duplicate_create_returns_existing_job_without_extra_quota(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    dispatcher = _Dispatcher()
+    app.state.job_dispatcher = dispatcher
+    payload = {
+        "repo_url": "https://github.com/acme/demo",
+        "template_type": "GEMASTIK",
+        "text_notes": "Catatan",
+    }
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        first = await client.post("/api/v1/projects", json=payload)
+        second = await client.post("/api/v1/projects", json=payload)
+
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert second.json() == first.json()
+    assert len(dispatcher.jobs) == 1
+    usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
+        _dev_user()
+    )
+    assert usage.projects_used == 1
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_projects_and_jobs_are_owner_scoped(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, job_id = await _seed_project(app, clerk_user_id="other-user")
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        project_resp = await client.get(f"/api/v1/projects/{project_id}")
+        job_resp = await client.get(f"/api/v1/jobs/{job_id}")
+        patch_resp = await client.patch(
+            f"/api/v1/projects/{project_id}/sections/sec_1",
+            json={"content": "Hack", "version": 0},
+        )
+        export_resp = await client.post(f"/api/v1/projects/{project_id}/exports")
+
+    assert project_resp.status_code == 404
+    assert job_resp.status_code == 404
+    assert patch_resp.status_code == 404
+    assert export_resp.status_code == 404
+    assert project_resp.json()["error_code"] == "NOT_FOUND"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_job_status_reports_progress_and_terminal_state(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, job_id = await _seed_project(app)
+    async with app.state.session_factory() as session:
+        await JobRepository(session).update_progress(job_id, "GENERATING_SECTIONS", 60)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get(f"/api/v1/jobs/{job_id}")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "job_id": str(job_id),
+        "project_id": str(project_id),
+        "status": "RUNNING",
+        "step": "GENERATING_SECTIONS",
+        "progress": 60,
+        "error_code": None,
+        "message": None,
+        "result_available": False,
+    }
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_list_and_detail_projects(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, job_id = await _seed_project(app, with_result=True)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        list_resp = await client.get("/api/v1/projects?page=1&page_size=10")
+        detail_resp = await client.get(f"/api/v1/projects/{project_id}")
+
+    assert list_resp.status_code == 200
+    listed = list_resp.json()
+    assert listed["total"] == 1
+    assert listed["items"][0]["id"] == str(project_id)
+    assert listed["items"][0]["status"] == "COMPLETED"
+
+    assert detail_resp.status_code == 200
+    detail = detail_resp.json()
+    assert detail["summary"]["id"] == str(project_id)
+    assert detail["result"]["job_id"] == str(job_id)
+    assert detail["section_drafts"] == {"sec_1": "Isi"}
+    assert detail["readme_draft"] == "# Demo"
+    assert detail["metrics"] == {"duration_ms": 10}
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_detail_conflicts_until_result_exists(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get(f"/api/v1/projects/{project_id}")
+
+    assert resp.status_code == 409
+    assert resp.json()["error_code"] == "CONFLICT"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_section_draft_version_conflict(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        first = await client.patch(
+            f"/api/v1/projects/{project_id}/sections/sec_1",
+            json={"content": "Final", "version": 0},
+        )
+        stale = await client.patch(
+            f"/api/v1/projects/{project_id}/sections/sec_1",
+            json={"content": "Stale", "version": 0},
+        )
+        second = await client.patch(
+            f"/api/v1/projects/{project_id}/sections/sec_1",
+            json={"content": "Final 2", "version": 1},
+        )
+
+    assert first.status_code == 200
+    assert first.json() == {"section_id": "sec_1", "content": "Final", "version": 1}
+    assert stale.status_code == 409
+    assert stale.json()["error_code"] == "CONFLICT"
+    assert second.status_code == 200
+    assert second.json()["version"] == 2
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_export_returns_signed_urls_and_consumes_quota(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, job_id = await _seed_project(app, with_result=True)
+    publish = AsyncMock(
+        return_value=DownloadUrls(
+            pdf_url="https://storage.example.com/proposal.pdf?sig=1",
+            readme_url="https://storage.example.com/README.md?sig=2",
+        )
+    )
+    app.state.export_storage.publish = publish
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/exports")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "download_urls": {
+            "pdf_url": "https://storage.example.com/proposal.pdf?sig=1",
+            "readme_url": "https://storage.example.com/README.md?sig=2",
+        }
+    }
+    request = publish.await_args.args[0]
+    assert request.job_id == str(job_id)
+    assert request.project_title == "acme/demo"
+    assert request.business_sections[0].content == "Isi"
+    usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
+        _dev_user()
+    )
+    assert usage.exports_used == 1
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_inngest_serve_endpoint_responds(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get("/api/inngest")
+
+    assert resp.status_code == 200
+    assert resp.json()["function_count"] == 1
+    await engine.dispose()

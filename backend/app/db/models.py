@@ -5,10 +5,12 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
     DateTime,
     Float,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -63,8 +65,10 @@ class Project(TimestampMixin, Base):
     repo_url: Mapped[str | None] = mapped_column(String(2048))
     template_type: Mapped[str | None] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="draft", server_default="draft"
+        String(32), nullable=False, default="QUEUED", server_default="QUEUED"
     )
+    result: Mapped[dict[str, object] | None] = mapped_column(JSON)
+    metrics: Mapped[dict[str, object] | None] = mapped_column(JSON)
 
 
 class ProjectSection(TimestampMixin, Base):
@@ -83,6 +87,7 @@ class ProjectSection(TimestampMixin, Base):
     confidence_score: Mapped[float | None] = mapped_column(Float)
     mode: Mapped[str | None] = mapped_column(String(32))
     review_note: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
 class Job(TimestampMixin, Base):
@@ -94,13 +99,23 @@ class Job(TimestampMixin, Base):
         ForeignKey("projects.id", ondelete="SET NULL"), index=True
     )
     status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="queued", server_default="queued"
+        String(32), nullable=False, default="QUEUED", server_default="QUEUED"
     )
+    step: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="QUEUED", server_default="QUEUED"
+    )
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     template_type: Mapped[str | None] = mapped_column(String(32))
     repo_url: Mapped[str | None] = mapped_column(String(2048))
+    payload: Mapped[dict[str, object] | None] = mapped_column(JSON)
     result: Mapped[dict[str, object] | None] = mapped_column(JSON)
     metrics: Mapped[dict[str, object] | None] = mapped_column(JSON)
     error: Mapped[str | None] = mapped_column(Text)
+    error_code: Mapped[str | None] = mapped_column(String(64))
+    message: Mapped[str | None] = mapped_column(Text)
+    result_available: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
 
 
 class JobEvent(CreatedAtMixin, Base):

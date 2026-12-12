@@ -13,6 +13,7 @@ from app.core.template_specs import TemplateSpec, get_template_spec
 from app.mcp_server.client import GitHubMCPClient
 from app.mcp_server.github_api import CommitSummary, RepoTreePayload, parse_github_url
 from app.schemas.project import GenerateProjectResponse, SecurityReport, TemplateType
+from app.schemas.projects import JobStep
 from app.services.llm import LLMOrchestrator
 from app.services.rag import RAGEngine, RetrievedChunk
 from app.services.security import SecurityFilter
@@ -243,7 +244,12 @@ class ProjectPipeline:
         audio_bytes: bytes | None = None,
         text_notes: str | None = None,
         allowed_folders: str | None = None,
+        progress_callback: Callable[[JobStep, int], None] | None = None,
     ) -> GenerateProjectResponse:
+        def report(step: JobStep, progress: int) -> None:
+            if progress_callback is not None:
+                progress_callback(step, progress)
+
         coords = parse_github_url(repo_url)
         has_audio = bool(audio_bytes)
         cleaned_notes = text_notes.strip() if text_notes else ""
@@ -258,6 +264,9 @@ class ProjectPipeline:
         parsed_folders = self._security.parse_allowed_folders(allowed_folders)
         spec = get_template_spec(template_type)
 
+        report(JobStep.SCANNING, 5)
+        if has_audio:
+            report(JobStep.TRANSCRIBING, 10)
         try:
             async with asyncio.TaskGroup() as task_group:
                 repo_task = task_group.create_task(
@@ -281,8 +290,10 @@ class ProjectPipeline:
         audio_transcript = stt_task.result() if stt_task is not None else ""
         business_context = _build_business_context(audio_transcript, cleaned_notes)
         rag = await self._get_rag()
+        report(JobStep.FILTERING, 30)
 
         try:
+            report(JobStep.EMBEDDING, 45)
             await asyncio.to_thread(
                 rag.index_project,
                 job_id,
@@ -290,6 +301,7 @@ class ProjectPipeline:
                 extracted_repo.repo_summary,
                 business_context,
             )
+            report(JobStep.RETRIEVING, 60)
             readme_chunks, section_chunks = await asyncio.to_thread(
                 self._retrieve_chunks,
                 rag,
@@ -298,6 +310,8 @@ class ProjectPipeline:
                 extracted_repo.repo_summary,
                 business_context,
             )
+            report(JobStep.GENERATING_README, 70)
+            report(JobStep.GENERATING_SECTIONS, 80)
             outputs, overall_confidence, autonomy_mode = await self._llm.generate_outputs(
                 template_type=template_type,
                 repo_summary=extracted_repo.repo_summary,
@@ -305,12 +319,14 @@ class ProjectPipeline:
                 readme_chunks=readme_chunks,
                 section_chunks=section_chunks,
             )
+            report(JobStep.VERIFYING, 90)
         finally:
             try:
                 await asyncio.to_thread(rag.cleanup_collection, job_id)
             except Exception:
                 logger.warning("Failed to cleanup collection for job_id=%s", job_id, exc_info=True)
 
+        report(JobStep.PERSISTING, 97)
         return GenerateProjectResponse(
             job_id=job_id,
             status="COMPLETED",

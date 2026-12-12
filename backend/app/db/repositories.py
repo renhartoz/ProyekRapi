@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Job, Project, ProjectSection, UsageEvent, User
+from app.db.models import Job, JobEvent, Project, ProjectSection, UsageEvent, User
 
 
 class UserRepository:
@@ -68,7 +68,9 @@ class ProjectRepository:
         title: str,
         repo_url: str | None = None,
         template_type: str | None = None,
-        status: str = "draft",
+        status: str = "QUEUED",
+        result: dict[str, object] | None = None,
+        metrics: dict[str, object] | None = None,
     ) -> Project:
         project = Project(
             user_id=user_id,
@@ -76,6 +78,8 @@ class ProjectRepository:
             repo_url=repo_url,
             template_type=template_type,
             status=status,
+            result=result,
+            metrics=metrics,
         )
         self.session.add(project)
         await self.session.commit()
@@ -86,6 +90,9 @@ class ProjectRepository:
             select(Project).where(Project.id == project_id, Project.user_id == user_id)
         )
         return result.scalar_one_or_none()
+
+    async def get_by_id(self, project_id: uuid.UUID) -> Project | None:
+        return await self.session.get(Project, project_id)
 
     async def list_for_user(
         self,
@@ -102,6 +109,57 @@ class ProjectRepository:
         )
         return list(result.scalars().all())
 
+    async def count_for_user(self, user_id: uuid.UUID) -> int:
+        return int(
+            await self.session.scalar(
+                select(func.count(Project.id)).where(Project.user_id == user_id)
+            )
+            or 0
+        )
+
+    async def set_status(self, project_id: uuid.UUID, status: str) -> None:
+        project = await self.session.get(Project, project_id)
+        if project is None:
+            return
+        project.status = status
+        await self.session.commit()
+
+    async def set_result(
+        self,
+        project_id: uuid.UUID,
+        result: dict[str, object],
+        metrics: dict[str, object] | None,
+        status: str,
+    ) -> None:
+        project = await self.session.get(Project, project_id)
+        if project is None:
+            return
+        project.result = result
+        project.metrics = metrics
+        project.status = status
+        await self.session.commit()
+
+    async def list_sections(self, project_id: uuid.UUID) -> list[ProjectSection]:
+        result = await self.session.execute(
+            select(ProjectSection)
+            .where(ProjectSection.project_id == project_id)
+            .order_by(ProjectSection.section_id)
+        )
+        return list(result.scalars().all())
+
+    async def get_section(
+        self,
+        project_id: uuid.UUID,
+        section_id: str,
+    ) -> ProjectSection | None:
+        result = await self.session.execute(
+            select(ProjectSection).where(
+                ProjectSection.project_id == project_id,
+                ProjectSection.section_id == section_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
     async def save_section_draft(
         self,
         project_id: uuid.UUID,
@@ -112,6 +170,7 @@ class ProjectRepository:
         confidence_score: float | None = None,
         mode: str | None = None,
         review_note: str | None = None,
+        version: int | None = None,
     ) -> ProjectSection | None:
         owned = await self.session.scalar(
             select(Project.id).where(Project.id == project_id, Project.user_id == user_id)
@@ -134,6 +193,7 @@ class ProjectRepository:
                 confidence_score=confidence_score,
                 mode=mode,
                 review_note=review_note,
+                version=version if version is not None else 0,
             )
             self.session.add(section)
         else:
@@ -142,8 +202,46 @@ class ProjectRepository:
             section.confidence_score = confidence_score
             section.mode = mode
             section.review_note = review_note
+            if version is not None:
+                section.version = version
         await self.session.commit()
         return section
+
+    async def replace_generated_sections(
+        self,
+        project_id: uuid.UUID,
+        sections: list[dict[str, object]],
+    ) -> None:
+        existing = await self.list_sections(project_id)
+        existing_by_id = {section.section_id: section for section in existing}
+        seen: set[str] = set()
+        for item in sections:
+            section_id = str(item["section_id"])
+            seen.add(section_id)
+            section = existing_by_id.get(section_id)
+            if section is None:
+                section = ProjectSection(
+                    project_id=project_id,
+                    section_id=section_id,
+                    title=str(item["title"]),
+                    content=str(item["content"]),
+                    version=0,
+                )
+                self.session.add(section)
+            section.title = str(item["title"])
+            section.content = str(item["content"])
+            raw_confidence = item.get("confidence_score")
+            section.confidence_score = (
+                float(raw_confidence) if isinstance(raw_confidence, int | float) else None
+            )
+            raw_mode = item.get("mode")
+            section.mode = str(raw_mode) if raw_mode is not None else None
+            raw_note = item.get("review_note")
+            section.review_note = str(raw_note) if raw_note is not None else None
+        for section_id, section in existing_by_id.items():
+            if section_id not in seen:
+                await self.session.delete(section)
+        await self.session.commit()
 
 
 class JobRepository:
@@ -154,16 +252,20 @@ class JobRepository:
         self,
         user_id: uuid.UUID,
         project_id: uuid.UUID | None = None,
-        status: str = "queued",
+        status: str = "QUEUED",
         template_type: str | None = None,
         repo_url: str | None = None,
+        payload: dict[str, object] | None = None,
     ) -> Job:
         job = Job(
             user_id=user_id,
             project_id=project_id,
             status=status,
+            step="QUEUED",
+            progress=0,
             template_type=template_type,
             repo_url=repo_url,
+            payload=payload,
         )
         self.session.add(job)
         await self.session.commit()
@@ -174,6 +276,87 @@ class JobRepository:
             select(Job).where(Job.id == job_id, Job.user_id == user_id)
         )
         return result.scalar_one_or_none()
+
+    async def get_by_id(self, job_id: uuid.UUID) -> Job | None:
+        return await self.session.get(Job, job_id)
+
+    async def find_active_for_user(
+        self,
+        user_id: uuid.UUID,
+        repo_url: str,
+        template_type: str,
+    ) -> Job | None:
+        result = await self.session.execute(
+            select(Job)
+            .where(
+                Job.user_id == user_id,
+                Job.repo_url == repo_url,
+                Job.template_type == template_type,
+                Job.status.in_(["QUEUED", "RUNNING"]),
+            )
+            .order_by(Job.created_at.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def claim(self, job_id: uuid.UUID) -> Job | None:
+        result = await self.session.execute(
+            Job.__table__.update()
+            .where(Job.id == job_id, Job.status.in_(["QUEUED", "FAILED"]))
+            .values(status="RUNNING", step="QUEUED", progress=0)
+        )
+        await self.session.commit()
+        if result.rowcount != 1:
+            return None
+        job = await self.session.get(Job, job_id)
+        if job is None:
+            return None
+        await self.session.refresh(job)
+        return job
+
+    async def update_progress(self, job_id: uuid.UUID, step: str, progress: int) -> None:
+        job = await self.session.get(Job, job_id)
+        if job is None or job.status in {"COMPLETED", "FAILED"}:
+            return
+        job.status = "RUNNING"
+        job.step = step
+        job.progress = max(0, min(progress, 100))
+        await self.session.commit()
+
+    async def complete(
+        self,
+        job_id: uuid.UUID,
+        result: dict[str, object],
+        metrics: dict[str, object] | None,
+    ) -> None:
+        job = await self.session.get(Job, job_id)
+        if job is None:
+            return
+        job.status = "COMPLETED"
+        job.step = "COMPLETED"
+        job.progress = 100
+        job.result = result
+        job.metrics = metrics
+        job.result_available = True
+        job.error_code = None
+        job.message = None
+        await self.session.commit()
+
+    async def fail(
+        self,
+        job_id: uuid.UUID,
+        error_code: str,
+        message: str,
+    ) -> None:
+        job = await self.session.get(Job, job_id)
+        if job is None:
+            return
+        job.status = "FAILED"
+        job.step = "FAILED"
+        job.result_available = False
+        job.error_code = error_code
+        job.message = message
+        await self.session.commit()
 
     async def update_status(
         self,
@@ -196,6 +379,30 @@ class JobRepository:
             job.error = error
         await self.session.commit()
         return job
+
+
+class JobEventRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def record(
+        self,
+        job_id: uuid.UUID,
+        event_type: str,
+        payload: dict[str, object] | None = None,
+    ) -> JobEvent:
+        event = JobEvent(job_id=job_id, event_type=event_type, payload=payload)
+        self.session.add(event)
+        await self.session.commit()
+        return event
+
+    async def list_for_job(self, job_id: uuid.UUID) -> list[JobEvent]:
+        result = await self.session.execute(
+            select(JobEvent)
+            .where(JobEvent.job_id == job_id)
+            .order_by(JobEvent.created_at, JobEvent.event_type)
+        )
+        return list(result.scalars().all())
 
 
 class UsageEventRepository:

@@ -36,6 +36,18 @@ class CreateProjectRequest(BaseModel):
     metrics: dict[str, object] | None = None
 
 
+class CreateProjectResponse(BaseModel):
+    job_id: str
+    project_id: str
+    status: JobStatus
+
+
+class SectionDraftResponse(BaseModel):
+    section_id: str
+    content: str
+    version: int = Field(ge=0)
+
+
 class JobStatusResponse(BaseModel):
     job_id: str
     project_id: str

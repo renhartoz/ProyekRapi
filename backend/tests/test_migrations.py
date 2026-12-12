@@ -85,6 +85,42 @@ def test_document_chunks_migration_is_importable() -> None:
     assert callable(module.downgrade)
 
 
+def test_job_progress_migration_is_importable() -> None:
+    path = BACKEND_DIR / "migrations" / "versions" / "0003_job_progress.py"
+    spec = importlib.util.spec_from_file_location("migration_0003_job_progress", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "0003"
+    assert module.down_revision == "0002"
+    assert callable(module.upgrade)
+    assert callable(module.downgrade)
+
+
+def test_job_progress_metadata_matches_migration_surface() -> None:
+    jobs_table = Base.metadata.tables["jobs"]
+    assert {
+        "step",
+        "progress",
+        "payload",
+        "error_code",
+        "message",
+        "result_available",
+    } <= set(jobs_table.columns.keys())
+    assert jobs_table.c.status.server_default.arg == "QUEUED"
+    assert jobs_table.c.step.server_default.arg == "QUEUED"
+    assert jobs_table.c.progress.server_default.arg == "0"
+
+    projects_table = Base.metadata.tables["projects"]
+    assert {"result", "metrics"} <= set(projects_table.columns.keys())
+    assert projects_table.c.status.server_default.arg == "QUEUED"
+
+    sections_table = Base.metadata.tables["project_sections"]
+    assert "version" in sections_table.columns
+    assert sections_table.c.version.server_default.arg == "0"
+
+
 def test_document_chunk_metadata_matches_migration_surface() -> None:
     assert models.DocumentChunk.__tablename__ == "document_chunks"
     table = Base.metadata.tables["document_chunks"]
@@ -134,6 +170,20 @@ def test_migration_upgrade_head_sqlite(tmp_path) -> None:
         "embedding",
         "created_at",
     } <= chunk_columns
+
+    job_columns = {column["name"] for column in inspector.get_columns("jobs")}
+    assert {
+        "step",
+        "progress",
+        "payload",
+        "error_code",
+        "message",
+        "result_available",
+    } <= job_columns
+    project_columns = {column["name"] for column in inspector.get_columns("projects")}
+    assert {"result", "metrics"} <= project_columns
+    section_columns = {column["name"] for column in inspector.get_columns("project_sections")}
+    assert "version" in section_columns
     engine.dispose()
 
 

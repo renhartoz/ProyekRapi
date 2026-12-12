@@ -73,6 +73,8 @@ def _production_settings_kwargs() -> dict[str, str]:
         "r2_bucket": "bucket",
         "r2_endpoint": "https://r2.example.com",
         "groq_api_key": "gsk_test_key",
+        "inngest_event_key": "inngest-event-key",
+        "inngest_signing_key": "inngest-signing-key",
         "export_storage": "r2",
         "cors_origins": "https://app.example.com",
     }
@@ -104,6 +106,8 @@ def test_validate_required_raises_when_production_keys_missing() -> None:
         "r2_bucket",
         "r2_endpoint",
         "groq_api_key",
+        "inngest_event_key",
+        "inngest_signing_key",
     ):
         assert field in message
 

@@ -48,6 +48,8 @@ async def test_health_reports_ok_when_fully_configured(tmp_path) -> None:
         r2_bucket="bucket",
         r2_endpoint="https://r2.example.com",
         groq_api_key="gsk_test_key",
+        inngest_event_key="inngest-event-key",
+        inngest_signing_key="inngest-signing-key",
         export_dir=str(tmp_path / "exports"),
         chroma_dir=str(tmp_path / "chroma"),
     )
@@ -87,6 +89,8 @@ async def test_health_reports_storage_configured_via_r2(tmp_path) -> None:
         r2_secret_access_key="secret-key",
         r2_endpoint="https://r2.example.com",
         groq_api_key="gsk_test_key",
+        inngest_event_key="inngest-event-key",
+        inngest_signing_key="inngest-signing-key",
         export_dir=str(tmp_path / "exports"),
         chroma_dir=str(tmp_path / "chroma"),
     )

@@ -1,0 +1,273 @@
+import logging
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import (
+    enforce_export_rate_limit,
+    enforce_generate_rate_limit,
+    get_entitlements,
+    get_session,
+    require_export_quota,
+    require_project_quota,
+)
+from app.core.auth import CurrentUser, get_current_user
+from app.core.exceptions import AppError, ErrorCode
+from app.db.models import Project
+from app.db.repositories import JobRepository, ProjectRepository
+from app.mcp_server.github_api import parse_github_url
+from app.schemas.project import (
+    ExportBusinessSection,
+    ExportProjectRequest,
+    ExportProjectResponse,
+    ProjectResult,
+    TemplateType,
+)
+from app.schemas.projects import (
+    CreateProjectRequest,
+    CreateProjectResponse,
+    JobStatus,
+    ProjectDetail,
+    ProjectListResponse,
+    ProjectSummary,
+    SectionDraftResponse,
+    UpdateSectionDraftRequest,
+)
+from app.services.entitlements import EntitlementService
+from app.services.jobs import JobDispatcher
+from app.services.storage import ExportStorage
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+def _job_status(value: str) -> JobStatus:
+    try:
+        return JobStatus(value)
+    except ValueError:
+        return JobStatus.QUEUED
+
+
+def _template_type(value: str | None) -> TemplateType:
+    try:
+        return TemplateType(value) if value else TemplateType.GEMASTIK
+    except ValueError:
+        return TemplateType.GEMASTIK
+
+
+def _summary(project: Project) -> ProjectSummary:
+    return ProjectSummary(
+        id=str(project.id),
+        title=project.title,
+        repo_url=project.repo_url or "",
+        template_type=_template_type(project.template_type),
+        status=_job_status(project.status),
+        updated_at=project.updated_at,
+    )
+
+
+def _user_id(current_user: CurrentUser) -> uuid.UUID:
+    return uuid.UUID(current_user.id)
+
+
+@router.post("/projects", status_code=202)
+async def create_project(
+    payload: CreateProjectRequest,
+    request: Request,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    _rate_limit: Annotated[None, Depends(enforce_generate_rate_limit)],
+    _quota: Annotated[None, Depends(require_project_quota)],
+    entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> CreateProjectResponse:
+    coordinates = parse_github_url(payload.repo_url)
+    user_id = _user_id(current_user)
+    repo_url = payload.repo_url.strip()
+    template_type = payload.template_type.value
+
+    job_repo = JobRepository(session)
+    project_repo = ProjectRepository(session)
+
+    existing = await job_repo.find_active_for_user(user_id, repo_url, template_type)
+    if existing is not None and existing.project_id is not None:
+        existing_project = await project_repo.get_for_user(existing.project_id, user_id)
+        if existing_project is not None:
+            return CreateProjectResponse(
+                job_id=str(existing.id),
+                project_id=str(existing_project.id),
+                status=_job_status(existing.status),
+            )
+
+    project = await project_repo.create(
+        user_id,
+        title=f"{coordinates.owner}/{coordinates.repo}",
+        repo_url=repo_url,
+        template_type=template_type,
+        status=JobStatus.QUEUED.value,
+    )
+    job = await job_repo.create(
+        user_id,
+        project_id=project.id,
+        status=JobStatus.QUEUED.value,
+        template_type=template_type,
+        repo_url=repo_url,
+        payload={
+            "text_notes": payload.text_notes,
+            "allowed_folders": payload.allowed_folders,
+            "metrics": payload.metrics,
+        },
+    )
+    await entitlements.consume_project(current_user)
+
+    dispatcher: JobDispatcher = request.app.state.job_dispatcher
+    await dispatcher.dispatch(job.id)
+    return CreateProjectResponse(
+        job_id=str(job.id),
+        project_id=str(project.id),
+        status=JobStatus.QUEUED,
+    )
+
+
+@router.get("/projects")
+async def list_projects(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> ProjectListResponse:
+    repo = ProjectRepository(session)
+    user_id = _user_id(current_user)
+    projects = await repo.list_for_user(
+        user_id,
+        limit=page_size,
+        offset=(page - 1) * page_size,
+    )
+    return ProjectListResponse(
+        items=[_summary(project) for project in projects],
+        total=await repo.count_for_user(user_id),
+    )
+
+
+@router.get("/projects/{project_id}")
+async def get_project(
+    project_id: uuid.UUID,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ProjectDetail:
+    repo = ProjectRepository(session)
+    project = await repo.get_for_user(project_id, _user_id(current_user))
+    if project is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
+    if project.result is None:
+        raise AppError(409, ErrorCode.CONFLICT, "Project result is not available yet.")
+
+    result = ProjectResult.model_validate(project.result)
+    sections = await repo.list_sections(project.id)
+    return ProjectDetail(
+        summary=_summary(project),
+        result=result,
+        section_drafts={section.section_id: section.content for section in sections},
+        readme_draft=result.outputs.technical_readme,
+        metrics=project.metrics,
+    )
+
+
+@router.patch("/projects/{project_id}/sections/{section_id}")
+async def update_section_draft(
+    project_id: uuid.UUID,
+    section_id: str,
+    payload: UpdateSectionDraftRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> SectionDraftResponse:
+    repo = ProjectRepository(session)
+    user_id = _user_id(current_user)
+    project = await repo.get_for_user(project_id, user_id)
+    if project is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
+
+    section = await repo.get_section(project_id, section_id)
+    current_version = section.version if section is not None else 0
+    if payload.version != current_version:
+        raise AppError(
+            409,
+            ErrorCode.CONFLICT,
+            "Draft version conflict. Reload the latest draft.",
+        )
+
+    saved = await repo.save_section_draft(
+        project_id,
+        user_id,
+        section_id,
+        section.title if section is not None else section_id,
+        payload.content,
+        confidence_score=section.confidence_score if section is not None else None,
+        mode=section.mode if section is not None else None,
+        review_note=section.review_note if section is not None else None,
+        version=payload.version + 1,
+    )
+    if saved is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
+    return SectionDraftResponse(
+        section_id=saved.section_id,
+        content=saved.content,
+        version=saved.version,
+    )
+
+
+@router.post("/projects/{project_id}/exports")
+async def export_project(
+    project_id: uuid.UUID,
+    request: Request,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    _rate_limit: Annotated[None, Depends(enforce_export_rate_limit)],
+    _quota: Annotated[None, Depends(require_export_quota)],
+    entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ExportProjectResponse:
+    repo = ProjectRepository(session)
+    project = await repo.get_for_user(project_id, _user_id(current_user))
+    if project is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
+    if project.result is None:
+        raise AppError(409, ErrorCode.CONFLICT, "Project result is not available yet.")
+
+    result = ProjectResult.model_validate(project.result)
+    sections = await repo.list_sections(project.id)
+    export_sections = (
+        [
+            ExportBusinessSection(
+                section_id=section.section_id,
+                title=section.title,
+                content=section.content,
+            )
+            for section in sections
+        ]
+        if sections
+        else [
+            ExportBusinessSection(
+                section_id=section.section_id,
+                title=section.title,
+                content=section.content,
+            )
+            for section in result.outputs.business_sections
+        ]
+    )
+    export_request = ExportProjectRequest(
+        job_id=result.job_id,
+        template_type=_template_type(project.template_type),
+        project_title=project.title,
+        technical_readme=result.outputs.technical_readme,
+        business_sections=export_sections,
+    )
+
+    export_storage: ExportStorage = request.app.state.export_storage
+    download_urls = await export_storage.publish(export_request, current_user)
+    try:
+        await entitlements.consume_export(current_user)
+    except Exception:
+        logger.exception("Failed to record export usage for project_id=%s", project.id)
+    return ExportProjectResponse(download_urls=download_urls)

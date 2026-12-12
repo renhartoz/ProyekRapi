@@ -8,7 +8,7 @@
 
 * **Base URL Lokal (Frontend):** `http://localhost:3000`
 
-* **CORS Policy:** Backend wajib mengizinkan origin `http://localhost:3000` dan seluruh metode (`GET`, `POST`, `OPTIONS`).
+* **CORS Policy:** Backend wajib mengizinkan origin `http://localhost:3000` dan seluruh metode (`GET`, `POST`, `PATCH`, `PUT`, `OPTIONS`).
 
 * **Format Data:** Gunakan `multipart/form-data` untuk endpoint yang menerima file audio, dan `application/json` untuk seluruh respons serta endpoint ekspor.
 
@@ -47,7 +47,7 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 }
 ```
 
-`202` berarti proyek dan job sudah tercatat; respons **tidak** menunggu pipeline selesai.
+`202` berarti proyek dan job sudah tercatat; respons **tidak** menunggu pipeline selesai. Permintaan dibuat dengan kombinasi pengguna, `repo_url`, dan `template_type` yang sama saat job sebelumnya masih `QUEUED`/`RUNNING` akan mengembalikan job yang sama tanpa membuat proyek baru atau menambah pemakaian kuota. Di development/test job dijalankan in-process; di production event `proyekrapi/job.requested` dikirim ke Inngest dan `INNGEST_EVENT_KEY` serta `INNGEST_SIGNING_KEY` wajib diisi.
 
 #### B. Status Job
 
@@ -138,7 +138,15 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 { "content": "Teks final setelah disunting", "version": 2 }
 ```
 
-`version` adalah versi draf yang dipegang klien. Bila versi di server sudah berubah, backend mengembalikan `409` dengan envelope error standar dan klien harus memuat ulang draf terbaru.
+`version` adalah versi draf yang dipegang klien. Bila versi di server sudah berubah, backend mengembalikan `409` dengan envelope error standar (`CONFLICT`) dan klien harus memuat ulang draf terbaru.
+
+**Response Sukses (`200 OK`):**
+
+```
+{ "section_id": "sec_1", "content": "Teks final setelah disunting", "version": 3 }
+```
+
+Server menyimpan konten lalu menaikkan `version` sebanyak satu; respons berisi versi baru yang harus dipakai klien untuk penyimpanan berikutnya.
 
 #### E. Ekspor Proyek
 
@@ -156,7 +164,7 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 }
 ```
 
-Aturan penyimpanan (`local`, `r2`, `vercel_blob`) sama dengan endpoint ekspor lama.
+Aturan penyimpanan (`local`, `r2`, `vercel_blob`) sama dengan endpoint ekspor lama. Ekspor async tetap dibatasi rate limit dan mengonsumsi kuota ekspor bulanan seperti endpoint lama.
 
 ### Endpoint 1: Generate Dokumen Ganda (Legacy Sinkron)
 

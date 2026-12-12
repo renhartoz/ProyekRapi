@@ -132,6 +132,7 @@ httpx==0.29.0
     # via
     #   chromadb
     #   groq
+    #   inngest
     #   langchain-core
     #   proyekrapi-backend
 httpx2==2.18.1
@@ -157,6 +158,10 @@ importlib-resources==7.1.0
     # via chromadb
 iniconfig==2.3.1
     # via pytest
+inngest==0.5.20
+    # via proyekrapi-backend
+jcs==0.3.0
+    # via inngest
 jinja2==3.1.6
     # via proyekrapi-backend
 jmespath==1.1.0
@@ -286,6 +291,7 @@ pydantic==2.14.4
     #   chromadb
     #   fastapi
     #   groq
+    #   inngest
     #   kubernetes
     #   langchain-core
     #   langsmith
@@ -423,6 +429,7 @@ typing-extensions==4.16.0
     #   grpcio
     #   httpx2
     #   huggingface-hub
+    #   inngest
     #   kubernetes
     #   langchain-core
     #   langchain-protocol
