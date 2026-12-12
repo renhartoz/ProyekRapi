@@ -37,7 +37,7 @@ class ProjectOutputs(BaseModel):
     business_sections: list[BusinessSectionOutput]
 
 
-class GenerateProjectResponse(BaseModel):
+class ProjectResult(BaseModel):
     job_id: str
     status: str = "COMPLETED"
     overall_confidence: float = Field(ge=0.0, le=100.0)
@@ -45,6 +45,10 @@ class GenerateProjectResponse(BaseModel):
     security_report: SecurityReport
     audio_transcript: str | None = None
     outputs: ProjectOutputs
+
+
+class GenerateProjectResponse(ProjectResult):
+    pass
 
 
 class ExportBusinessSection(BaseModel):

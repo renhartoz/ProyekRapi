@@ -16,9 +16,153 @@
 
 ## 2. Kontrak API (API Contract)
 
-### Endpoint 1: Generate Dokumen Ganda
+### Kontrak Async Proyek & Job (Phase 2)
+
+Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil detail proyek setelah selesai. Seluruh endpoint proyek/job/draft/ekspor wajib menyertakan header `Authorization: Bearer <Clerk JWT>` (kecuali `AUTH_MODE=dev`) dan hanya mengembalikan data milik pengguna yang terautentikasi.
+
+#### A. Buat Proyek Async
+
+* **Method & URL:** `POST /api/v1/projects`
+* **Content-Type:** `application/json`
+
+```
+{
+  "repo_url": "https://github.com/user/repo",
+  "template_type": "GEMASTIK",
+  "text_notes": "Catatan tambahan",
+  "allowed_folders": "src,app",
+  "metrics": null
+}
+```
+
+`repo_url` dan `template_type` wajib; `text_notes` dan `allowed_folders` default string kosong; `metrics` opsional.
+
+**Response Sukses (`202 Accepted`):**
+
+```
+{
+  "job_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "project_id": "123e4567-e89b-12d3-a456-426614174000",
+  "status": "QUEUED"
+}
+```
+
+`202` berarti proyek dan job sudah tercatat; respons **tidak** menunggu pipeline selesai.
+
+#### B. Status Job
+
+* **Method & URL:** `GET /api/v1/jobs/{job_id}`
+
+**Response Sukses (`200 OK`):**
+
+```
+{
+  "job_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "project_id": "123e4567-e89b-12d3-a456-426614174000",
+  "status": "RUNNING",
+  "step": "GENERATING_SECTIONS",
+  "progress": 60,
+  "error_code": null,
+  "message": null,
+  "result_available": false
+}
+```
+
+* `status`: `QUEUED`, `RUNNING`, `COMPLETED`, atau `FAILED`.
+* `step`: `QUEUED`, `SCANNING`, `FILTERING`, `TRANSCRIBING`, `EMBEDDING`, `RETRIEVING`, `GENERATING_README`, `GENERATING_SECTIONS`, `VERIFYING`, `PERSISTING`, `COMPLETED`, atau `FAILED`.
+* `progress`: bilangan bulat `0`–`100`.
+* `error_code`/`message`: terisi saat `status` `FAILED`.
+* `result_available`: `true` bila hasil proyek sudah dapat diambil melalui detail proyek.
+* Job berstatus terminal (`COMPLETED`/`FAILED`) tidak berubah lagi; polling boleh dihentikan.
+
+#### C. Daftar & Detail Proyek
+
+* **Method & URL:** `GET /api/v1/projects?page=1&page_size=20`
+
+```
+{
+  "items": [
+    {
+      "id": "123e4567-e89b-12d3-a456-426614174000",
+      "title": "ProyekRapi AI",
+      "repo_url": "https://github.com/user/repo",
+      "template_type": "GEMASTIK",
+      "status": "COMPLETED",
+      "updated_at": "2026-12-12T12:00:00Z"
+    }
+  ],
+  "total": 1
+}
+```
+
+* **Method & URL:** `GET /api/v1/projects/{project_id}`
+
+```
+{
+  "summary": {
+    "id": "123e4567-e89b-12d3-a456-426614174000",
+    "title": "ProyekRapi AI",
+    "repo_url": "https://github.com/user/repo",
+    "template_type": "GEMASTIK",
+    "status": "COMPLETED",
+    "updated_at": "2026-12-12T12:00:00Z"
+  },
+  "result": {
+    "job_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "status": "COMPLETED",
+    "overall_confidence": 88.5,
+    "autonomy_mode": "AUGMENT",
+    "security_report": {
+      "scanned_files_count": 24,
+      "blocked_sensitive_files": [".env"],
+      "safe_files": ["src/main.py", "package.json"]
+    },
+    "audio_transcript": "Transkrip contoh",
+    "outputs": {
+      "technical_readme": "# ProyekRapi AI",
+      "business_sections": []
+    }
+  },
+  "section_drafts": { "sec_1": "Draf bagian" },
+  "readme_draft": "# ProyekRapi AI",
+  "metrics": { "duration_ms": 9000 }
+}
+```
+
+#### D. Simpan Draf Bagian
+
+* **Method & URL:** `PATCH /api/v1/projects/{project_id}/sections/{section_id}`
+* **Content-Type:** `application/json`
+
+```
+{ "content": "Teks final setelah disunting", "version": 2 }
+```
+
+`version` adalah versi draf yang dipegang klien. Bila versi di server sudah berubah, backend mengembalikan `409` dengan envelope error standar dan klien harus memuat ulang draf terbaru.
+
+#### E. Ekspor Proyek
+
+* **Method & URL:** `POST /api/v1/projects/{project_id}/exports`
+* **Content-Type:** `application/json`
+
+**Response Sukses (`200 OK`):**
+
+```
+{
+  "download_urls": {
+    "pdf_url": "http://localhost:8000/api/v1/downloads/7c9e6679-7425-40de-944b-e07fc1f90ae7_proposal.pdf",
+    "readme_url": "http://localhost:8000/api/v1/downloads/7c9e6679-7425-40de-944b-e07fc1f90ae7_README.md"
+  }
+}
+```
+
+Aturan penyimpanan (`local`, `r2`, `vercel_blob`) sama dengan endpoint ekspor lama.
+
+### Endpoint 1: Generate Dokumen Ganda (Legacy Sinkron)
 
 Memulai pemindaian repositori, transkripsi audio, dan generasi draf awal.
+
+Endpoint ini dipertahankan untuk satu rilis selama migrasi ke alur async. Endpoint tetap mengonsumsi kuota dan **tidak** membuat job async; frontend baru wajib memakai `POST /api/v1/projects`.
 
 * **Method & URL:** `POST /api/v1/projects/generate`
 

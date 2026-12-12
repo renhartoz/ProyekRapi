@@ -258,6 +258,8 @@ packaging==26.4
     #   pytest
 pathspec==1.1.1
     # via proyekrapi-backend
+pgvector==0.5.1
+    # via proyekrapi-backend
 pillow==13.0.0
     # via weasyprint
 pluggy==1.7.0

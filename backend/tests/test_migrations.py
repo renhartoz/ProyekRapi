@@ -1,11 +1,14 @@
+import importlib.util
 import os
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
 
+from app.db import models
+from app.db.base import Base
 from app.db.urls import to_sync_migration_url
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -16,6 +19,7 @@ EXPECTED_TABLES = {
     "project_sections",
     "jobs",
     "job_events",
+    "document_chunks",
     "export_records",
     "subscriptions",
     "payment_events",
@@ -68,14 +72,68 @@ def _run_upgrade(db_url: str) -> None:
     command.upgrade(cfg, "head")
 
 
+def test_document_chunks_migration_is_importable() -> None:
+    path = BACKEND_DIR / "migrations" / "versions" / "0002_document_chunks.py"
+    spec = importlib.util.spec_from_file_location("migration_0002_document_chunks", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "0002"
+    assert module.down_revision == "0001"
+    assert callable(module.upgrade)
+    assert callable(module.downgrade)
+
+
+def test_document_chunk_metadata_matches_migration_surface() -> None:
+    assert models.DocumentChunk.__tablename__ == "document_chunks"
+    table = Base.metadata.tables["document_chunks"]
+    assert set(table.columns.keys()) == {
+        "id",
+        "project_id",
+        "job_id",
+        "source",
+        "kind",
+        "content",
+        "embedding",
+        "created_at",
+    }
+    assert table.c.embedding.type.dim == 768
+    assert table.c.job_id.index is True
+    assert table.c.project_id.index is True
+
+    embedding_index = next(
+        index for index in table.indexes if index.name == "document_chunks_embedding_idx"
+    )
+    assert embedding_index.dialect_options["postgresql"]["using"] == "hnsw"
+    assert embedding_index.dialect_options["postgresql"]["ops"] == {
+        "embedding": "vector_cosine_ops"
+    }
+
+
 def test_migration_upgrade_head_sqlite(tmp_path) -> None:
     db_url = f"sqlite:///{tmp_path / 'migration.db'}"
     _run_upgrade(db_url)
 
     engine = create_engine(db_url)
-    tables = set(inspect(engine).get_table_names())
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
     assert EXPECTED_TABLES <= tables
-    assert "document_chunks" not in tables
+
+    chunk_indexes = {index["name"] for index in inspector.get_indexes("document_chunks")}
+    assert {"ix_document_chunks_project_id", "ix_document_chunks_job_id"} <= chunk_indexes
+    assert "document_chunks_embedding_idx" not in chunk_indexes
+    chunk_columns = {column["name"] for column in inspector.get_columns("document_chunks")}
+    assert {
+        "id",
+        "project_id",
+        "job_id",
+        "source",
+        "kind",
+        "content",
+        "embedding",
+        "created_at",
+    } <= chunk_columns
     engine.dispose()
 
 
@@ -89,5 +147,30 @@ def test_migration_upgrade_head_postgres() -> None:
     engine = create_engine(db_url)
     tables = set(inspect(engine).get_table_names())
     assert EXPECTED_TABLES <= tables
-    assert "document_chunks" not in tables
+
+    with engine.connect() as connection:
+        extension_count = connection.execute(
+            text("SELECT count(*) FROM pg_extension WHERE extname = 'vector'")
+        ).scalar_one()
+        assert extension_count == 1
+
+        indexes = dict(
+            connection.execute(
+                text(
+                    "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'document_chunks'"
+                )
+            ).all()
+        )
+        assert "document_chunks_embedding_idx" in indexes
+        embedding_index = indexes["document_chunks_embedding_idx"].lower()
+        assert "using hnsw" in embedding_index
+        assert "vector_cosine_ops" in embedding_index
+
+        embedding_type = connection.execute(
+            text(
+                "SELECT format_type(atttypid, atttypmod) FROM pg_attribute "
+                "WHERE attrelid = 'document_chunks'::regclass AND attname = 'embedding'"
+            )
+        ).scalar_one()
+        assert embedding_type == "vector(768)"
     engine.dispose()

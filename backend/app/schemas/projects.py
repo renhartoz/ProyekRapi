@@ -1,0 +1,74 @@
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import BaseModel, Field
+
+from app.schemas.project import ProjectResult, TemplateType
+
+
+class JobStatus(StrEnum):
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class JobStep(StrEnum):
+    QUEUED = "QUEUED"
+    SCANNING = "SCANNING"
+    FILTERING = "FILTERING"
+    TRANSCRIBING = "TRANSCRIBING"
+    EMBEDDING = "EMBEDDING"
+    RETRIEVING = "RETRIEVING"
+    GENERATING_README = "GENERATING_README"
+    GENERATING_SECTIONS = "GENERATING_SECTIONS"
+    VERIFYING = "VERIFYING"
+    PERSISTING = "PERSISTING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class CreateProjectRequest(BaseModel):
+    repo_url: str = Field(min_length=1, max_length=2048)
+    template_type: TemplateType
+    text_notes: str = ""
+    allowed_folders: str = ""
+    metrics: dict[str, object] | None = None
+
+
+class JobStatusResponse(BaseModel):
+    job_id: str
+    project_id: str
+    status: JobStatus
+    step: JobStep
+    progress: int = Field(ge=0, le=100)
+    error_code: str | None = None
+    message: str | None = None
+    result_available: bool
+
+
+class ProjectSummary(BaseModel):
+    id: str
+    title: str
+    repo_url: str
+    template_type: TemplateType
+    status: JobStatus
+    updated_at: datetime
+
+
+class ProjectListResponse(BaseModel):
+    items: list[ProjectSummary] = Field(default_factory=list)
+    total: int = Field(ge=0)
+
+
+class ProjectDetail(BaseModel):
+    summary: ProjectSummary
+    result: ProjectResult
+    section_drafts: dict[str, str] = Field(default_factory=dict)
+    readme_draft: str = ""
+    metrics: dict[str, object] | None = None
+
+
+class UpdateSectionDraftRequest(BaseModel):
+    content: str
+    version: int = Field(ge=0)
