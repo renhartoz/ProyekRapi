@@ -79,13 +79,19 @@ class ProjectRepository:
     async def save_section_draft(
         self,
         project_id: uuid.UUID,
+        user_id: uuid.UUID,
         section_id: str,
         title: str,
         content: str,
         confidence_score: float | None = None,
         mode: str | None = None,
         review_note: str | None = None,
-    ) -> ProjectSection:
+    ) -> ProjectSection | None:
+        owned = await self.session.scalar(
+            select(Project.id).where(Project.id == project_id, Project.user_id == user_id)
+        )
+        if owned is None:
+            return None
         result = await self.session.execute(
             select(ProjectSection).where(
                 ProjectSection.project_id == project_id,

@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
@@ -11,7 +11,7 @@ from app.api.deps import get_session
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.db.base import Base
-from app.db.models import Project
+from app.db.models import Project, ProjectSection
 from app.db.repositories import JobRepository, ProjectRepository, UserRepository
 from app.main import create_app
 
@@ -144,12 +144,20 @@ async def test_save_section_draft_creates_then_updates(session_factory) -> None:
         repo = ProjectRepository(session)
 
         created = await repo.save_section_draft(
-            project.id, "sec_1", "Bab 1", "Draft content", confidence_score=80.0, mode="AUGMENT"
+            project.id,
+            user_id,
+            "sec_1",
+            "Bab 1",
+            "Draft content",
+            confidence_score=80.0,
+            mode="AUGMENT",
         )
+        assert created is not None
         assert created.title == "Bab 1"
 
         updated = await repo.save_section_draft(
             project.id,
+            user_id,
             "sec_1",
             "Bab 1 Revisi",
             "Final content",
@@ -157,9 +165,29 @@ async def test_save_section_draft_creates_then_updates(session_factory) -> None:
             mode="AUTOMATE",
             review_note=None,
         )
+        assert updated is not None
         assert updated.id == created.id
         assert updated.content == "Final content"
         assert updated.mode == "AUTOMATE"
+
+
+@pytest.mark.asyncio
+async def test_save_section_draft_returns_none_for_other_users_project(session_factory) -> None:
+    async with session_factory() as session:
+        owner_id = await _upsert_user(session, "owner")
+        other_id = await _upsert_user(session, "other")
+        project = await ProjectRepository(session).create(owner_id, "Private Draft")
+        repo = ProjectRepository(session)
+
+        result = await repo.save_section_draft(
+            project.id, other_id, "sec_1", "Bab 1", "Stolen content"
+        )
+        assert result is None
+
+        persisted = await session.scalar(
+            select(ProjectSection).where(ProjectSection.project_id == project.id)
+        )
+        assert persisted is None
 
 
 @pytest.mark.asyncio
