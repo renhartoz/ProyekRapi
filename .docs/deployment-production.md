@@ -1,0 +1,325 @@
+# ProyekRapi AI — Production Deployment Runbook
+
+This runbook covers the Phase 1 production foundation: Clerk authentication, Neon
+Postgres persistence, per-user rate limits and quotas, private R2 exports, security
+headers, observability, and CI. It assumes Tasks 1.1–1.6 are complete and the branch
+is `feat/production-foundation` (or `main`).
+
+Billing (Xendit) and document-intelligence (pgvector, async jobs) are **not** part of
+Phase 1. Xendit keys are reserved for Phase 4; pgvector is reserved for Phase 2.
+
+---
+
+## 1. Provider setup
+
+### 1.1 Clerk (authentication)
+
+1. Create a Clerk application at https://dashboard.clerk.com.
+2. Configure the production instance domain (e.g. `proyekrapi.clerk.accounts.dev`).
+3. Copy the **Publishable Key** (`pk_live_...` or `pk_test_...`) for the frontend.
+4. From **JWT Templates / API keys**, note the **Issuer** and the **Authorized Parties**
+   (`azp`) values. The backend validates the Clerk JWT against the issuer, JWKS, and the
+   `azp` claim, so `CLERK_AUTHORIZED_PARTIES` must contain the exact `azp` that Clerk
+   stamps on session tokens.
+
+Environment values:
+
+| Variable | Project | Example value |
+| ----- | ----- | ----- |
+| `CLERK_ISSUER` | Backend | `https://proyekrapi.clerk.accounts.dev` |
+| `CLERK_JWKS_URL` | Backend | `https://proyekrapi.clerk.accounts.dev/.well-known/jwks.json` |
+| `CLERK_AUTHORIZED_PARTIES` | Backend | comma-separated `azp` values (e.g. `pk_live_XXXX`) |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Frontend | `pk_live_...` (or `pk_test_...`) |
+| `VITE_AUTH_MODE` | Frontend | `clerk` |
+
+`AUTH_MODE=clerk` on the backend is required in production; the backend fails fast if
+`AUTH_MODE` is not `clerk` under `ENVIRONMENT=production`.
+
+### 1.2 Neon Postgres (persistence)
+
+1. Create a Neon project in region **Singapore (`ap-southeast-1`)**.
+2. Create a database (e.g. `proyekrapi`).
+3. Copy two connection strings:
+   - **Pooled** connection string — used by the app at runtime (`DATABASE_URL`).
+   - **Direct** (non-pooled) connection string — used for Alembic migrations
+     (`DATABASE_DIRECT_URL`); the pooler does not support DDL the way migrations need.
+4. Enable **Point-in-Time Restore / backups** (Neon automatic backups) and note the
+   branch strategy (a `main` branch for prod, preview branches optional).
+
+Environment values:
+
+| Variable | Project | Notes |
+| ----- | ----- | ----- |
+| `DATABASE_URL` | Backend | Pooled, `postgresql+asyncpg://user:pass@host/db?sslmode=require` |
+| `DATABASE_DIRECT_URL` | Backend | Direct, non-pooled; used by `alembic upgrade head` |
+
+**pgvector (Phase 2 note):** Phase 1 uses local/ONNX embeddings
+(`EMBEDDING_PROVIDER=chroma_onnx`) or Gemini embeddings, and does not create vector
+columns. In Phase 2, run `CREATE EXTENSION IF NOT EXISTS vector;` on the Neon database
+before adding vector columns/migrations. The `/api/v1/health/vector` probe is a Phase 2
+concern (it is listed as public in the contract but not yet implemented).
+
+### 1.3 Cloudflare R2 (private exports)
+
+1. Create an R2 bucket (e.g. `proyekrapi-exports`).
+2. Create an R2 API token with **Object Read & Write** scope on that bucket. Record:
+   - **Account ID** (`R2_ACCOUNT_ID`)
+   - **Access Key ID** (`R2_ACCESS_KEY_ID`)
+   - **Secret Access Key** (`R2_SECRET_ACCESS_KEY`)
+   - The **S3-compatible endpoint** (`R2_ENDPOINT`, e.g.
+     `https://<account_id>.r2.cloudflarestorage.com`); the backend's `R2ObjectStorage`
+     passes it to `boto3.client("s3", endpoint_url=...)` with `region_name="auto"`.
+3. **CORS for signed GET:** exports are returned as presigned `GET` URLs that expire in
+   **600 seconds** (`SIGNED_URL_EXPIRY_SECONDS = 600`). If the browser must fetch these
+   URLs cross-origin, add a CORS policy on the bucket allowing `GET` from the frontend
+   origin (e.g. `https://<frontend>.vercel.app`). Presigned URLs are authenticated by
+   query string (`X-Amz-Signature`), so no `Authorization` header is needed, but the
+   `GET` method must be in the bucket CORS `AllowedMethods`.
+
+Environment values:
+
+| Variable | Project | Notes |
+| ----- | ----- | ----- |
+| `R2_ACCOUNT_ID` | Backend | Cloudflare account ID |
+| `R2_ACCESS_KEY_ID` | Backend | R2 API token access key |
+| `R2_SECRET_ACCESS_KEY` | Backend | R2 API token secret |
+| `R2_BUCKET` | Backend | e.g. `proyekrapi-exports` |
+| `R2_ENDPOINT` | Backend | S3-compatible endpoint URL |
+| `EXPORT_STORAGE` | Backend | `r2` (required in production) |
+
+**Container override note:** `backend/Dockerfile` bakes in `EXPORT_STORAGE=vercel_blob`
+for the legacy Vercel Blob migration path. Production **must** override
+`EXPORT_STORAGE=r2` on the Vercel backend project, otherwise the app fails fast
+(`production_config_problems` requires `r2`). `vercel_blob` is only for the temporary
+migration window and is rejected in production.
+
+### 1.4 Upstash Redis (rate limits)
+
+1. Create an Upstash Redis database (REST API enabled).
+2. Copy the REST URL and token.
+
+Environment values:
+
+| Variable | Project | Notes |
+| ----- | ----- | ----- |
+| `UPSTASH_REDIS_REST_URL` | Backend | REST URL; backend appends `/pipeline` |
+| `UPSTASH_REDIS_REST_TOKEN` | Backend | REST token (Bearer) |
+| `RATE_LIMIT_ENABLED` | Backend | `true` |
+
+The `RateLimiter` issues an atomic `INCR`/`EXPIRE NX`/`PTTL` pipeline per
+`rate:{user_id}:{bucket}` key. In production, a Redis failure raises `503
+RATE_LIMITER_UNAVAILABLE` (limits are never silently disabled); burst traffic past the
+per-bucket limit returns `429 RATE_LIMIT_EXCEEDED`.
+
+### 1.5 Sentry (observability, optional)
+
+| Variable | Project | Notes |
+| ----- | ----- | ----- |
+| `SENTRY_DSN` | Backend | Optional; empty disables Sentry |
+| `VITE_SENTRY_DSN` | Frontend | Optional; empty disables Sentry |
+
+When empty, neither backend nor frontend initializes Sentry. When set, backend request
+spans for `/`, `/api/v1/health`, and `/api/v1/health/vector` are dropped, and
+exceptions are redacted before they are reported (no tokens, API keys, audio, or
+repository contents leak).
+
+### 1.6 Xendit (billing — Phase 4, reserved)
+
+Do **not** implement billing in Phase 1. The schema already includes `subscriptions`
+and `payment_events` tables with a `xendit` provider default, but there are **no
+Xendit environment variables** required in Phase 1. Phase 4 will add Xendit API keys
+and the invoice/webhook flow; reserve these keys then, not now.
+
+---
+
+## 2. Vercel projects
+
+### 2.1 Backend (Container)
+
+- Import the GitHub repository, set **Root Directory** to `backend`.
+- `backend/vercel.json` sets `"framework": "container"`; the `backend/Dockerfile`
+  (Python 3.12-slim + `uv:0.7`) installs WeasyPrint native libraries and fonts and
+  runs `uvicorn app.main:app` on `$PORT`.
+- Configure the Phase 1 environment variables from the matrix below. In particular,
+  override the Dockerfile defaults for production:
+  - `EXPORT_STORAGE=r2` (Dockerfile bakes in `vercel_blob`)
+  - `EMBEDDING_PROVIDER` + `GEMINI_API_KEY` (Dockerfile bakes in `gemini`; if you keep
+    `gemini`, `GEMINI_API_KEY` becomes required; otherwise set
+    `EMBEDDING_PROVIDER=chroma_onnx`)
+  - `CHROMA_MODE=ephemeral` (already baked in)
+- `CORS_ORIGINS` must list the production frontend origin
+  (`https://<frontend>.vercel.app`). `CORS_ORIGIN_REGEX` optionally allows preview
+  origins, e.g. `^https://<frontend>-[a-z0-9-]+\.vercel\.app$`.
+- `MAX_AUDIO_BYTES=4194304` (4 MiB) for the Vercel Hobby request-body limit; use
+  `26214400` (25 MiB) only on a plan that allows it.
+
+### 2.2 Frontend (SPA)
+
+- Import the same repository as a second Vercel project, set **Root Directory** to
+  `frontend`, and set **Framework Preset** to **Vite**.
+- `frontend/vercel.json` provides the SPA fallback rewrite and security headers,
+  including the `Content-Security-Policy` that allows Google Fonts, Clerk, and the API
+  origin.
+
+### 2.3 CSP `connect-src` placeholder replacement
+
+`frontend/vercel.json` ships a CSP `connect-src` containing the placeholder
+`https://<API_ORIGIN>`. **Before (or immediately after) deploying, replace**
+`https://<API_ORIGIN>` **with the real backend origin** (the origin part of
+`VITE_API_BASE_URL`, e.g. `https://proyekrapi-backend.vercel.app`). Without this,
+cross-origin `fetch` calls to the backend are blocked by CSP.
+
+The backend also sends its own `Content-Security-Policy` header via
+`SecurityHeadersMiddleware`; in production its `connect-src` includes `'self'`,
+`https://*.clerk.accounts.dev`, and `https://api.clerk.com`.
+
+---
+
+## 3. Environment variable matrix (Phase 1)
+
+### Backend
+
+| Variable | Required in prod | Default | Notes |
+| ----- | ----- | ----- | ----- |
+| `ENVIRONMENT` | `production` | `development` | `test` or `production` |
+| `AUTH_MODE` | `clerk` | `dev` | `dev` bypasses Clerk locally |
+| `DATABASE_URL` | yes | `""` | Neon pooled asyncpg URL |
+| `DATABASE_DIRECT_URL` | yes (migrations) | `""` | Neon direct URL |
+| `CLERK_ISSUER` | yes | `""` | Clerk issuer |
+| `CLERK_JWKS_URL` | yes | `""` | Clerk JWKS endpoint |
+| `CLERK_AUTHORIZED_PARTIES` | yes | `""` | comma-separated `azp` |
+| `UPSTASH_REDIS_REST_URL` | yes | `""` | Upstash REST URL |
+| `UPSTASH_REDIS_REST_TOKEN` | yes | `""` | Upstash REST token |
+| `RATE_LIMIT_ENABLED` | yes | `true` | disable only outside prod |
+| `MONTHLY_PROJECT_LIMIT` | no | `20` | `pro` plan project quota |
+| `MONTHLY_EXPORT_LIMIT` | no | `100` | `pro` plan export quota |
+| `R2_ACCOUNT_ID` | yes | `""` | Cloudflare account ID |
+| `R2_ACCESS_KEY_ID` | yes | `""` | R2 API token access key |
+| `R2_SECRET_ACCESS_KEY` | yes | `""` | R2 API token secret |
+| `R2_BUCKET` | yes | `""` | bucket name |
+| `R2_ENDPOINT` | yes | `""` | S3-compatible endpoint |
+| `EXPORT_STORAGE` | `r2` | `local` | `r2` required in prod |
+| `SENTRY_DSN` | no | `""` | optional |
+| `GROQ_API_KEY` | yes | `""` | GroqCloud key |
+| `GITHUB_TOKEN` | no | `""` | PAT for private repos / rate limits |
+| `EMBEDDING_PROVIDER` | no | `chroma_onnx` | `chroma_onnx` or `gemini` |
+| `GEMINI_API_KEY` | yes if `gemini` | `""` | required when `EMBEDDING_PROVIDER=gemini` |
+| `GEMINI_EMBEDDING_MODEL` | no | `gemini-embedding-001` | |
+| `GROQ_SYNTHESIS_MODEL` | no | `qwen/qwen3.8-27b` | |
+| `GROQ_SYNTHESIS_FALLBACK_MODEL` | no | `openai/gpt-oss-120b` | |
+| `GROQ_GUARDRAIL_MODEL` | no | `openai/gpt-oss-20b` | |
+| `GROQ_STT_MODEL` | no | `whisper-large-v3-turbo` | |
+| `BASE_URL` | no | `http://localhost:8000` | backend public URL |
+| `CORS_ORIGINS` | yes | `http://localhost:3000` | comma-separated frontend origins |
+| `CORS_ORIGIN_REGEX` | no | `""` | optional preview regex |
+| `EXPORT_DIR` | no | `data/exports` | local-storage root only |
+| `BLOB_READ_WRITE_TOKEN` | no | `""` | Vercel Blob migration path |
+| `BLOB_STORE_ID` | no | `""` | Vercel Blob OIDC path |
+| `CHROMA_MODE` | no | `persistent` | `ephemeral` on containers |
+| `CHROMA_DIR` | no | `data/chroma` | local persistence path |
+| `MAX_AUDIO_BYTES` | no | `26214400` | `4194304` (4 MiB) on Vercel Hobby |
+
+### Frontend
+
+| Variable | Required in prod | Default | Notes |
+| ----- | ----- | ----- | ----- |
+| `VITE_API_MODE` | `api` | `api` | `api` or `mock` |
+| `VITE_AUTH_MODE` | `clerk` | `dev` | `clerk` or `dev` |
+| `VITE_API_BASE_URL` | yes | `http://localhost:8000/api/v1` | backend origin + `/api/v1` |
+| `VITE_CLERK_PUBLISHABLE_KEY` | yes | `""` | Clerk publishable key |
+| `VITE_MAX_AUDIO_MB` | no | `25` | `4` on Vercel Hobby |
+| `VITE_SENTRY_DSN` | no | `""` | optional |
+
+---
+
+## 4. Migrations, health checks, rollback
+
+### 4.1 Run migrations
+
+Run from `backend/` with the **direct** URL (the migration environment reads the process
+environment, not `.env`, and prefers `DATABASE_DIRECT_URL` over `DATABASE_URL`, syncing
+the asyncpg scheme to the sync driver):
+
+```bash
+cd backend
+DATABASE_DIRECT_URL='postgresql://user:pass@ep-xxx.ap-southeast-1.aws.neon.tech/db?sslmode=require' \
+  uv run alembic upgrade head
+```
+
+If `DATABASE_DIRECT_URL` is unset, `DATABASE_URL` is used (also synced). In the Vercel
+container, set `DATABASE_DIRECT_URL` and run the same command during the build/start step,
+or run it once locally/CI against the production Neon database.
+
+### 4.2 Health checks
+
+- `GET /` -> `200 {"service":"proyekrapi-api","status":"ok"}`
+- `GET /api/v1/health` -> `200` with `checks.config` (`ok`/`missing`),
+  `checks.database` (`configured`/`not_configured`), `checks.storage`
+  (`configured`/`local`), `checks.auth` (`clerk`/`dev`). `status` is `ok` when all
+  required config is present, otherwise `degraded`.
+
+### 4.3 Rollback
+
+- **Application:** redeploy the previous commit from the Vercel dashboard
+  (Deployments -> previous deployment -> Promote/Redeploy).
+- **Database:** `uv run alembic downgrade -1` (one revision) or
+  `uv run alembic downgrade <revision>`; restore a Neon point-in-time snapshot for
+  catastrophic rollback.
+- **Storage:** R2 objects are immutable; delete specific keys
+  (`exports/{user_id}/{filename}`) rather than rolling back.
+
+### 4.4 Log locations
+
+- **Backend request logs:** structured JSON (`event=request`, `request_id`, `method`,
+  `path`, `status`, `duration_ms`) to stdout — visible in Vercel Runtime Logs. Secrets,
+  tokens, audio, and repository contents are redacted.
+- **Errors:** unhandled exceptions are redacted and logged, then reported to Sentry if
+  `SENTRY_DSN` is set.
+- **Neon:** Query logs and point-in-time restore in the Neon dashboard.
+- **Cloudflare R2:** request/object logs in the R2 dashboard.
+- **Upstash:** Redis command/throughput logs in the Upstash dashboard.
+
+---
+
+## 5. Post-deploy smoke checklist
+
+Run against the live production URLs after deployment.
+
+1. **Root & health return 200**
+   - `GET https://<backend>.vercel.app/` -> `200` `{"service":"proyekrapi-api","status":"ok"}`
+   - `GET https://<backend>.vercel.app/api/v1/health` -> `200`, `checks.config == "ok"`,
+     `checks.auth == "clerk"`, `checks.storage == "configured"`.
+   - `GET https://<frontend>.vercel.app/` -> `200` (SPA HTML).
+2. **Missing token in Clerk mode returns 401**
+   - `GET https://<backend>.vercel.app/api/v1/me` with **no** `Authorization` header ->
+     `401` `{"error_code":"UNAUTHORIZED",...}`.
+   - A forged/expired/wrong-issuer token must also return `401` (never reach a handler).
+3. **Cross-user download returns 404**
+   - Download an artifact as user A, then request the same filename as user B ->
+     `404 NOT_FOUND`. Downloads are scoped to the authenticated user's directory, so a
+     foreign file simply does not exist for user B (this also avoids leaking existence).
+4. **429 burst behavior**
+   - Exceed the per-user rate-limit bucket for `/api/v1/projects/generate` -> `429`
+     `{"error_code":"RATE_LIMIT_EXCEEDED",...}`.
+   - With `RATE_LIMIT_ENABLED=true` in production, a Redis outage must return `503
+     RATE_LIMITER_UNAVAILABLE`, never silently allow.
+5. **Signed R2 URL expires**
+   - After export, confirm `download_urls.pdf_url` / `readme_url` are presigned R2 URLs
+     (`X-Amz-Signature` in the query string) and expire after 600 seconds; re-fetching
+     after expiry returns an access-denied response.
+6. **CSP allows Google Fonts and the API origin; no console errors**
+   - Confirm the production CSP `connect-src` includes the real backend origin (the
+     `https://<API_ORIGIN>` placeholder has been replaced), and `style-src`/`font-src`
+     allow `https://fonts.googleapis.com` / `https://fonts.gstatic.com`.
+   - Open the browser console: **no** CSP violation errors and **no** other console
+     errors; fonts and Clerk UI load.
+7. **`check_env.py` exit codes**
+   - `ENVIRONMENT=production` with all required keys -> exit `0` and
+     `Production configuration is valid.`
+   - `ENVIRONMENT=production` with a missing required key -> exit `1` and the missing
+     key listed.
+   - `ENVIRONMENT` not `production` -> exit `0` and
+     `ENVIRONMENT is not production; nothing to validate.`
+
+The backend fails fast on boot if any required production key is missing
+(`create_app` -> `validate_required`), so a misconfigured deploy will not start.

@@ -221,3 +221,48 @@
 ### Next Steps
 1. Merge `feat/graphite-indigo-saas-ui` into `main` after final branch review.
 2. Complete the manual GitHub default-branch switch and `origin/feat/proyekrapi-backend` deletion, then deploy `main` to Vercel.
+
+## Production Foundation (Phase 1)
+
+### Achievements
+- **Deployment runbook (`docs/deployment-production.md`):** Documented end-to-end
+  production setup for Clerk (issuer/JWKS/authorized parties + frontend publishable
+  key), Neon Postgres (pooled `DATABASE_URL` + direct `DATABASE_DIRECT_URL` for
+  migrations, Singapore region, pgvector reserved for Phase 2), Cloudflare R2 private
+  exports (bucket CORS for signed `GET`, 600-second URL expiry), Upstash Redis REST rate
+  limits (`RATE_LIMITER_UNAVAILABLE` on failure in production), Sentry DSNs (optional),
+  Vercel backend container (`backend`, `"framework": "container"`) and frontend SPA
+  (`frontend`, Vite) with CORS origins/regex and the CSP `connect-src`
+  `https://<API_ORIGIN>` placeholder replacement step, and Xendit reserved for Phase 4.
+- **Migration, health, rollback, and logs:** Documented `alembic upgrade head` against
+  `DATABASE_DIRECT_URL` (the migration env reads the process environment and syncs the
+  asyncpg scheme), `/` and `/api/v1/health` probes, rollback via redeploy / `alembic
+  downgrade` / Neon point-in-time restore, and log locations (structured JSON request
+  logs to Vercel stdout, redacted errors to Sentry).
+- **Env examples:** Expanded `backend/.env.example` and `frontend/.env.example` to cover
+  every Phase 1 key with safe local defaults and comments, added the missing
+  `MONTHLY_PROJECT_LIMIT`/`MONTHLY_EXPORT_LIMIT` (pro-plan quotas) and the frontend
+  `VITE_AUTH_MODE`/`VITE_CLERK_PUBLISHABLE_KEY`, and noted the `EXPORT_STORAGE=r2`
+  production override (the Dockerfile bakes in `vercel_blob` for the migration window)
+  and Xendit being reserved for Phase 4.
+- **Post-deploy smoke checklist:** health/root 200s, `401` on missing token in Clerk
+  mode, `404` on cross-user download, `429`/`503` rate-limit behavior, signed R2 URL
+  expiry, CSP allowing Google Fonts and the API origin with no console errors, and
+  `check_env.py` exit codes (`0` valid / non-production, `1` missing key).
+
+### Verification
+- `backend/uv run pytest` — all tests pass.
+- `backend/uv run ruff check .` and `uv run ruff format --check .` — clean.
+- `frontend/npm test` — all tests pass; `npm run typecheck`, `npm run lint`,
+  `npm run format:check`, and `npm run build` — clean.
+- `git ls-files` confirms no secrets, `.env`, `data/`, or build artifacts tracked.
+
+### Blockers
+- None for code. Production deployment requires provisioning Clerk, Neon, R2, Upstash,
+  and the two Vercel projects, then replacing the CSP `https://<API_ORIGIN>` placeholder
+  with the real backend origin.
+
+### Next Steps
+1. Merge `feat/production-foundation` into `main` after final branch review.
+2. Provision Clerk/Neon/R2/Upstash/Vercel per `docs/deployment-production.md`, replace
+   the CSP placeholder, run migrations, and complete the post-deploy smoke checklist.
