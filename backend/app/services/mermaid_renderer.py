@@ -119,7 +119,10 @@ class MermaidRenderer:
             process.communicate(timeout=self._timeout_seconds)
         except subprocess.TimeoutExpired:
             self._terminate(process)
-            process.communicate()
+            try:
+                process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                logger.warning("Mermaid renderer did not exit after termination")
             logger.warning("Mermaid render timed out after %ss", self._timeout_seconds)
             return -1
         return process.returncode if process.returncode is not None else -1

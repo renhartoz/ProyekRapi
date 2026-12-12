@@ -89,16 +89,25 @@ class RestrictedURLFetcher(URLFetcher):
 
     def _fetch_data_uri(self, url: str) -> URLFetcherResponse:
         header, separator, payload = url.partition(",")
-        if not separator or not header.lower().startswith("data:image/png;base64"):
+        if not separator or header.lower() != "data:image/png;base64":
             raise ValueError("Blocked data URI: only base64 PNG images are allowed")
+        encoded_limit = (MAX_DATA_IMAGE_BYTES * 4 // 3) + 4
+        if len(payload) > encoded_limit:
+            raise ValueError("Blocked data URI: image exceeds the size limit")
         try:
             body = base64.b64decode(payload, validate=True)
         except ValueError as exc:
             raise ValueError("Blocked data URI: invalid base64 payload") from exc
         if len(body) > MAX_DATA_IMAGE_BYTES:
             raise ValueError("Blocked data URI: image exceeds the size limit")
-        if not body.startswith(b"\x89PNG\r\n\x1a\n"):
+        if not body.startswith(b"\x89PNG\r\n\x1a\n") or len(body) < 24:
             raise ValueError("Blocked data URI: payload is not a PNG image")
+        width = int.from_bytes(body[16:20], "big")
+        height = int.from_bytes(body[20:24], "big")
+        if width <= 0 or height <= 0 or width > 20_000 or height > 20_000:
+            raise ValueError("Blocked data URI: image dimensions are too large")
+        if width * height > 80_000_000:
+            raise ValueError("Blocked data URI: image pixel count is too large")
         return URLFetcherResponse(url, body, {"Content-Type": "image/png"}, 200)
 
 

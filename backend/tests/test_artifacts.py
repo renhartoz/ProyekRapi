@@ -88,6 +88,7 @@ def test_mermaid_extraction_handles_nesting_crlf_and_tilde_fences() -> None:
 
     assert extract_mermaid_blocks(nested) == []
     assert extract_mermaid_blocks(tilde) == ["flowchart LR\n  A --> B"]
+    assert extract_mermaid_blocks("```mermaid\nflowchart LR\n  A --> B") == []
 
 
 def test_validate_artifacts_reports_missing_and_invalid() -> None:

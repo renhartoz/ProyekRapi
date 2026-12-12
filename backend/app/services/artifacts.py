@@ -16,6 +16,8 @@ __all__ = [
     "count_gfm_tables",
     "extract_mermaid_blocks",
     "is_valid_mermaid",
+    "iter_mermaid_blocks",
+    "MermaidBlock",
     "validate_artifacts",
     "validate_numeric_claims",
 ]
@@ -54,6 +56,7 @@ class MermaidBlock:
     start_line: int
     end_line: int
     source: str
+    closed: bool = True
 
 
 def _split_fence(line: str) -> tuple[str, str] | None:
@@ -150,7 +153,8 @@ def iter_mermaid_blocks(content: str) -> list[MermaidBlock]:
                 break
             body.append(lines[index])
             index += 1
-        if info.lower() == "mermaid":
+        closed = index < len(lines)
+        if info.lower() == "mermaid" and closed:
             blocks.append(
                 MermaidBlock(
                     start_line=start_line,

@@ -173,13 +173,13 @@ def test_render_clean_html_without_renderer_keeps_mermaid_source() -> None:
 def test_render_clean_html_keeps_literal_placeholder_text() -> None:
     renderer = _FakeMermaidRenderer(b"PNGDATA")
     content = (
-        "MERMAIDDIAGRAM0PLACEHOLDER tetap teks pengguna.\n\n"
+        "MERMAIDDIAGRAM0PLACEHOLDER\n\n"
         "```mermaid\nflowchart LR\n  A --> B\n```"
     )
 
     rendered = render_clean_html(content, renderer)
 
-    assert "MERMAIDDIAGRAM0PLACEHOLDER tetap teks pengguna." in rendered
+    assert "MERMAIDDIAGRAM0PLACEHOLDER" in rendered
     assert rendered.count('class="mermaid-figure"') == 1
 
 
@@ -207,7 +207,10 @@ def test_render_clean_html_handles_crlf_and_tilde_fences() -> None:
 def test_safe_url_fetcher_allows_png_data_uri(tmp_path: Path) -> None:
     import base64
 
-    png = b"\x89PNG\r\n\x1a\npayload"
+    png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+        "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
     url = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
     fetcher = safe_url_fetcher(tmp_path)
 
@@ -218,6 +221,21 @@ def test_safe_url_fetcher_allows_png_data_uri(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError):
         fetcher.fetch("data:text/html;base64,PGgxPmhpPC9oMT4=")
+    with pytest.raises(ValueError):
+        fetcher.fetch("data:image/png;base64x,AAAA")
+    with pytest.raises(ValueError):
+        fetcher.fetch("data:image/png;base64,AAAA")
+
+    huge_png = (
+        b"\x89PNG\r\n\x1a\n"
+        b"\x00\x00\x00\rIHDR"
+        + (50_000).to_bytes(4, "big")
+        + (50_000).to_bytes(4, "big")
+    )
+    with pytest.raises(ValueError):
+        fetcher.fetch(
+            "data:image/png;base64," + base64.b64encode(huge_png).decode("ascii")
+        )
 
 
 def test_pdf_keeps_png_data_uri_image(tmp_path: Path) -> None:
