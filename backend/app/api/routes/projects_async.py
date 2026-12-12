@@ -2,7 +2,8 @@ import logging
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
@@ -11,7 +12,6 @@ from app.api.deps import (
     get_entitlements,
     get_session,
     require_export_quota,
-    require_project_quota,
 )
 from app.core.auth import CurrentUser, get_current_user
 from app.core.exceptions import AppError, ErrorCode
@@ -73,33 +73,118 @@ def _user_id(current_user: CurrentUser) -> uuid.UUID:
     return uuid.UUID(current_user.id)
 
 
+async def _dispatch_or_fail(
+    job_id: uuid.UUID,
+    request: Request,
+    job_repo: JobRepository,
+    entitlements: EntitlementService,
+    current_user: CurrentUser,
+    *,
+    refund: bool,
+) -> None:
+    dispatcher: JobDispatcher = request.app.state.job_dispatcher
+    try:
+        await dispatcher.dispatch(job_id)
+    except Exception as exc:
+        logger.exception("Failed to dispatch job_id=%s", job_id)
+        if refund:
+            await entitlements.refund_project(current_user)
+        await job_repo.fail(
+            job_id,
+            ErrorCode.INTERNAL_SERVER_ERROR.value,
+            "Job dispatch failed.",
+            retryable=False,
+        )
+        raise AppError(
+            503,
+            ErrorCode.INTERNAL_SERVER_ERROR,
+            "Job dispatch failed. Please retry.",
+        ) from exc
+    await job_repo.mark_dispatched(job_id)
+
+
+async def _replay_response(
+    existing,
+    request: Request,
+    job_repo: JobRepository,
+    project_repo: ProjectRepository,
+    entitlements: EntitlementService,
+    current_user: CurrentUser,
+    user_id: uuid.UUID,
+) -> CreateProjectResponse:
+    if existing.project_id is None:
+        raise AppError(
+            500,
+            ErrorCode.INTERNAL_SERVER_ERROR,
+            "Job project is not available.",
+        )
+    existing_project = await project_repo.get_for_user(existing.project_id, user_id)
+    if existing_project is None:
+        raise AppError(
+            500,
+            ErrorCode.INTERNAL_SERVER_ERROR,
+            "Job project is not available.",
+        )
+    if existing.status == "QUEUED" and existing.dispatched_at is None:
+        await _dispatch_or_fail(
+            existing.id,
+            request,
+            job_repo,
+            entitlements,
+            current_user,
+            refund=True,
+        )
+    return CreateProjectResponse(
+        job_id=str(existing.id),
+        project_id=str(existing_project.id),
+        status=_job_status(existing.status),
+    )
+
+
 @router.post("/projects", status_code=202)
 async def create_project(
     payload: CreateProjectRequest,
     request: Request,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     _rate_limit: Annotated[None, Depends(enforce_generate_rate_limit)],
-    _quota: Annotated[None, Depends(require_project_quota)],
     entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> CreateProjectResponse:
     coordinates = parse_github_url(payload.repo_url)
+    if not payload.text_notes.strip():
+        raise AppError(
+            400,
+            ErrorCode.MISSING_CONTEXT,
+            "Minimal satu sumber konteks (catatan teks) harus diisi.",
+        )
     user_id = _user_id(current_user)
     repo_url = payload.repo_url.strip()
     template_type = payload.template_type.value
+    normalized_key = idempotency_key.strip() if idempotency_key else None
 
     job_repo = JobRepository(session)
     project_repo = ProjectRepository(session)
 
-    existing = await job_repo.find_active_for_user(user_id, repo_url, template_type)
-    if existing is not None and existing.project_id is not None:
-        existing_project = await project_repo.get_for_user(existing.project_id, user_id)
-        if existing_project is not None:
-            return CreateProjectResponse(
-                job_id=str(existing.id),
-                project_id=str(existing_project.id),
-                status=_job_status(existing.status),
+    if normalized_key:
+        existing = await job_repo.get_by_idempotency_key(user_id, normalized_key)
+        if existing is not None:
+            return await _replay_response(
+                existing,
+                request,
+                job_repo,
+                project_repo,
+                entitlements,
+                current_user,
+                user_id,
             )
+
+    if not await entitlements.can_create_project(current_user):
+        raise AppError(
+            429,
+            ErrorCode.RATE_LIMIT_EXCEEDED,
+            "Monthly project quota exhausted.",
+        )
 
     project = await project_repo.create(
         user_id,
@@ -107,23 +192,55 @@ async def create_project(
         repo_url=repo_url,
         template_type=template_type,
         status=JobStatus.QUEUED.value,
+        metrics=payload.metrics,
     )
-    job = await job_repo.create(
-        user_id,
-        project_id=project.id,
-        status=JobStatus.QUEUED.value,
-        template_type=template_type,
-        repo_url=repo_url,
-        payload={
-            "text_notes": payload.text_notes,
-            "allowed_folders": payload.allowed_folders,
-            "metrics": payload.metrics,
-        },
-    )
-    await entitlements.consume_project(current_user)
+    project_id = project.id
+    try:
+        job = await job_repo.create(
+            user_id,
+            project_id=project_id,
+            status=JobStatus.QUEUED.value,
+            template_type=template_type,
+            repo_url=repo_url,
+            payload={
+                "text_notes": payload.text_notes,
+                "allowed_folders": payload.allowed_folders,
+                "metrics": payload.metrics,
+            },
+            idempotency_key=normalized_key,
+        )
+    except IntegrityError:
+        await session.rollback()
+        orphan = await session.get(Project, project_id)
+        if orphan is not None:
+            await session.delete(orphan)
+            await session.commit()
+        existing = (
+            await job_repo.get_by_idempotency_key(user_id, normalized_key)
+            if normalized_key
+            else None
+        )
+        if existing is None:
+            raise
+        return await _replay_response(
+            existing,
+            request,
+            job_repo,
+            project_repo,
+            entitlements,
+            current_user,
+            user_id,
+        )
 
-    dispatcher: JobDispatcher = request.app.state.job_dispatcher
-    await dispatcher.dispatch(job.id)
+    await entitlements.consume_project(current_user)
+    await _dispatch_or_fail(
+        job.id,
+        request,
+        job_repo,
+        entitlements,
+        current_user,
+        refund=True,
+    )
     return CreateProjectResponse(
         job_id=str(job.id),
         project_id=str(project.id),
@@ -189,28 +306,19 @@ async def update_section_draft(
     if project is None:
         raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
 
-    section = await repo.get_section(project_id, section_id)
-    current_version = section.version if section is not None else 0
-    if payload.version != current_version:
+    saved = await repo.update_section_draft(
+        project_id,
+        user_id,
+        section_id,
+        payload.content,
+        payload.version,
+    )
+    if saved is None:
         raise AppError(
             409,
             ErrorCode.CONFLICT,
             "Draft version conflict. Reload the latest draft.",
         )
-
-    saved = await repo.save_section_draft(
-        project_id,
-        user_id,
-        section_id,
-        section.title if section is not None else section_id,
-        payload.content,
-        confidence_score=section.confidence_score if section is not None else None,
-        mode=section.mode if section is not None else None,
-        review_note=section.review_note if section is not None else None,
-        version=payload.version + 1,
-    )
-    if saved is None:
-        raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
     return SectionDraftResponse(
         section_id=saved.section_id,
         content=saved.content,

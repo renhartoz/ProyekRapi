@@ -24,6 +24,7 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 
 * **Method & URL:** `POST /api/v1/projects`
 * **Content-Type:** `application/json`
+* **Header opsional:** `Idempotency-Key: <string>` — kirim nilai unik per percobaan pembuatan. Replay dengan key yang sama mengembalikan job yang sudah ada (202) tanpa membuat proyek baru atau menambah pemakaian kuota.
 
 ```
 {
@@ -35,7 +36,7 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 }
 ```
 
-`repo_url` dan `template_type` wajib; `text_notes` dan `allowed_folders` default string kosong; `metrics` opsional.
+`repo_url`, `template_type`, dan `text_notes` (tidak boleh kosong) wajib; `allowed_folders` default string kosong; `metrics` opsional dan disimpan pada proyek.
 
 **Response Sukses (`202 Accepted`):**
 
@@ -47,7 +48,7 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 }
 ```
 
-`202` berarti proyek dan job sudah tercatat; respons **tidak** menunggu pipeline selesai. Permintaan dibuat dengan kombinasi pengguna, `repo_url`, dan `template_type` yang sama saat job sebelumnya masih `QUEUED`/`RUNNING` akan mengembalikan job yang sama tanpa membuat proyek baru atau menambah pemakaian kuota. Di development/test job dijalankan in-process; di production event `proyekrapi/job.requested` dikirim ke Inngest dan `INNGEST_EVENT_KEY` serta `INNGEST_SIGNING_KEY` wajib diisi.
+`202` berarti proyek dan job sudah tercatat; respons **tidak** menunggu pipeline selesai. `text_notes` wajib berisi teks (belum ada input audio di alur async); nilai kosong mengembalikan `400 MISSING_CONTEXT` sebelum kuota dipakai atau job di-dispatch. Deduplikasi hanya memakai `Idempotency-Key`; replay key yang sama mengembalikan job yang sama, dan job `QUEUED` yang belum pernah ter-dispatch akan dikirim ulang. Bila dispatch ke worker gagal, backend menandai job `FAILED` non-retryable, mengembalikan kuota, dan merespons `503 INTERNAL_SERVER_ERROR` dengan pesan aman. Di development/test job dijalankan in-process; di production event `proyekrapi/job.requested` dikirim ke Inngest dan `INNGEST_EVENT_KEY` serta `INNGEST_SIGNING_KEY` wajib diisi.
 
 #### B. Status Job
 

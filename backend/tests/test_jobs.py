@@ -1,14 +1,16 @@
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from app.core.exceptions import AppError, ErrorCode
 from app.db.base import Base
-from app.db.models import DocumentChunk, JobEvent, ProjectSection
+from app.db.models import DocumentChunk, Job, JobEvent, ProjectSection
 from app.db.repositories import JobRepository, ProjectRepository, UserRepository
 from app.schemas.project import (
     AutonomyMode,
@@ -186,7 +188,7 @@ async def test_run_job_persists_result_sections_events_and_progress(session_fact
 
 
 @pytest.mark.asyncio
-async def test_run_job_marks_failure_and_is_idempotent_after_completion(session_factory) -> None:
+async def test_run_job_does_not_retry_deterministic_4xx_failure(session_factory) -> None:
     _, project_id, job_id = await _seed(session_factory)
     failing = _Pipeline(error=AppError(400, ErrorCode.MISSING_CONTEXT, "Konteks kosong."))
     with pytest.raises(AppError):
@@ -201,7 +203,25 @@ async def test_run_job_marks_failure_and_is_idempotent_after_completion(session_
         assert job.error_code == "MISSING_CONTEXT"
         assert job.message == "Konteks kosong."
         assert job.result_available is False
+        assert job.retryable is False
         assert project.status == "FAILED"
+
+    await run_job(job_id, session_factory=session_factory, pipeline=failing)
+    assert failing.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_run_job_retries_transient_5xx_failure(session_factory) -> None:
+    _, _, job_id = await _seed(session_factory)
+    failing = _Pipeline(error=AppError(503, ErrorCode.INTERNAL_SERVER_ERROR, "Sementara."))
+    with pytest.raises(AppError):
+        await run_job(job_id, session_factory=session_factory, pipeline=failing)
+
+    async with session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        assert job.status == "FAILED"
+        assert job.retryable is True
 
     with pytest.raises(AppError):
         await run_job(job_id, session_factory=session_factory, pipeline=failing)
@@ -211,6 +231,65 @@ async def test_run_job_marks_failure_and_is_idempotent_after_completion(session_
     await run_job(job_id, session_factory=session_factory, pipeline=success)
     await run_job(job_id, session_factory=session_factory, pipeline=success)
     assert success.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_idempotency_key_is_unique_per_user(session_factory) -> None:
+    user_id, _, _ = await _seed(session_factory)
+    async with session_factory() as session:
+        repo = JobRepository(session)
+        await repo.create(user_id, template_type="GEMASTIK", idempotency_key="same-key")
+        with pytest.raises(IntegrityError):
+            await repo.create(user_id, template_type="GEMASTIK", idempotency_key="same-key")
+        await session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_stale_running_job_is_reclaimed_and_fresh_running_job_is_not(
+    session_factory,
+) -> None:
+    _, _, job_id = await _seed(session_factory)
+    async with session_factory() as session:
+        await session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(
+                status="RUNNING",
+                error_code="OLD",
+                message="Old error",
+                updated_at=datetime.now(UTC) - timedelta(minutes=10),
+            )
+        )
+        await session.commit()
+
+    pipeline = _Pipeline()
+    await run_job(job_id, session_factory=session_factory, pipeline=pipeline, stale_seconds=300)
+    assert pipeline.calls == 1
+
+    async with session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        assert job.status == "COMPLETED"
+        assert job.error_code is None
+        assert job.message is None
+
+    _, _, fresh_job_id = await _seed(session_factory)
+    async with session_factory() as session:
+        await session.execute(
+            update(Job)
+            .where(Job.id == fresh_job_id)
+            .values(status="RUNNING", updated_at=datetime.now(UTC))
+        )
+        await session.commit()
+
+    fresh_pipeline = _Pipeline()
+    await run_job(
+        fresh_job_id,
+        session_factory=session_factory,
+        pipeline=fresh_pipeline,
+        stale_seconds=300,
+    )
+    assert fresh_pipeline.calls == 0
 
 
 @pytest.mark.asyncio
@@ -258,6 +337,50 @@ async def test_inngest_dispatcher_sends_idempotent_event() -> None:
 
 
 @pytest.mark.asyncio
+async def test_persistence_failure_leaves_job_non_completed(
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, _, job_id = await _seed(session_factory)
+
+    async def failing_set_result(*_args, **_kwargs) -> None:
+        raise RuntimeError("project persistence failed")
+
+    monkeypatch.setattr(ProjectRepository, "set_result", failing_set_result)
+    with pytest.raises(RuntimeError):
+        await run_job(job_id, session_factory=session_factory, pipeline=_Pipeline())
+
+    async with session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        assert job.status == "RUNNING"
+        assert job.status != "COMPLETED"
+        assert job.retryable is True
+
+
+@pytest.mark.asyncio
+async def test_progress_persistence_error_does_not_hang_worker(
+    session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, _, job_id = await _seed(session_factory)
+
+    async def failing_update_progress(*_args, **_kwargs) -> None:
+        raise RuntimeError("progress database unavailable")
+
+    monkeypatch.setattr(JobRepository, "update_progress", failing_update_progress)
+    await asyncio.wait_for(
+        run_job(job_id, session_factory=session_factory, pipeline=_Pipeline()),
+        timeout=5,
+    )
+
+    async with session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        assert job.status == "COMPLETED"
+
+
+@pytest.mark.asyncio
 async def test_run_job_marks_unexpected_failure_with_generic_message(session_factory) -> None:
     _, _, job_id = await _seed(session_factory)
     with pytest.raises(RuntimeError):
@@ -273,4 +396,5 @@ async def test_run_job_marks_unexpected_failure_with_generic_message(session_fac
         assert job.status == "FAILED"
         assert job.error_code == ErrorCode.INTERNAL_SERVER_ERROR.value
         assert job.message == "Job failed while generating the project."
+        assert job.retryable is True
         assert "secret token" not in (job.message or "")

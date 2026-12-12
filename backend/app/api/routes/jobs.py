@@ -34,11 +34,11 @@ async def get_job_status(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> JobStatusResponse:
     job = await JobRepository(session).get_for_user(job_id, uuid.UUID(current_user.id))
-    if job is None:
+    if job is None or job.project_id is None:
         raise AppError(404, ErrorCode.NOT_FOUND, "Job not found.")
     return JobStatusResponse(
         job_id=str(job.id),
-        project_id=str(job.project_id) if job.project_id is not None else "",
+        project_id=str(job.project_id),
         status=_job_status(job.status),
         step=_job_step(job.step),
         progress=max(0, min(job.progress, 100)),

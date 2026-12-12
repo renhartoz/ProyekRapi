@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from inngest import Inngest
@@ -43,9 +44,11 @@ class InlineDispatcher:
         self,
         session_factory: async_sessionmaker[AsyncSession] | None,
         pipeline: ProjectPipeline,
+        stale_seconds: int = 300,
     ) -> None:
         self._session_factory = session_factory
         self._pipeline = pipeline
+        self._stale_seconds = stale_seconds
         self._tasks: set[asyncio.Task[None]] = set()
 
     async def dispatch(self, job_id: uuid.UUID) -> None:
@@ -62,6 +65,7 @@ class InlineDispatcher:
                 job_id,
                 session_factory=self._session_factory,
                 pipeline=self._pipeline,
+                stale_seconds=self._stale_seconds,
             )
         except Exception:
             logger.exception("Inline job failed for job_id=%s", job_id)
@@ -76,9 +80,11 @@ async def run_job(
     *,
     session_factory: async_sessionmaker[AsyncSession],
     pipeline: ProjectPipeline,
+    stale_seconds: int = 300,
 ) -> None:
+    stale_before = datetime.now(UTC) - timedelta(seconds=max(0, stale_seconds))
     async with session_factory() as session:
-        job = await JobRepository(session).claim(job_id)
+        job = await JobRepository(session).claim(job_id, stale_before)
         if job is None:
             return
         if job.project_id is None:
@@ -114,6 +120,8 @@ async def run_job(
                         "job.progress",
                         {"step": step.value, "progress": progress},
                     )
+            except Exception:
+                logger.exception("Failed to persist job progress for job_id=%s", job_id)
             finally:
                 progress_queue.task_done()
 
@@ -147,7 +155,6 @@ async def run_job(
     result_payload["job_id"] = str(job_id)
 
     async with session_factory() as session:
-        await JobRepository(session).complete(job_id, result_payload, metrics)
         project_repo = ProjectRepository(session)
         await project_repo.set_result(project_id, result_payload, metrics, "COMPLETED")
         await project_repo.replace_generated_sections(
@@ -156,6 +163,7 @@ async def run_job(
         )
         await session.execute(delete(DocumentChunk).where(DocumentChunk.job_id == job_id))
         await session.commit()
+        await JobRepository(session).complete(job_id, result_payload, metrics)
         await JobEventRepository(session).record(
             job_id,
             "job.completed",
@@ -169,15 +177,22 @@ async def _mark_failed(
     exc: Exception,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
+    retryable = True
     if isinstance(exc, AppError):
         error_code = exc.error_code.value
         message = exc.message
+        retryable = exc.status_code >= 500
     else:
         logger.exception("Job failed with an unexpected error for job_id=%s", job_id)
         error_code = ErrorCode.INTERNAL_SERVER_ERROR.value
         message = "Job failed while generating the project."
     async with session_factory() as session:
-        await JobRepository(session).fail(job_id, error_code, message)
+        await JobRepository(session).fail(
+            job_id,
+            error_code,
+            message,
+            retryable=retryable,
+        )
         await ProjectRepository(session).set_status(project_id, "FAILED")
         await JobEventRepository(session).record(
             job_id,

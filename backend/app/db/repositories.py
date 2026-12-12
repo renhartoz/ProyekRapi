@@ -1,7 +1,7 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Job, JobEvent, Project, ProjectSection, UsageEvent, User
@@ -135,7 +135,8 @@ class ProjectRepository:
         if project is None:
             return
         project.result = result
-        project.metrics = metrics
+        if metrics is not None:
+            project.metrics = {**(project.metrics or {}), **metrics}
         project.status = status
         await self.session.commit()
 
@@ -207,6 +208,34 @@ class ProjectRepository:
         await self.session.commit()
         return section
 
+    async def update_section_draft(
+        self,
+        project_id: uuid.UUID,
+        user_id: uuid.UUID,
+        section_id: str,
+        content: str,
+        expected_version: int,
+    ) -> ProjectSection | None:
+        owned = exists().where(Project.id == project_id, Project.user_id == user_id)
+        result = await self.session.execute(
+            update(ProjectSection)
+            .where(
+                ProjectSection.project_id == project_id,
+                ProjectSection.section_id == section_id,
+                ProjectSection.version == expected_version,
+                owned,
+            )
+            .values(
+                content=content,
+                version=ProjectSection.version + 1,
+                updated_at=func.now(),
+            )
+        )
+        await self.session.commit()
+        if result.rowcount != 1:
+            return None
+        return await self.get_section(project_id, section_id)
+
     async def replace_generated_sections(
         self,
         project_id: uuid.UUID,
@@ -256,6 +285,7 @@ class JobRepository:
         template_type: str | None = None,
         repo_url: str | None = None,
         payload: dict[str, object] | None = None,
+        idempotency_key: str | None = None,
     ) -> Job:
         job = Job(
             user_id=user_id,
@@ -266,6 +296,8 @@ class JobRepository:
             template_type=template_type,
             repo_url=repo_url,
             payload=payload,
+            idempotency_key=idempotency_key,
+            retryable=True,
         )
         self.session.add(job)
         await self.session.commit()
@@ -280,30 +312,43 @@ class JobRepository:
     async def get_by_id(self, job_id: uuid.UUID) -> Job | None:
         return await self.session.get(Job, job_id)
 
-    async def find_active_for_user(
+    async def get_by_idempotency_key(
         self,
         user_id: uuid.UUID,
-        repo_url: str,
-        template_type: str,
+        idempotency_key: str,
     ) -> Job | None:
         result = await self.session.execute(
             select(Job)
-            .where(
-                Job.user_id == user_id,
-                Job.repo_url == repo_url,
-                Job.template_type == template_type,
-                Job.status.in_(["QUEUED", "RUNNING"]),
-            )
-            .order_by(Job.created_at.desc())
+            .where(Job.user_id == user_id, Job.idempotency_key == idempotency_key)
             .limit(1)
         )
         return result.scalar_one_or_none()
 
-    async def claim(self, job_id: uuid.UUID) -> Job | None:
+    async def mark_dispatched(self, job_id: uuid.UUID) -> None:
+        job = await self.session.get(Job, job_id)
+        if job is None:
+            return
+        job.dispatched_at = datetime.now(UTC)
+        await self.session.commit()
+
+    async def claim(self, job_id: uuid.UUID, stale_before: datetime) -> Job | None:
         result = await self.session.execute(
             Job.__table__.update()
-            .where(Job.id == job_id, Job.status.in_(["QUEUED", "FAILED"]))
-            .values(status="RUNNING", step="QUEUED", progress=0)
+            .where(
+                Job.id == job_id,
+                (
+                    (Job.status == "QUEUED")
+                    | ((Job.status == "FAILED") & (Job.retryable.is_(True)))
+                    | ((Job.status == "RUNNING") & (Job.updated_at < stale_before))
+                ),
+            )
+            .values(
+                status="RUNNING",
+                step="QUEUED",
+                progress=0,
+                error_code=None,
+                message=None,
+            )
         )
         await self.session.commit()
         if result.rowcount != 1:
@@ -347,6 +392,8 @@ class JobRepository:
         job_id: uuid.UUID,
         error_code: str,
         message: str,
+        *,
+        retryable: bool = True,
     ) -> None:
         job = await self.session.get(Job, job_id)
         if job is None:
@@ -356,6 +403,7 @@ class JobRepository:
         job.result_available = False
         job.error_code = error_code
         job.message = message
+        job.retryable = retryable
         await self.session.commit()
 
     async def update_status(
@@ -420,6 +468,20 @@ class UsageEventRepository:
         self.session.add(event)
         await self.session.commit()
         return event
+
+    async def delete_latest(self, user_id: uuid.UUID, kind: str) -> bool:
+        result = await self.session.execute(
+            select(UsageEvent)
+            .where(UsageEvent.user_id == user_id, UsageEvent.kind == kind)
+            .order_by(UsageEvent.created_at.desc())
+            .limit(1)
+        )
+        event = result.scalar_one_or_none()
+        if event is None:
+            return False
+        await self.session.delete(event)
+        await self.session.commit()
+        return True
 
     async def count(
         self,

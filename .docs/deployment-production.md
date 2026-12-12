@@ -205,6 +205,7 @@ The backend also sends its own `Content-Security-Policy` header via
 | `UPSTASH_REDIS_REST_TOKEN` | yes | `""` | Upstash REST token |
 | `INNGEST_EVENT_KEY` | yes | `""` | Inngest event key for `proyekrapi/job.requested` |
 | `INNGEST_SIGNING_KEY` | yes | `""` | Inngest serve signing key |
+| `JOB_STALE_SECONDS` | no | `300` | reclaim RUNNING jobs older than this |
 | `RATE_LIMIT_ENABLED` | yes | `true` | disable only outside prod |
 | `MONTHLY_PROJECT_LIMIT` | no | `20` | `pro` plan project quota |
 | `MONTHLY_EXPORT_LIMIT` | no | `100` | `pro` plan export quota |

@@ -39,6 +39,7 @@ def build_inngest_bundle(
             uuid.UUID(raw_job_id),
             session_factory=session_factory,
             pipeline=pipeline,
+            stale_seconds=settings.job_stale_seconds,
         )
 
     return client, [job_requested]

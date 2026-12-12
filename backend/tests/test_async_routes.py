@@ -165,7 +165,9 @@ async def test_create_project_returns_202_persists_and_consumes_quota(tmp_path: 
             "metrics": {"duration_ms": 1},
         }
         assert job.project_id == project.id
+        assert job.dispatched_at is not None
         assert project.status == "QUEUED"
+        assert project.metrics == {"duration_ms": 1}
 
     assert dispatcher.jobs == [uuid.UUID(body["job_id"])]
     usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
@@ -176,25 +178,171 @@ async def test_create_project_returns_202_persists_and_consumes_quota(tmp_path: 
 
 
 @pytest.mark.asyncio
-async def test_duplicate_create_returns_existing_job_without_extra_quota(tmp_path: Path) -> None:
+async def test_idempotent_create_replays_existing_job_without_extra_quota(
+    tmp_path: Path,
+) -> None:
     app, engine = await _make_app(tmp_path)
     dispatcher = _Dispatcher()
     app.state.job_dispatcher = dispatcher
+    headers = {"Idempotency-Key": "create-demo-1"}
     payload = {
         "repo_url": "https://github.com/acme/demo",
         "template_type": "GEMASTIK",
-        "text_notes": "Catatan",
+        "text_notes": "Catatan pertama",
     }
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
-        first = await client.post("/api/v1/projects", json=payload)
-        second = await client.post("/api/v1/projects", json=payload)
+        first = await client.post("/api/v1/projects", json=payload, headers=headers)
+        second = await client.post(
+            "/api/v1/projects",
+            json={**payload, "text_notes": "Catatan berbeda"},
+            headers=headers,
+        )
+        different_key = await client.post(
+            "/api/v1/projects",
+            json=payload,
+            headers={"Idempotency-Key": "create-demo-2"},
+        )
 
     assert first.status_code == 202
     assert second.status_code == 202
     assert second.json() == first.json()
-    assert len(dispatcher.jobs) == 1
+    assert different_key.status_code == 202
+    assert different_key.json()["job_id"] != first.json()["job_id"]
+    assert len(dispatcher.jobs) == 2
+    usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
+        _dev_user()
+    )
+    assert usage.projects_used == 2
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_empty_notes_returns_missing_context_before_quota_or_dispatch(
+    tmp_path: Path,
+) -> None:
+    app, engine = await _make_app(tmp_path)
+    dispatcher = _Dispatcher()
+    app.state.job_dispatcher = dispatcher
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects",
+            json={
+                "repo_url": "https://github.com/acme/demo",
+                "template_type": "GEMASTIK",
+                "text_notes": "   ",
+            },
+        )
+
+    assert resp.status_code == 400
+    assert resp.json()["error_code"] == "MISSING_CONTEXT"
+    assert dispatcher.jobs == []
+    usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
+        _dev_user()
+    )
+    assert usage.projects_used == 0
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_dispatch_failure_marks_job_failed_refunds_quota_and_returns_503(
+    tmp_path: Path,
+) -> None:
+    app, engine = await _make_app(tmp_path)
+
+    class _FailingDispatcher:
+        async def dispatch(self, _job_id: uuid.UUID) -> None:
+            raise RuntimeError("inngest unavailable")
+
+    app.state.job_dispatcher = _FailingDispatcher()
+    headers = {"Idempotency-Key": "dispatch-failure-1"}
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects",
+            json={
+                "repo_url": "https://github.com/acme/demo",
+                "template_type": "GEMASTIK",
+                "text_notes": "Catatan",
+            },
+            headers=headers,
+        )
+        replay = await client.post(
+            "/api/v1/projects",
+            json={
+                "repo_url": "https://github.com/acme/demo",
+                "template_type": "GEMASTIK",
+                "text_notes": "Catatan",
+            },
+            headers=headers,
+        )
+
+    assert resp.status_code == 503
+    assert resp.json() == {
+        "error_code": "INTERNAL_SERVER_ERROR",
+        "message": "Job dispatch failed. Please retry.",
+    }
+    assert replay.status_code == 202
+    assert replay.json()["status"] == "FAILED"
+
+    async with app.state.session_factory() as session:
+        job = await JobRepository(session).get_for_user(
+            uuid.UUID(replay.json()["job_id"]), uuid.UUID(DEV_USER_ID)
+        )
+        assert job is not None
+        assert job.status == "FAILED"
+        assert job.retryable is False
+        assert job.dispatched_at is None
+        assert job.error_code == "INTERNAL_SERVER_ERROR"
+
+    usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
+        _dev_user()
+    )
+    assert usage.projects_used == 0
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_idempotent_replay_redispatches_queued_undispatched_job(
+    tmp_path: Path,
+) -> None:
+    app, engine = await _make_app(tmp_path)
+    dispatcher = _Dispatcher()
+    app.state.job_dispatcher = dispatcher
+    project_id, job_id = await _seed_project(app)
+    async with app.state.session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        job.idempotency_key = "queued-retry-1"
+        await session.commit()
+    await EntitlementService(app.state.settings, app.state.session_factory).consume_project(
+        _dev_user()
+    )
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects",
+            json={
+                "repo_url": "https://github.com/acme/demo",
+                "template_type": "GEMASTIK",
+                "text_notes": "Catatan",
+            },
+            headers={"Idempotency-Key": "queued-retry-1"},
+        )
+
+    assert resp.status_code == 202
+    assert resp.json()["project_id"] == str(project_id)
+    assert resp.json()["job_id"] == str(job_id)
+    assert dispatcher.jobs == [job_id]
+    async with app.state.session_factory() as session:
+        job = await JobRepository(session).get_by_id(job_id)
+        assert job is not None
+        assert job.dispatched_at is not None
     usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
         _dev_user()
     )
@@ -305,6 +453,11 @@ async def test_section_draft_version_conflict(tmp_path: Path) -> None:
             f"/api/v1/projects/{project_id}/sections/sec_1",
             json={"content": "Stale", "version": 0},
         )
+        async with app.state.session_factory() as session:
+            persisted = await ProjectRepository(session).get_section(project_id, "sec_1")
+            assert persisted is not None
+            assert persisted.content == "Final"
+            assert persisted.version == 1
         second = await client.patch(
             f"/api/v1/projects/{project_id}/sections/sec_1",
             json={"content": "Final 2", "version": 1},

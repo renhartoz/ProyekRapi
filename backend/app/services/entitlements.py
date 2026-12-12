@@ -116,6 +116,13 @@ class EntitlementService:
     async def consume_export(self, user: CurrentUser) -> None:
         await self._record(user, UsageKind.EXPORT)
 
+    async def refund_project(self, user: CurrentUser) -> None:
+        if self.session_factory is None:
+            return
+        async with self.session_factory() as session:
+            repository = UsageEventRepository(session)
+            await repository.delete_latest(self._user_id(user), UsageKind.PROJECT.value)
+
     async def usage(self, user: CurrentUser) -> UsageSummary:
         plan = self.plan_for(user)
         limits = self.limits_for(user)

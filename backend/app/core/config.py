@@ -32,6 +32,7 @@ class Settings(BaseSettings):
 
     inngest_event_key: str = ""
     inngest_signing_key: str = ""
+    job_stale_seconds: int = 300
 
     sentry_dsn: str = ""
     sentry_traces_sample_rate: float = 0.1

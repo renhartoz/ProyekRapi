@@ -90,7 +90,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.job_dispatcher = (
         InngestDispatcher(inngest_client)
         if resolved_settings.environment == "production"
-        else InlineDispatcher(application.state.session_factory, application.state.pipeline)
+        else InlineDispatcher(
+            application.state.session_factory,
+            application.state.pipeline,
+            resolved_settings.job_stale_seconds,
+        )
     )
     register_error_handlers(application)
     application.include_router(router, prefix="/api/v1")

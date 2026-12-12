@@ -98,6 +98,29 @@ def test_job_progress_migration_is_importable() -> None:
     assert callable(module.downgrade)
 
 
+def test_job_dispatch_state_migration_is_importable() -> None:
+    path = BACKEND_DIR / "migrations" / "versions" / "0004_job_dispatch_state.py"
+    spec = importlib.util.spec_from_file_location("migration_0004_job_dispatch_state", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "0004"
+    assert module.down_revision == "0003"
+    assert callable(module.upgrade)
+    assert callable(module.downgrade)
+
+
+def test_job_dispatch_state_metadata_matches_migration_surface() -> None:
+    table = Base.metadata.tables["jobs"]
+    assert {"idempotency_key", "dispatched_at", "retryable"} <= set(table.columns.keys())
+    assert str(table.c.retryable.server_default.arg).lower() == "true"
+    index = next(index for index in table.indexes if index.name == "uq_jobs_user_idempotency_key")
+    assert index.unique is True
+    assert index.dialect_options["postgresql"]["where"] is not None
+    assert index.dialect_options["sqlite"]["where"] is not None
+
+
 def test_job_progress_metadata_matches_migration_surface() -> None:
     jobs_table = Base.metadata.tables["jobs"]
     assert {
@@ -179,7 +202,12 @@ def test_migration_upgrade_head_sqlite(tmp_path) -> None:
         "error_code",
         "message",
         "result_available",
+        "idempotency_key",
+        "dispatched_at",
+        "retryable",
     } <= job_columns
+    job_indexes = {index["name"] for index in inspector.get_indexes("jobs")}
+    assert "uq_jobs_user_idempotency_key" in job_indexes
     project_columns = {column["name"] for column in inspector.get_columns("projects")}
     assert {"result", "metrics"} <= project_columns
     section_columns = {column["name"] for column in inspector.get_columns("project_sections")}
