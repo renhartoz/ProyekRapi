@@ -610,10 +610,10 @@ describe('PortalViews', () => {
     expect(host.textContent).toContain('Lihat contoh ruang kerja')
   })
 
-  it('opens Architecture & Pipeline Specification Matrix modal on dashboard and closes on Escape', () => {
-    const renderDashboard = (page: 'dashboard' | 'plans' = 'dashboard') => (
+  it('returns null for the dashboard page now owned by App', () => {
+    const host = mount(
       <PortalViews
-        page={page}
+        page="dashboard"
         theme="light"
         selectedPlan="project"
         profileName="Tester"
@@ -636,96 +636,11 @@ describe('PortalViews', () => {
         onProfileImageError={vi.fn()}
         onProfileSave={vi.fn()}
         onNoticeChange={vi.fn()}
-      />
+      />,
     )
 
-    const host = mount(renderDashboard('dashboard'))
-
-    expect(host.querySelector('.portal-welcome .editorial-thumb')).toBeNull()
-    expect(host.querySelector('.portal-welcome h1')).not.toBeNull()
-    expect(host.querySelector('[role="dialog"]')).toBeNull()
-
-    const specTrigger = host.querySelector('.spec-toggle-pill') as HTMLButtonElement
-    act(() => {
-      specTrigger.focus()
-      specTrigger.click()
-    })
-
-    const dialog = host.querySelector('[role="dialog"]')
-    const closeButton = host.querySelector('.modal-close-button') as HTMLButtonElement
-    expect(dialog).not.toBeNull()
-    expect(dialog?.getAttribute('aria-modal')).toBe('true')
-    expect(dialog?.getAttribute('aria-labelledby')).toBe('spec-modal-title')
-    expect(dialog?.contains(closeButton)).toBe(true)
-    expect(document.activeElement).toBe(closeButton)
-    expect(dialog?.textContent).toContain('Security Layer')
-    expect(dialog?.textContent).toContain('RAG Retrieval')
-    expect(dialog?.textContent).toContain('Hybrid Guardrails')
-    expect(dialog?.textContent).toContain('AUTOMATE')
-    expect(dialog?.textContent).toContain('AUGMENT')
-    expect(dialog?.textContent).toContain('NEEDS_INPUT')
-    expect(dialog?.textContent).toContain('GEMASTIK')
-    expect(dialog?.textContent).toContain('NASA_SPACE_APPS')
-    expect(dialog?.textContent).toContain('CLIENT_HANDOVER')
-
-    const forwardTab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
-    act(() => {
-      window.dispatchEvent(forwardTab)
-    })
-    expect(forwardTab.defaultPrevented).toBe(true)
-    expect(dialog?.contains(document.activeElement)).toBe(true)
-    expect(document.activeElement).toBe(closeButton)
-
-    const backwardTab = new KeyboardEvent('keydown', {
-      key: 'Tab',
-      shiftKey: true,
-      bubbles: true,
-      cancelable: true,
-    })
-    act(() => {
-      window.dispatchEvent(backwardTab)
-    })
-    expect(backwardTab.defaultPrevented).toBe(true)
-    expect(dialog?.contains(document.activeElement)).toBe(true)
-    expect(document.activeElement).toBe(closeButton)
-
-    act(() => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    })
-    expect(host.querySelector('[role="dialog"]')).toBeNull()
-    expect(document.activeElement).toBe(specTrigger)
-
-    act(() => {
-      specTrigger.click()
-    })
-    const reopenedCloseButton = host.querySelector('.modal-close-button') as HTMLButtonElement
-    expect(document.activeElement).toBe(reopenedCloseButton)
-    act(() => {
-      reopenedCloseButton.click()
-    })
-    expect(host.querySelector('[role="dialog"]')).toBeNull()
-    expect(document.activeElement).toBe(specTrigger)
-
-    act(() => {
-      specTrigger.click()
-    })
-    const backdrop = host.querySelector('.spec-modal-backdrop') as HTMLDivElement
-    expect(document.activeElement).toBe(host.querySelector('.modal-close-button'))
-    act(() => {
-      backdrop.click()
-    })
-    expect(host.querySelector('[role="dialog"]')).toBeNull()
-    expect(document.activeElement).toBe(specTrigger)
-
-    act(() => {
-      specTrigger.click()
-    })
-    expect(host.querySelector('[role="dialog"]')).not.toBeNull()
-    act(() => {
-      root?.render(renderDashboard('plans'))
-    })
-    expect(host.querySelector('[role="dialog"]')).toBeNull()
-    expect(host.querySelector('.spec-toggle-pill')).toBeNull()
+    expect(host.querySelector('aside')).toBeNull()
+    expect(host.querySelector('h1')).toBeNull()
   })
 
   it('renders live history entries and opens clicked session', () => {
@@ -763,8 +678,6 @@ describe('PortalViews', () => {
         notifications={[sampleNotification]}
         history={[sampleItem]}
         notice=""
-        appLogo="/logo.png"
-        circuitArt="/circuit.svg"
         onNavigate={vi.fn()}
         onThemeChange={vi.fn()}
         onPlanSelect={vi.fn()}
@@ -778,74 +691,18 @@ describe('PortalViews', () => {
         onProfileImageError={vi.fn()}
         onProfileSave={vi.fn()}
         onNoticeChange={vi.fn()}
-        onSpotlight={vi.fn()}
       />,
     )
 
-    const historyRow = host.querySelector('.history-row') as HTMLButtonElement
-    expect(historyRow.textContent).toContain('proyek-rapi')
-    expect(historyRow.textContent).toContain('NASA Space Apps')
+    const row = Array.from(host.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('proyek-rapi'),
+    ) as HTMLButtonElement
+    expect(row.textContent).toContain('proyek-rapi')
+    expect(host.textContent).toContain('NASA Space Apps')
     act(() => {
-      historyRow.click()
+      row.click()
     })
     expect(onOpenHistoryItem).toHaveBeenCalledWith(sampleItem)
-  })
-
-  it('renders dashboard feature cards with icon and label inside .feature-card-top and navigates on click', () => {
-    const onNavigate = vi.fn()
-    const host = mount(
-      <PortalViews
-        page="dashboard"
-        theme="light"
-        selectedPlan="project"
-        profileName="Tester"
-        profileEmail="tester@example.com"
-        profileRole=""
-        profileImageUrl=""
-        notifications={[]}
-        history={[]}
-        notice=""
-        onNavigate={onNavigate}
-        onThemeChange={vi.fn()}
-        onPlanSelect={vi.fn()}
-        onOpenNotification={vi.fn()}
-        onMarkAllNotificationsRead={vi.fn()}
-        onOpenHistoryItem={vi.fn()}
-        onProfileNameChange={vi.fn()}
-        onProfileEmailChange={vi.fn()}
-        onProfileRoleChange={vi.fn()}
-        onProfileImageChange={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onProfileSave={vi.fn()}
-        onNoticeChange={vi.fn()}
-      />,
-    )
-
-    const welcomeVisual = host.querySelector('.portal-welcome .welcome-visual')
-    expect(welcomeVisual).not.toBeNull()
-    expect(welcomeVisual?.getAttribute('aria-hidden')).toBe('true')
-    const visualDoc = welcomeVisual?.querySelector('.visual-document')
-    expect(visualDoc).not.toBeNull()
-    expect(visualDoc?.textContent).toContain('README.md')
-
-    const featureCards = Array.from(host.querySelectorAll('.feature-card')) as HTMLButtonElement[]
-    expect(featureCards).toHaveLength(3)
-
-    for (const card of featureCards) {
-      const topRow = card.querySelector('.feature-card-top')
-      expect(topRow).not.toBeNull()
-      const directChildren = Array.from(topRow?.children ?? [])
-      expect(directChildren).toHaveLength(2)
-      expect(directChildren[0]?.classList.contains('feature-icon')).toBe(true)
-      expect(directChildren[1]?.classList.contains('feature-label')).toBe(true)
-    }
-
-    const createCard = featureCards.find((card) => card.textContent?.includes('Buat Dokumen'))
-    expect(createCard).toBeDefined()
-    act(() => {
-      createCard?.click()
-    })
-    expect(onNavigate).toHaveBeenCalledWith('create')
   })
 
   it('renders Aura Terang and Aura Gelap theme cards in settings', () => {
@@ -878,7 +735,9 @@ describe('PortalViews', () => {
       />,
     )
 
-    const themeButtons = Array.from(host.querySelectorAll('.theme-option')) as HTMLButtonElement[]
+    const themeButtons = Array.from(
+      host.querySelectorAll('button[aria-pressed]'),
+    ) as HTMLButtonElement[]
     expect(themeButtons).toHaveLength(2)
     expect(themeButtons[0]?.textContent).toContain('Aura Terang')
     expect(themeButtons[0]?.textContent).toContain('Violet & Slate')
@@ -1028,10 +887,12 @@ describe('App end-to-end state coordination', () => {
       historyNav.click()
     })
 
-    const row = host.querySelector('.history-row') as HTMLButtonElement
-    expect(row.textContent).toContain('demo-app')
-    expect(row.textContent).toContain('NASA Space Apps')
-    expect(row.textContent).toContain('Terverifikasi')
+    const row = Array.from(host.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('demo-app'),
+    ) as HTMLButtonElement
+    expect(host.textContent).toContain('demo-app')
+    expect(host.textContent).toContain('NASA Space Apps')
+    expect(host.textContent).toContain('Terverifikasi')
 
     act(() => {
       row.click()
@@ -1572,8 +1433,8 @@ describe('App end-to-end state coordination', () => {
       historyBtn.click()
     })
 
-    const projectARow = Array.from(host.querySelectorAll('.history-row')).find((row) =>
-      row.textContent?.includes('project-a'),
+    const projectARow = Array.from(host.querySelectorAll('button')).find((button) =>
+      button.textContent?.includes('project-a'),
     ) as HTMLButtonElement
     act(() => {
       projectARow.click()
