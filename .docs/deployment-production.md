@@ -32,7 +32,7 @@ Environment values:
 | ----- | ----- | ----- |
 | `CLERK_ISSUER` | Backend | `https://proyekrapi.clerk.accounts.dev` |
 | `CLERK_JWKS_URL` | Backend | `https://proyekrapi.clerk.accounts.dev/.well-known/jwks.json` |
-| `CLERK_AUTHORIZED_PARTIES` | Backend | comma-separated `azp` values (e.g. `pk_live_XXXX`) |
+| `CLERK_AUTHORIZED_PARTIES` | Backend | comma-separated frontend origins that appear as `azp` (e.g. `http://localhost:5173,https://app.example.com`) — not the publishable key |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Frontend | `pk_live_...` (or `pk_test_...`) |
 | `VITE_AUTH_MODE` | Frontend | `clerk` |
 
