@@ -114,6 +114,26 @@ Mengirimkan draf yang sudah ditinjau/disunting pengguna di Frontend untuk dikomp
 
 Nilai `pdf_url` dan `readme_url` merujuk ke `/api/v1/downloads/{filename}` pada mode penyimpanan `local`, atau URL HTTPS Vercel Blob yang persisten pada mode `vercel_blob`.
 
+### Endpoint 3: Informasi Pengguna Terautentikasi
+
+Mengembalikan profil pengguna yang sedang login. Wajib menyertakan header `Authorization: Bearer <Clerk JWT>` kecuali pada `AUTH_MODE=dev`.
+
+* **Method & URL:** `GET /api/v1/me`
+
+**Response Sukses (`200 OK`):**
+
+```
+{
+  "id": "123e4567-e89b-12d3-a456-426614174000",
+  "clerk_user_id": "user_2abc123",
+  "email": "pengguna@email.com",
+  "name": "Pengguna ProyekRapi",
+  "plan": "free"
+}
+```
+
+Pada `AUTH_MODE=dev`, endpoint ini mengembalikan pengguna lokal deterministik (`clerk_user_id: "dev_user"`) tanpa header autentikasi.
+
 ### Standar Error Response (Semua Endpoint)
 
 Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend dapat menampilkan *toast/alert* yang jelas:
@@ -126,7 +146,7 @@ Jika terjadi kegagalan, Backend wajib mengembalikan format seragam agar Frontend
 
 ```
 
-*Kode Error Baku:* `INVALID_REPO_URL` (400), `MISSING_CONTEXT` (400), `RATE_LIMIT_EXCEEDED` (429), `INTERNAL_SERVER_ERROR` (500).
+*Kode Error Baku:* `INVALID_REPO_URL` (400), `MISSING_CONTEXT` (400), `RATE_LIMIT_EXCEEDED` (429), `UNAUTHORIZED` (401), `INTERNAL_SERVER_ERROR` (500).
 
 ## Production Access & Health
 

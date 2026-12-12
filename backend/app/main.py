@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.error_handlers import register_error_handlers
-from app.api.routes import health_router, router
+from app.api.routes import health_router, me_router, router
 from app.core.config import Settings, get_settings
 from app.db.engine import create_engine_and_session
 from app.services.exporter import DocumentExporter
@@ -37,6 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.session_factory = None
     register_error_handlers(application)
     application.include_router(router, prefix="/api/v1")
+    application.include_router(me_router, prefix="/api/v1")
     application.include_router(health_router, prefix="/api/v1")
 
     @application.get("/")

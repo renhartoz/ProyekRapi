@@ -2,9 +2,10 @@ import re
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 
+from app.core.auth import CurrentUser, get_current_user
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.schemas.project import (
@@ -26,6 +27,7 @@ router = APIRouter()
 @router.post("/projects/generate")
 async def generate_project(
     request: Request,
+    _current_user: Annotated[CurrentUser, Depends(get_current_user)],
     repo_url: Annotated[str, Form()],
     template_type: Annotated[TemplateType, Form()],
     text_notes: Annotated[str | None, Form()] = None,
@@ -66,6 +68,7 @@ async def generate_project(
 async def export_project(
     request: Request,
     payload: ExportProjectRequest,
+    _current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> ExportProjectResponse:
     export_storage: ExportStorage = request.app.state.export_storage
     download_urls = await export_storage.publish(payload)

@@ -14,6 +14,40 @@ const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/
 
 export const isMockApi = import.meta.env.VITE_API_MODE === 'mock'
 
+export type AuthTokenProvider = () => Promise<string | null>
+export type UnauthorizedHandler = () => void
+
+let tokenProvider: AuthTokenProvider | null = null
+let unauthorizedHandler: UnauthorizedHandler = () => {}
+
+export function configureAuth(config: {
+  getToken: AuthTokenProvider
+  onUnauthorized: UnauthorizedHandler
+}): void {
+  tokenProvider = config.getToken
+  unauthorizedHandler = config.onUnauthorized
+}
+
+function applyAuthorization(
+  headers: HeadersInit | undefined,
+  token: string,
+): Record<string, string> {
+  const merged: Record<string, string> = {}
+  if (headers instanceof Headers) {
+    headers.forEach((value, key) => {
+      merged[key] = value
+    })
+  } else if (Array.isArray(headers)) {
+    for (const [key, value] of headers) {
+      merged[key] = value
+    }
+  } else if (headers) {
+    Object.assign(merged, headers)
+  }
+  merged.Authorization = `Bearer ${token}`
+  return merged
+}
+
 export class ApiClientError extends Error {
   readonly status: number
   readonly errorCode?: string
@@ -29,12 +63,20 @@ export class ApiClientError extends Error {
 async function request(path: string, options: RequestInit): Promise<unknown> {
   let response: Response
   try {
-    response = await fetch(`${apiBaseUrl}${path}`, options)
+    const token = tokenProvider ? await tokenProvider() : null
+    const init: RequestInit = token
+      ? { ...options, headers: applyAuthorization(options.headers, token) }
+      : options
+    response = await fetch(`${apiBaseUrl}${path}`, init)
   } catch {
     throw new ApiClientError(
       `Backend tidak dapat dihubungi di ${apiBaseUrl}. Periksa server dan konfigurasi CORS.`,
       0,
     )
+  }
+
+  if (response.status === 401) {
+    unauthorizedHandler()
   }
 
   const body = await response.text()
