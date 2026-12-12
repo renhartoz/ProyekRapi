@@ -6,25 +6,6 @@ import { ConfidenceGauge } from '../components/ConfidenceGauge'
 import { WorkspaceView, type WorkspaceViewProps } from '../features/workspace/WorkspaceView'
 import type { ProjectResult } from '../types'
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
-
-globalThis.ResizeObserver = class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver
-
-globalThis.PointerEvent = MouseEvent as unknown as typeof PointerEvent
-
-Element.prototype.scrollIntoView = () => {}
-Element.prototype.hasPointerCapture = () => false
-Element.prototype.setPointerCapture = () => {}
-Element.prototype.releasePointerCapture = () => {}
-
 function createSampleProjectResult(overrides: Partial<ProjectResult> = {}): ProjectResult {
   return {
     job_id: 'job_test_1',
@@ -234,6 +215,65 @@ describe('WorkspaceView context rail', () => {
     expect(triggers()[1]?.getAttribute('aria-expanded')).toBe('false')
     expect(host.querySelectorAll('.blocked-file')).toHaveLength(0)
   })
+
+  it('renders the section outline, score badge, review banner, and empty safe-file summary', () => {
+    const emptyResult = createSampleProjectResult()
+    const host = mount(<WorkspaceView {...workspaceProps(emptyResult)} />)
+
+    expect(host.textContent).toContain('18 berkas dipindai dan aman.')
+    expect(host.querySelector('.score-badge.automate')?.textContent).toContain(
+      'Terverifikasi otomatis',
+    )
+
+    const navLabels = Array.from(host.querySelectorAll('.section-nav strong')).map(
+      (node) => node.textContent,
+    )
+    expect(navLabels).toEqual(['Ringkasan Eksekutif', 'Arsitektur Solusi', 'Target Pengguna'])
+
+    const populatedResult = createSampleProjectResult({
+      security_report: {
+        scanned_files_count: 6,
+        safe_files: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'],
+        blocked_sensitive_files: ['.env'],
+      },
+    })
+    act(() => {
+      root?.render(<WorkspaceView {...workspaceProps(populatedResult)} activeSection="sec_2" />)
+    })
+
+    expect(host.querySelectorAll('.safe-file')).toHaveLength(4)
+    expect(host.querySelector('.safe-list-toggle')?.textContent).toContain(
+      'Tampilkan semua 5 berkas',
+    )
+    expect(host.querySelector('.review-banner')?.textContent).toContain(
+      'Verifikasi layanan cloud yang dipakai.',
+    )
+    expect(host.querySelector('textarea.augment-editor')).not.toBeNull()
+  })
+
+  it('pins the confidence gauge at the bottom of the scrollable context rail', () => {
+    const result = createSampleProjectResult({
+      security_report: {
+        scanned_files_count: 4,
+        safe_files: ['src/App.tsx', '.github/workflows/api-kupas-deploy.yml'],
+        blocked_sensitive_files: ['.env'],
+      },
+    })
+    const host = mount(<WorkspaceView {...workspaceProps(result)} />)
+
+    const contextPanel = host.querySelector('.context-panel')
+    expect(contextPanel).not.toBeNull()
+
+    const scrollContainer = contextPanel?.querySelector('.context-panel-scroll')
+    const confidenceSummary = contextPanel?.querySelector('.confidence-summary')
+    expect(scrollContainer).not.toBeNull()
+    expect(confidenceSummary).not.toBeNull()
+    expect(scrollContainer?.querySelector('.security-card')).not.toBeNull()
+    expect(scrollContainer?.querySelector('#safe-files-list')).not.toBeNull()
+    expect(scrollContainer?.contains(confidenceSummary ?? null)).toBe(false)
+    expect(confidenceSummary?.querySelector('[role="progressbar"]')).not.toBeNull()
+    expect(host.querySelector('textarea.normal-editor.automate')).not.toBeNull()
+  })
 })
 
 describe('WorkspaceView editor', () => {
@@ -288,6 +328,8 @@ describe('WorkspaceView editor', () => {
     )
 
     const editor = host.querySelector('textarea.augment-editor') as HTMLTextAreaElement
+    expect(editor).not.toBeNull()
+    expect(editor.readOnly).toBe(false)
     act(() => {
       setInputValue(editor, 'Target utama adalah mahasiswa informatika.')
     })
@@ -477,5 +519,23 @@ describe('ConfidenceGauge', () => {
       'needs-input',
     )
     expect(host.textContent).toContain('Perlu Klarifikasi')
+  })
+
+  it('clamps out-of-range and non-finite scores to the 0-100 range', () => {
+    const host = mount(<ConfidenceGauge score={132} autonomyMode="NEEDS_INPUT" />)
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100')
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('data-tier')).toBe(
+      'needs-input',
+    )
+
+    act(() => {
+      root?.render(<ConfidenceGauge score={-12} />)
+    })
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
+
+    act(() => {
+      root?.render(<ConfidenceGauge score={Number.NaN} />)
+    })
+    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
   })
 })

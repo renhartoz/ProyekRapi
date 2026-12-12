@@ -6,25 +6,6 @@ import { OverviewView, type OverviewViewProps } from '../features/overview/Overv
 import { deriveDashboardMetrics } from '../lib/dashboardMetrics'
 import type { HistoryItem, ProjectResult } from '../types'
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
-
-globalThis.ResizeObserver = class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver
-
-globalThis.PointerEvent = MouseEvent as unknown as typeof PointerEvent
-
-Element.prototype.scrollIntoView = () => {}
-Element.prototype.hasPointerCapture = () => false
-Element.prototype.setPointerCapture = () => {}
-Element.prototype.releasePointerCapture = () => {}
-
 let container: HTMLDivElement | null = null
 let root: Root | null = null
 

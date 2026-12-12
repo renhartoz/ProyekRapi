@@ -3,19 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
-import { AppHeader } from '../components/AppHeader'
-import { ConfidenceGauge } from '../components/ConfidenceGauge'
-import { CreateProjectView } from '../features/generator/CreateProjectView'
-import { GeneratingView } from '../features/generator/GeneratingView'
-import { PortalViews } from '../features/portal/PortalViews'
-import { WorkspaceView } from '../features/workspace/WorkspaceView'
-import type { AppNotification, HistoryItem, ProjectResult } from '../types'
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
+import type { ProjectResult } from '../types'
 
 function createSampleProjectResult(overrides: Partial<ProjectResult> = {}): ProjectResult {
   return {
@@ -86,6 +74,14 @@ function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: str
   input.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
+function findSidebarItem(host: HTMLElement, text: string): HTMLButtonElement {
+  const button = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((candidate) =>
+    candidate.textContent?.includes(text),
+  ) as HTMLButtonElement | undefined
+  if (!button) throw new Error(`Sidebar item not found: ${text}`)
+  return button
+}
+
 beforeEach(() => {
   window.localStorage.clear()
 })
@@ -105,499 +101,8 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-describe('WorkspaceView', () => {
-  function workspaceProps(result: ProjectResult) {
-    return {
-      projectResult: result,
-      activeTab: 'business' as const,
-      activeSection: 'sec_1',
-      sectionDrafts: {} as Record<string, string>,
-      clarificationDrafts: {} as Record<string, string>,
-      readmeDraft: '# Demo Repo',
-      showAllSafeFiles: false,
-      isExporting: false,
-      isSubmittingClarification: false,
-      downloadUrls: null,
-      notice: '',
-      unreadCount: 0,
-      profileImageUrl: '',
-      theme: 'light' as const,
-      onThemeChange: vi.fn(),
-      plan: 'project' as const,
-      profileName: 'Pengguna',
-      onNavigate: vi.fn(),
-      onProfileImageError: vi.fn(),
-      onTabChange: vi.fn(),
-      onSectionSelect: vi.fn(),
-      onSectionDraftChange: vi.fn(),
-      onClarificationDraftChange: vi.fn(),
-      onReadmeChange: vi.fn(),
-      onToggleSafeFiles: vi.fn(),
-      onExport: vi.fn(),
-      onRegenerateWithClarification: vi.fn(),
-      onNoticeChange: vi.fn(),
-    }
-  }
-
-  it('renders empty and populated safe-file states with tabs and section outline', () => {
-    const emptyResult = createSampleProjectResult()
-    const host = mount(<WorkspaceView {...workspaceProps(emptyResult)} />)
-
-    expect(host.textContent).toContain('18 berkas dipindai dan aman.')
-    expect(host.querySelector('.score-badge.automate')?.textContent).toContain(
-      'Terverifikasi otomatis',
-    )
-
-    const tabs = Array.from(host.querySelectorAll('[role="tab"]'))
-    expect(tabs).toHaveLength(2)
-    expect(tabs[0]?.getAttribute('aria-selected')).toBe('false')
-    expect(tabs[1]?.getAttribute('aria-selected')).toBe('true')
-
-    const navLabels = Array.from(host.querySelectorAll('.section-nav strong')).map(
-      (node) => node.textContent,
-    )
-    expect(navLabels).toEqual(['Ringkasan Eksekutif', 'Arsitektur Solusi', 'Target Pengguna'])
-
-    const populatedResult = createSampleProjectResult({
-      security_report: {
-        scanned_files_count: 6,
-        safe_files: ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'],
-        blocked_sensitive_files: ['.env'],
-      },
-    })
-    act(() => {
-      root?.render(<WorkspaceView {...workspaceProps(populatedResult)} activeSection="sec_2" />)
-    })
-
-    expect(host.querySelectorAll('.safe-file')).toHaveLength(4)
-    expect(host.querySelector('.safe-list-toggle')?.textContent).toContain(
-      'Tampilkan semua 5 berkas',
-    )
-    expect(host.querySelector('.review-banner')?.textContent).toContain(
-      'Verifikasi layanan cloud yang dipakai.',
-    )
-    expect(host.querySelector('textarea.augment-editor')).not.toBeNull()
-  })
-
-  it('keeps NEEDS_INPUT editor editable and triggers clarification regeneration', () => {
-    const onSectionDraftChange = vi.fn()
-    const onRegenerate = vi.fn()
-    const result = createSampleProjectResult()
-    const host = mount(
-      <WorkspaceView
-        {...workspaceProps(result)}
-        activeSection="sec_3"
-        sectionDrafts={{ sec_3: 'Informasi target pengguna masih kurang.' }}
-        clarificationDrafts={{ sec_3: 'Mahasiswa teknik informatika.' }}
-        onSectionDraftChange={onSectionDraftChange}
-        onRegenerateWithClarification={onRegenerate}
-      />,
-    )
-
-    expect(host.querySelector('.clarification-banner')?.textContent).toContain(
-      'Siapa pengguna utama sistem ini?',
-    )
-
-    const editor = host.querySelector('textarea.augment-editor') as HTMLTextAreaElement
-    expect(editor).not.toBeNull()
-    expect(editor.readOnly).toBe(false)
-
-    act(() => {
-      setInputValue(editor, 'Target utama adalah mahasiswa informatika.')
-    })
-    expect(onSectionDraftChange).toHaveBeenCalledWith(
-      'sec_3',
-      'Target utama adalah mahasiswa informatika.',
-    )
-
-    const submitButton = host.querySelector('.clarification-submit') as HTMLButtonElement
-    expect(submitButton.textContent).toContain('Kirim klarifikasi & generate ulang')
-    act(() => {
-      submitButton.click()
-    })
-    expect(onRegenerate).toHaveBeenCalledWith('sec_3', 'Mahasiswa teknik informatika.')
-  })
-
-  it('toggles blocked and transcript accordions and resets them on job change', () => {
-    const initialResult = createSampleProjectResult({
-      job_id: 'job_first',
-      security_report: {
-        scanned_files_count: 5,
-        safe_files: ['src/index.ts'],
-        blocked_sensitive_files: ['.env'],
-      },
-      audio_transcript: 'Transkrip awal.',
-    })
-    const updatedResult = createSampleProjectResult({
-      job_id: 'job_second',
-      security_report: {
-        scanned_files_count: 6,
-        safe_files: ['src/app.ts'],
-        blocked_sensitive_files: ['.env.local'],
-      },
-      audio_transcript: 'Transkrip terbaru.',
-    })
-
-    const host = mount(<WorkspaceView {...workspaceProps(initialResult)} />)
-    const getTriggers = () =>
-      Array.from(host.querySelectorAll('[data-slot="accordion-trigger"]')) as HTMLButtonElement[]
-
-    expect(getTriggers()).toHaveLength(2)
-    expect(getTriggers()[0]?.getAttribute('aria-expanded')).toBe('false')
-    expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('false')
-
-    act(() => {
-      getTriggers()[0]?.click()
-    })
-    expect(getTriggers()[0]?.getAttribute('aria-expanded')).toBe('true')
-    const blockedItems = Array.from(host.querySelectorAll('.blocked-file')).map(
-      (node) => node.textContent,
-    )
-    expect(blockedItems).toEqual(['.env'])
-
-    act(() => {
-      getTriggers()[1]?.click()
-    })
-    expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('true')
-    expect(host.textContent).toContain('Transkrip awal.')
-
-    act(() => {
-      root?.render(<WorkspaceView {...workspaceProps(updatedResult)} />)
-    })
-
-    expect(getTriggers()[0]?.getAttribute('aria-expanded')).toBe('false')
-    expect(getTriggers()[1]?.getAttribute('aria-expanded')).toBe('false')
-  })
-
-  it('switches Technical/Business tabs via onTabChange and toggles the editor', () => {
-    const onTabChange = vi.fn()
-    const result = createSampleProjectResult()
-    const host = mount(<WorkspaceView {...workspaceProps(result)} onTabChange={onTabChange} />)
-
-    const tabs = Array.from(host.querySelectorAll('[role="tab"]')) as HTMLButtonElement[]
-    act(() => {
-      tabs[0]?.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }))
-    })
-    expect(onTabChange).toHaveBeenCalledWith('technical')
-
-    act(() => {
-      root?.render(
-        <WorkspaceView
-          {...workspaceProps(result)}
-          activeTab="technical"
-          onTabChange={onTabChange}
-        />,
-      )
-    })
-    expect(host.querySelector('textarea[aria-label="Editor README teknis"]')).not.toBeNull()
-    expect(host.querySelector('textarea.normal-editor')).toBeNull()
-  })
-
-  it('pins the confidence gauge at the bottom of the scrollable context rail', () => {
-    const result = createSampleProjectResult({
-      security_report: {
-        scanned_files_count: 4,
-        safe_files: ['src/App.tsx', '.github/workflows/api-kupas-deploy.yml'],
-        blocked_sensitive_files: ['.env'],
-      },
-    })
-    const host = mount(<WorkspaceView {...workspaceProps(result)} />)
-
-    const contextPanel = host.querySelector('.context-panel')
-    expect(contextPanel).not.toBeNull()
-
-    const scrollContainer = contextPanel?.querySelector('.context-panel-scroll')
-    const confidenceSummary = contextPanel?.querySelector('.confidence-summary')
-    expect(scrollContainer).not.toBeNull()
-    expect(confidenceSummary).not.toBeNull()
-    expect(scrollContainer?.querySelector('.security-card')).not.toBeNull()
-    expect(scrollContainer?.querySelector('#safe-files-list')).not.toBeNull()
-    expect(scrollContainer?.contains(confidenceSummary ?? null)).toBe(false)
-    expect(confidenceSummary?.querySelector('[role="progressbar"]')).not.toBeNull()
-    expect(host.querySelector('textarea.normal-editor.automate')).not.toBeNull()
-  })
-})
-
-describe('ConfidenceGauge', () => {
-  it('renders an accessible horizontal progressbar with clamped values and tier semantics', () => {
-    const host = mount(<ConfidenceGauge score={94} />)
-
-    const gauge = host.querySelector('[role="progressbar"]')
-    expect(gauge).not.toBeNull()
-    expect(gauge?.getAttribute('aria-label')).toBe('Confidence keseluruhan')
-    expect(gauge?.getAttribute('aria-valuemin')).toBe('0')
-    expect(gauge?.getAttribute('aria-valuemax')).toBe('100')
-    expect(gauge?.getAttribute('aria-valuenow')).toBe('94')
-    expect(gauge?.getAttribute('data-tier')).toBe('automate')
-    expect(host.textContent).toContain('94%')
-    expect(host.textContent).toContain('Siap Ekspor')
-
-    act(() => {
-      root?.render(<ConfidenceGauge score={82} />)
-    })
-    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('82')
-    expect(host.querySelector('[role="progressbar"]')?.getAttribute('data-tier')).toBe('augment')
-    expect(host.textContent).toContain('82%')
-    expect(host.textContent).toContain('Perlu Tinjauan')
-
-    act(() => {
-      root?.render(<ConfidenceGauge score={58} />)
-    })
-    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('58')
-    expect(host.querySelector('[role="progressbar"]')?.getAttribute('data-tier')).toBe(
-      'needs-input',
-    )
-    expect(host.textContent).toContain('58%')
-    expect(host.textContent).toContain('Perlu Klarifikasi')
-
-    act(() => {
-      root?.render(<ConfidenceGauge score={132} autonomyMode="NEEDS_INPUT" />)
-    })
-    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('100')
-    expect(host.querySelector('[role="progressbar"]')?.getAttribute('data-tier')).toBe(
-      'needs-input',
-    )
-
-    act(() => {
-      root?.render(<ConfidenceGauge score={-12} />)
-    })
-    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
-
-    act(() => {
-      root?.render(<ConfidenceGauge score={Number.NaN} />)
-    })
-    expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
-  })
-})
-
-describe('GeneratingView', () => {
-  it('advances step classes dynamically and skips step 3 when hasAudio is false', () => {
-    vi.useFakeTimers()
-    const host = mount(
-      <GeneratingView
-        hasAudio={false}
-        isGenerating={true}
-        unreadCount={0}
-        logoSrc="/logo.png"
-        profileImageUrl=""
-        theme="light"
-        onThemeChange={vi.fn()}
-        plan="project"
-        profileName="Pengguna"
-        onNavigate={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onSpotlight={vi.fn()}
-      />,
-    )
-
-    const steps = () => Array.from(host.querySelectorAll('.generation-step'))
-    expect(host.querySelector('.generating-card svg.generating-spinner')).not.toBeNull()
-    expect(host.querySelector('.generating-card svg.generating-ring')).not.toBeNull()
-    expect(host.querySelector('.editorial-thumb')).toBeNull()
-    expect(steps()[0]?.className).toContain('active')
-
-    act(() => {
-      vi.advanceTimersByTime(1_200)
-    })
-    expect(steps()[0]?.className).toContain('complete')
-    expect(steps()[1]?.className).toContain('active')
-
-    act(() => {
-      vi.advanceTimersByTime(1_200)
-    })
-    expect(steps()[1]?.className).toContain('complete')
-    expect(steps()[2]?.className).toContain('complete')
-    expect(steps()[3]?.className).toContain('active')
-  })
-})
-
-describe('CreateProjectView and AppHeader', () => {
-  it('toggles Bantuan help panel and wires avatar onError', () => {
-    const onProfileImageError = vi.fn()
-    const host = mount(
-      <CreateProjectView
-        repoUrl=""
-        allowedFolders=""
-        template="GEMASTIK"
-        audioFile={null}
-        notes=""
-        notice=""
-        isRecording={false}
-        isPreparingRecording={false}
-        isGenerating={false}
-        unreadCount={2}
-        logoSrc="/logo.png"
-        profileImageUrl="blob:broken-avatar"
-        theme="light"
-        onThemeChange={vi.fn()}
-        plan="project"
-        profileName="Pengguna"
-        onRepoUrlChange={vi.fn()}
-        onAllowedFoldersChange={vi.fn()}
-        onTemplateChange={vi.fn()}
-        onAudioFileSelect={vi.fn()}
-        onNotesChange={vi.fn()}
-        onStartRecording={vi.fn()}
-        onStopRecording={vi.fn()}
-        onGenerate={vi.fn()}
-        onNavigate={vi.fn()}
-        onProfileImageError={onProfileImageError}
-        onSpotlight={vi.fn()}
-      />,
-    )
-
-    expect(host.querySelector('#setup-help-panel')).toBeNull()
-    const helpButton = host.querySelector('.help-button') as HTMLButtonElement
-    act(() => {
-      helpButton.click()
-    })
-
-    const helpPanel = host.querySelector('#setup-help-panel')
-    expect(helpPanel).not.toBeNull()
-    expect(helpPanel?.textContent).toContain('https://github.com/owner/repo')
-    expect(helpPanel?.textContent).toContain('AUTOMATE')
-    expect(helpPanel?.textContent).toContain('NEEDS_INPUT')
-
-    const avatarImg = host.querySelector('aside img') as HTMLImageElement
-    act(() => {
-      avatarImg.dispatchEvent(new Event('error'))
-    })
-    expect(onProfileImageError).toHaveBeenCalledTimes(1)
-  })
-
-  it('toggles #template-outline-matrix showing dynamic chapter outlines per template', () => {
-    const renderCreateView = (template: 'GEMASTIK' | 'NASA_SPACE_APPS' | 'CLIENT_HANDOVER') => (
-      <CreateProjectView
-        repoUrl=""
-        allowedFolders=""
-        template={template}
-        audioFile={null}
-        notes=""
-        notice=""
-        isRecording={false}
-        isPreparingRecording={false}
-        isGenerating={false}
-        unreadCount={0}
-        profileImageUrl=""
-        theme="light"
-        onThemeChange={vi.fn()}
-        plan="project"
-        profileName="Pengguna"
-        onRepoUrlChange={vi.fn()}
-        onAllowedFoldersChange={vi.fn()}
-        onTemplateChange={vi.fn()}
-        onAudioFileSelect={vi.fn()}
-        onNotesChange={vi.fn()}
-        onStartRecording={vi.fn()}
-        onStopRecording={vi.fn()}
-        onGenerate={vi.fn()}
-        onNavigate={vi.fn()}
-        onProfileImageError={vi.fn()}
-      />
-    )
-
-    const host = mount(renderCreateView('GEMASTIK'))
-    expect(host.querySelector('#template-outline-matrix')).toBeNull()
-
-    const toggleButton = host.querySelector('.spec-toggle-pill') as HTMLButtonElement
-    expect(toggleButton.getAttribute('aria-expanded')).toBe('false')
-    expect(toggleButton.getAttribute('aria-controls')).toBe('template-outline-matrix')
-
-    act(() => {
-      toggleButton.click()
-    })
-
-    expect(toggleButton.getAttribute('aria-expanded')).toBe('true')
-    const matrix = () => host.querySelector('#template-outline-matrix')
-    expect(matrix()).not.toBeNull()
-    for (const chapter of [
-      'Judul & Ringkasan Eksekutif',
-      'Latar Belakang & Rumusan Masalah',
-      'Solusi & Inovasi Produk',
-      'Arsitektur Sistem & Implementasi Teknis',
-      'Dampak, Kelayakan, & Target SDGs',
-      'Kesimpulan',
-    ]) {
-      expect(matrix()?.textContent).toContain(chapter)
-    }
-
-    act(() => {
-      root?.render(renderCreateView('NASA_SPACE_APPS'))
-    })
-    for (const chapter of [
-      'Project Summary & Challenge Addressed',
-      'Solution Overview & Innovation',
-      'Technical Architecture & Data/Tech Stack',
-      'Real-World Impact & Scalability',
-      'Future Roadmap',
-    ]) {
-      expect(matrix()?.textContent).toContain(chapter)
-    }
-
-    act(() => {
-      root?.render(renderCreateView('CLIENT_HANDOVER'))
-    })
-    for (const chapter of [
-      'Ringkasan Proyek & Ruang Lingkup Deliverables',
-      'Spesifikasi Teknis & Arsitektur Sistem',
-      'Panduan Deployment, Konfigurasi Environment, & Akses',
-      'Struktur Repositori & Daftar Endpoint/Fitur Utama',
-      'Catatan Pemeliharaan & Serah Terima',
-    ]) {
-      expect(matrix()?.textContent).toContain(chapter)
-    }
-  })
-
-  it('supports AppHeader directly with avatar error callback', () => {
-    const onProfileImageError = vi.fn()
-    const host = mount(
-      <AppHeader
-        activePage="dashboard"
-        onNavigate={vi.fn()}
-        unreadCount={1}
-        logoSrc="/logo.png"
-        profileImageUrl="blob:broken"
-        onProfileImageError={onProfileImageError}
-      />,
-    )
-
-    const avatarImg = host.querySelector('.avatar-button img') as HTMLImageElement
-    act(() => {
-      avatarImg.dispatchEvent(new Event('error'))
-    })
-    expect(onProfileImageError).toHaveBeenCalledTimes(1)
-  })
-
-  it('renders borderless BrandMark SVG inside .brand-mark without img and preserves avatar onError', () => {
-    const onProfileImageError = vi.fn()
-    const host = mount(
-      <AppHeader
-        activePage="dashboard"
-        onNavigate={vi.fn()}
-        unreadCount={1}
-        profileImageUrl="blob:broken"
-        onProfileImageError={onProfileImageError}
-      />,
-    )
-
-    const brandMark = host.querySelector('.brand-mark')
-    expect(brandMark).not.toBeNull()
-    expect(brandMark?.querySelector('img')).toBeNull()
-    const svg = brandMark?.querySelector('svg')
-    expect(svg).not.toBeNull()
-    expect(svg?.querySelector('rect')).toBeNull()
-    expect(host.querySelector('.rainbow-interactive')).toBeNull()
-
-    const avatarImg = host.querySelector('.avatar-button img') as HTMLImageElement
-    act(() => {
-      avatarImg.dispatchEvent(new Event('error'))
-    })
-    expect(onProfileImageError).toHaveBeenCalledTimes(1)
-  })
-})
-
-describe('PortalViews', () => {
-  it('opens App directly on the Overview dashboard with no landing page or canvas', () => {
+describe('App boot', () => {
+  it('opens directly on the Overview dashboard with no landing page or canvas', () => {
     const host = mount(<App />)
 
     expect(host.querySelector('.landing-page')).toBeNull()
@@ -608,148 +113,6 @@ describe('PortalViews', () => {
     expect(host.querySelector('h1')?.textContent).toBe('Halo, Pengguna')
     expect(host.querySelector('[aria-current="page"]')?.textContent).toContain('Ringkasan')
     expect(host.textContent).toContain('Lihat contoh ruang kerja')
-  })
-
-  it('returns null for the dashboard page now owned by App', () => {
-    const host = mount(
-      <PortalViews
-        page="dashboard"
-        theme="light"
-        selectedPlan="project"
-        profileName="Tester"
-        profileEmail="tester@example.com"
-        profileRole=""
-        profileImageUrl=""
-        notifications={[]}
-        history={[]}
-        notice=""
-        onNavigate={vi.fn()}
-        onThemeChange={vi.fn()}
-        onPlanSelect={vi.fn()}
-        onOpenNotification={vi.fn()}
-        onMarkAllNotificationsRead={vi.fn()}
-        onOpenHistoryItem={vi.fn()}
-        onProfileNameChange={vi.fn()}
-        onProfileEmailChange={vi.fn()}
-        onProfileRoleChange={vi.fn()}
-        onProfileImageChange={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onProfileSave={vi.fn()}
-        onNoticeChange={vi.fn()}
-      />,
-    )
-
-    expect(host.querySelector('aside')).toBeNull()
-    expect(host.querySelector('h1')).toBeNull()
-  })
-
-  it('renders live history entries and opens clicked session', () => {
-    const onOpenHistoryItem = vi.fn()
-    const sampleItem: HistoryItem = {
-      id: 'hist-1',
-      projectTitle: 'proyek-rapi',
-      repoUrl: 'https://github.com/user/proyek-rapi',
-      templateType: 'NASA_SPACE_APPS',
-      status: 'Siap ditinjau',
-      updatedAt: '10.15',
-      result: createSampleProjectResult(),
-      downloadUrls: null,
-    }
-    const sampleNotification: AppNotification = {
-      id: 'notif-1',
-      title: 'Pemindaian selesai',
-      message: '18 berkas dipindai',
-      time: '10.15',
-      kind: 'security',
-      unread: true,
-      destination: 'workspace',
-      historyId: 'hist-1',
-    }
-
-    const host = mount(
-      <PortalViews
-        page="history"
-        theme="dark"
-        selectedPlan="project"
-        profileName="Tester"
-        profileEmail="tester@example.com"
-        profileRole=""
-        profileImageUrl=""
-        notifications={[sampleNotification]}
-        history={[sampleItem]}
-        notice=""
-        onNavigate={vi.fn()}
-        onThemeChange={vi.fn()}
-        onPlanSelect={vi.fn()}
-        onOpenNotification={vi.fn()}
-        onMarkAllNotificationsRead={vi.fn()}
-        onOpenHistoryItem={onOpenHistoryItem}
-        onProfileNameChange={vi.fn()}
-        onProfileEmailChange={vi.fn()}
-        onProfileRoleChange={vi.fn()}
-        onProfileImageChange={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onProfileSave={vi.fn()}
-        onNoticeChange={vi.fn()}
-      />,
-    )
-
-    const row = Array.from(host.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('proyek-rapi'),
-    ) as HTMLButtonElement
-    expect(row.textContent).toContain('proyek-rapi')
-    expect(host.textContent).toContain('NASA Space Apps')
-    act(() => {
-      row.click()
-    })
-    expect(onOpenHistoryItem).toHaveBeenCalledWith(sampleItem)
-  })
-
-  it('renders Aura Terang and Aura Gelap theme cards in settings', () => {
-    const onThemeChange = vi.fn()
-    const host = mount(
-      <PortalViews
-        page="settings"
-        theme="light"
-        selectedPlan="project"
-        profileName="Tester"
-        profileEmail="tester@example.com"
-        profileRole=""
-        profileImageUrl=""
-        notifications={[]}
-        history={[]}
-        notice=""
-        onNavigate={vi.fn()}
-        onThemeChange={onThemeChange}
-        onPlanSelect={vi.fn()}
-        onOpenNotification={vi.fn()}
-        onMarkAllNotificationsRead={vi.fn()}
-        onOpenHistoryItem={vi.fn()}
-        onProfileNameChange={vi.fn()}
-        onProfileEmailChange={vi.fn()}
-        onProfileRoleChange={vi.fn()}
-        onProfileImageChange={vi.fn()}
-        onProfileImageError={vi.fn()}
-        onProfileSave={vi.fn()}
-        onNoticeChange={vi.fn()}
-      />,
-    )
-
-    const themeButtons = Array.from(
-      host.querySelectorAll('button[aria-pressed]'),
-    ) as HTMLButtonElement[]
-    expect(themeButtons).toHaveLength(2)
-    expect(themeButtons[0]?.textContent).toContain('Aura Terang')
-    expect(themeButtons[0]?.textContent).toContain('Violet & Slate')
-    expect(themeButtons[1]?.textContent).toContain('Aura Gelap')
-    expect(themeButtons[1]?.textContent).toContain('Obsidian & Violet')
-    expect(host.textContent).not.toContain('Glacier')
-    expect(host.textContent).not.toContain('Cobalt')
-
-    act(() => {
-      themeButtons[1]?.click()
-    })
-    expect(onThemeChange).toHaveBeenCalledWith('dark')
   })
 })
 
@@ -827,10 +190,7 @@ describe('App end-to-end state coordination', () => {
     const host = mount(<App />)
 
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Buat Dokumen'),
-      ) as HTMLButtonElement
-      createBtn.click()
+      findSidebarItem(host, 'Buat Dokumen').click()
     })
 
     const repoInput = host.querySelector('#repo') as HTMLInputElement
@@ -866,10 +226,7 @@ describe('App end-to-end state coordination', () => {
     })
 
     act(() => {
-      const createNav = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Buat Dokumen'),
-      ) as HTMLButtonElement
-      createNav.click()
+      findSidebarItem(host, 'Buat Dokumen').click()
     })
     act(() => {
       const nextRepoInput = host.querySelector('#repo') as HTMLInputElement
@@ -881,10 +238,7 @@ describe('App end-to-end state coordination', () => {
     })
 
     act(() => {
-      const historyNav = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Riwayat'),
-      ) as HTMLButtonElement
-      historyNav.click()
+      findSidebarItem(host, 'Riwayat').click()
     })
 
     const row = Array.from(host.querySelectorAll('button')).find((button) =>
@@ -991,10 +345,7 @@ describe('App end-to-end state coordination', () => {
     const host = mount(<App />)
 
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Buat Dokumen'),
-      ) as HTMLButtonElement
-      createBtn.click()
+      findSidebarItem(host, 'Buat Dokumen').click()
     })
 
     act(() => {
@@ -1049,7 +400,6 @@ describe('App end-to-end state coordination', () => {
         isPreparingRecording={false}
         isGenerating={false}
         unreadCount={0}
-        logoSrc="/logo.png"
         profileImageUrl=""
         theme="light"
         onThemeChange={vi.fn()}
@@ -1082,10 +432,7 @@ describe('App end-to-end state coordination', () => {
 
     const host = mount(<App />)
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Buat Dokumen'),
-      ) as HTMLButtonElement
-      createBtn.click()
+      findSidebarItem(host, 'Buat Dokumen').click()
     })
 
     act(() => {
@@ -1100,10 +447,7 @@ describe('App end-to-end state coordination', () => {
     expect(host.querySelector('.generating-page')).not.toBeNull()
 
     act(() => {
-      const historyBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Riwayat'),
-      ) as HTMLButtonElement
-      historyBtn.click()
+      findSidebarItem(host, 'Riwayat').click()
     })
 
     expect(host.querySelector('.generating-page')).not.toBeNull()
@@ -1205,10 +549,7 @@ describe('App end-to-end state coordination', () => {
 
     const host = mount(<App />)
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Buat Dokumen'),
-      ) as HTMLButtonElement
-      createBtn.click()
+      findSidebarItem(host, 'Buat Dokumen').click()
     })
     act(() => {
       setInputValue(
@@ -1378,10 +719,7 @@ describe('App end-to-end state coordination', () => {
 
     const host = mount(<App />)
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Buat Dokumen'),
-      ) as HTMLButtonElement
-      createBtn.click()
+      findSidebarItem(host, 'Buat Dokumen').click()
     })
 
     act(() => {
@@ -1397,10 +735,7 @@ describe('App end-to-end state coordination', () => {
     })
 
     act(() => {
-      const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Buat Dokumen'),
-      ) as HTMLButtonElement
-      createBtn.click()
+      findSidebarItem(host, 'Buat Dokumen').click()
     })
     act(() => {
       setInputValue(
@@ -1427,10 +762,7 @@ describe('App end-to-end state coordination', () => {
     })
 
     act(() => {
-      const historyBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-        button.textContent?.includes('Riwayat'),
-      ) as HTMLButtonElement
-      historyBtn.click()
+      findSidebarItem(host, 'Riwayat').click()
     })
 
     const projectARow = Array.from(host.querySelectorAll('button')).find((button) =>
@@ -1482,10 +814,7 @@ describe('App end-to-end state coordination', () => {
     try {
       const host = mount(<App />)
       act(() => {
-        const createBtn = Array.from(host.querySelectorAll('.sidebar-nav-item')).find((button) =>
-          button.textContent?.includes('Buat Dokumen'),
-        ) as HTMLButtonElement
-        createBtn.click()
+        findSidebarItem(host, 'Buat Dokumen').click()
       })
 
       act(() => {

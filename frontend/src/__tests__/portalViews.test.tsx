@@ -5,25 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PortalViews, type PortalViewsProps } from '../features/portal/PortalViews'
 import type { AppNotification, HistoryItem, ProjectResult } from '../types'
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
-
-globalThis.ResizeObserver = class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver
-
-globalThis.PointerEvent = MouseEvent as unknown as typeof PointerEvent
-
-Element.prototype.scrollIntoView = () => {}
-Element.prototype.hasPointerCapture = () => false
-Element.prototype.setPointerCapture = () => {}
-Element.prototype.releasePointerCapture = () => {}
-
 let container: HTMLDivElement | null = null
 let root: Root | null = null
 
@@ -277,7 +258,10 @@ describe('SettingsView', () => {
 
     expect(lightButton?.getAttribute('aria-pressed')).toBe('true')
     expect(darkButton?.getAttribute('aria-pressed')).toBe('false')
+    expect(lightButton?.textContent).toContain('Violet & Slate')
     expect(darkButton?.textContent).toContain('Obsidian & Violet')
+    expect(host.textContent).not.toContain('Glacier')
+    expect(host.textContent).not.toContain('Cobalt')
 
     act(() => {
       darkButton?.click()

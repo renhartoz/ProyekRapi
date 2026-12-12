@@ -8,25 +8,6 @@ import {
 } from '../features/generator/CreateProjectView'
 import { GeneratingView } from '../features/generator/GeneratingView'
 
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
-
-globalThis.ResizeObserver = class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver
-
-globalThis.PointerEvent = MouseEvent as unknown as typeof PointerEvent
-
-Element.prototype.scrollIntoView = () => {}
-Element.prototype.hasPointerCapture = () => false
-Element.prototype.setPointerCapture = () => {}
-Element.prototype.releasePointerCapture = () => {}
-
 let container: HTMLDivElement | null = null
 let root: Root | null = null
 
@@ -148,6 +129,38 @@ describe('CreateProjectView', () => {
     expect(matrix?.textContent).toContain('6 BAB')
   })
 
+  it('shows the correct chapter outline for NASA Space Apps and Client Handover', () => {
+    const nasa = renderCreate({ template: 'NASA_SPACE_APPS' })
+    act(() => {
+      ;(nasa.host.querySelector('.spec-toggle-pill') as HTMLButtonElement).click()
+    })
+    const nasaMatrix = nasa.host.querySelector('#template-outline-matrix')
+    for (const chapter of [
+      'Project Summary & Challenge Addressed',
+      'Solution Overview & Innovation',
+      'Technical Architecture & Data/Tech Stack',
+      'Real-World Impact & Scalability',
+      'Future Roadmap',
+    ]) {
+      expect(nasaMatrix?.textContent).toContain(chapter)
+    }
+
+    const client = renderCreate({ template: 'CLIENT_HANDOVER' })
+    act(() => {
+      ;(client.host.querySelector('.spec-toggle-pill') as HTMLButtonElement).click()
+    })
+    const clientMatrix = client.host.querySelector('#template-outline-matrix')
+    for (const chapter of [
+      'Ringkasan Proyek & Ruang Lingkup Deliverables',
+      'Spesifikasi Teknis & Arsitektur Sistem',
+      'Panduan Deployment, Konfigurasi Environment, & Akses',
+      'Struktur Repositori & Daftar Endpoint/Fitur Utama',
+      'Catatan Pemeliharaan & Serah Terima',
+    ]) {
+      expect(clientMatrix?.textContent).toContain(chapter)
+    }
+  })
+
   it('opens and closes the help panel with guardrail copy', () => {
     const { host } = renderCreate()
 
@@ -158,6 +171,7 @@ describe('CreateProjectView', () => {
 
     const panel = host.querySelector('#setup-help-panel')
     expect(panel).not.toBeNull()
+    expect(panel?.textContent).toContain('https://github.com/owner/repo')
     expect(panel?.textContent).toContain('AUTOMATE')
     expect(panel?.textContent).toContain('AUGMENT')
     expect(panel?.textContent).toContain('NEEDS_INPUT')
@@ -242,6 +256,8 @@ describe('GeneratingView', () => {
 
     const steps = () => Array.from(host.querySelectorAll('.generation-step'))
     expect(host.querySelector('.generating-card svg.generating-spinner')).not.toBeNull()
+    expect(host.querySelector('.generating-card svg.generating-ring')).not.toBeNull()
+    expect(host.querySelector('.editorial-thumb')).toBeNull()
     expect(steps()).toHaveLength(4)
     expect(steps()[0]?.className).toContain('active')
 

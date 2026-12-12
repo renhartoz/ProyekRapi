@@ -5,25 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppShell } from '../components/layout/AppShell'
 import { Sidebar, SidebarNav } from '../components/layout/Sidebar'
 import { Topbar } from '../components/layout/Topbar'
-
-declare global {
-  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined
-}
-
-globalThis.IS_REACT_ACT_ENVIRONMENT = true
-
-globalThis.ResizeObserver = class {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-} as unknown as typeof ResizeObserver
-
-globalThis.PointerEvent = MouseEvent as unknown as typeof PointerEvent
-
-Element.prototype.scrollIntoView = () => {}
-Element.prototype.hasPointerCapture = () => false
-Element.prototype.setPointerCapture = () => {}
-Element.prototype.releasePointerCapture = () => {}
+import { AppHeader } from '../components/AppHeader'
 
 let container: HTMLDivElement | null = null
 let root: Root | null = null
@@ -286,5 +268,53 @@ describe('AppShell', () => {
       createItem.click()
     })
     expect(onNavigate).toHaveBeenCalledWith('create')
+  })
+})
+
+describe('AppHeader (legacy header)', () => {
+  it('supports the avatar error callback directly', () => {
+    const onProfileImageError = vi.fn()
+    const host = mount(
+      <AppHeader
+        activePage="dashboard"
+        onNavigate={vi.fn()}
+        unreadCount={1}
+        profileImageUrl="blob:broken"
+        onProfileImageError={onProfileImageError}
+      />,
+    )
+
+    const avatarImg = host.querySelector('.avatar-button img') as HTMLImageElement
+    act(() => {
+      avatarImg.dispatchEvent(new Event('error'))
+    })
+    expect(onProfileImageError).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders a borderless BrandMark SVG inside .brand-mark and preserves avatar onError', () => {
+    const onProfileImageError = vi.fn()
+    const host = mount(
+      <AppHeader
+        activePage="dashboard"
+        onNavigate={vi.fn()}
+        unreadCount={1}
+        profileImageUrl="blob:broken"
+        onProfileImageError={onProfileImageError}
+      />,
+    )
+
+    const brandMark = host.querySelector('.brand-mark')
+    expect(brandMark).not.toBeNull()
+    expect(brandMark?.querySelector('img')).toBeNull()
+    const svg = brandMark?.querySelector('svg')
+    expect(svg).not.toBeNull()
+    expect(svg?.querySelector('rect')).toBeNull()
+    expect(host.querySelector('.rainbow-interactive')).toBeNull()
+
+    const avatarImg = host.querySelector('.avatar-button img') as HTMLImageElement
+    act(() => {
+      avatarImg.dispatchEvent(new Event('error'))
+    })
+    expect(onProfileImageError).toHaveBeenCalledTimes(1)
   })
 })
