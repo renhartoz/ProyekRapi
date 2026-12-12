@@ -367,3 +367,34 @@
 2. Pay a sandbox Project Pack and Pro invoice; confirm the webhook upgrades once and replays don't extend.
 3. Set your Clerk ID in `INTERNAL_CLERK_USER_IDS` for the unlimited personal account.
 4. Enable `XENDIT_SUBSCRIPTIONS_ENABLED=true` only after a sandbox subscription completes and cycle webhooks are observed.
+
+## Phase 5 — Launch Hardening
+
+### Achievements
+- **Account deletion + privacy:** `POST /api/v1/webhooks/clerk` verifies Svix signatures (`CLERK_WEBHOOK_SECRET`), deletes the user's projects, jobs, usage, and subscription, and anonymizes the user row. Billing records remain linked only to the anonymized row.
+- **Retention:** `EXPORT_RETENTION_DAYS` (default 30) and `scripts/cleanup_exports.py` remove expired local exports and R2 objects under `exports/`; dry-run supported. Audio is never persisted.
+- **Operational readiness:** `.docs/privacy-retention.md` (data inventory, deletion, UU PDP requests), `.docs/incident-runbook.md` (severity, first 15 minutes, rollback, Neon PITR restore, secret rotation, failure playbooks, alerts, postmortem), and a new deployment section 4.3.
+- **Verification tooling:** `scripts/production_smoke.py` checks health/vector/billing plans; `scripts/load_smoke.py` measures health-endpoint p50/p95/errors.
+- **Neon runtime fix:** `channel_binding` is dropped when normalizing Neon URLs for asyncpg; `sslmode` still maps to `ssl`.
+- **Test isolation:** auth tests stub `VITE_AUTH_MODE`, so a local Clerk `.env` no longer breaks the suite.
+
+### Environment verified
+- Clerk: issuer and JWKS reachable; frontend is `VITE_AUTH_MODE=clerk` with a `pk_test` key; backend Clerk issuer/JWKS/authorized parties set.
+- Neon: pooled runtime URL connects after the `channel_binding` fix; migrations `0001`–`0008` applied; pgvector extension present; 12 public tables; `/health/vector` reports `postgres`, `768`.
+- Internal allowlist: one Clerk ID (`user_...`) and one email configured.
+- Still missing for full production: `GROQ_API_KEY`, R2 bucket/keys, Inngest keys, and Xendit keys (billing disabled). `/health` shows `degraded` because those required fields are absent.
+
+### Verification
+- **Backend:** `uv run pytest` — **404 passed, 5 skipped**; `uv run ruff check .` clean.
+- **Frontend:** `npm test` — **215 passed**; typecheck, lint, format, build clean.
+
+### Blockers
+- Groq, R2, Inngest, and Xendit credentials are not configured; generation, exports, async jobs, and billing cannot run end-to-end yet.
+- No live load test against a deployed environment; run `load_smoke.py` after the first staging deploy.
+- Clerk webhook must be registered in the dashboard with the same `CLERK_WEBHOOK_SECRET`.
+
+### Next Steps
+1. Add the remaining provider keys (Groq, R2, Inngest) and switch `/health` to `ok`.
+2. Register the Clerk `user.deleted` webhook and test one deletion in staging.
+3. Deploy to Vercel, run `production_smoke.py` and `load_smoke.py`, and enable the uptime monitor.
+4. Schedule `cleanup_exports.py` daily and perform one Neon PITR restore drill.

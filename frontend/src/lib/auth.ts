@@ -1,6 +1,10 @@
 export type AuthMode = 'dev' | 'clerk'
 
-export const authMode: AuthMode = import.meta.env.VITE_AUTH_MODE === 'clerk' ? 'clerk' : 'dev'
+export function currentAuthMode(): AuthMode {
+  return import.meta.env.VITE_AUTH_MODE === 'clerk' ? 'clerk' : 'dev'
+}
+
+export const authMode: AuthMode = currentAuthMode()
 
 type ClerkTokenProvider = () => Promise<string | null>
 
@@ -11,7 +15,7 @@ export function setClerkTokenProvider(provider: ClerkTokenProvider): void {
 }
 
 export async function getAuthToken(): Promise<string | null> {
-  if (authMode === 'dev') return 'dev-token'
+  if (currentAuthMode() === 'dev') return 'dev-token'
   if (!clerkTokenProvider) return null
   return clerkTokenProvider()
 }

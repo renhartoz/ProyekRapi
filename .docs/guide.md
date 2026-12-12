@@ -545,6 +545,10 @@ Harga dan kuota dimiliki server, bukan klien:
 
 `BILLING_ENABLED=true` di production mewajibkan `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN`, URL redirect non-localhost, dan harga positif; backend gagal menyala bila salah satu hilang. Kartu/token tidak pernah disimpan; checkout memakai halaman Xendit. Endpoint checkout dibatasi 5 permintaan/60 detik per pengguna.
 
+### Retensi dan penghapusan data
+
+Ekspor PDF/Markdown disimpan maksimal `EXPORT_RETENTION_DAYS` (default 30) lalu dibersihkan oleh `backend/scripts/cleanup_exports.py`. Audio tidak pernah disimpan. Saat akun Clerk dihapus, webhook `POST /api/v1/webhooks/clerk` (diverifikasi dengan `CLERK_WEBHOOK_SECRET`) menghapus proyek, job, draf, chunk, usage, dan subscription, lalu menganonimkan baris pengguna; invoice/payment event tetap untuk catatan akuntansi tanpa PII. Detail ada di `.docs/privacy-retention.md`; prosedur insiden ada di `.docs/incident-runbook.md`.
+
 ## 3. Panduan Implementasi UI Berdasarkan Guardrails (Untuk Role 3)
 
 Agar fitur **Hybrid Guardrails** terlihat menonjol saat demo:

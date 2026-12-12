@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     clerk_issuer: str = ""
     clerk_jwks_url: str = ""
     clerk_authorized_parties: str = ""
+    clerk_webhook_secret: str = ""
 
     upstash_redis_rest_url: str = ""
     upstash_redis_rest_token: str = ""
@@ -74,6 +75,7 @@ class Settings(BaseSettings):
     cors_origin_regex: str = ""
     export_dir: str = "data/exports"
     export_storage: Literal["local", "vercel_blob", "r2"] = "local"
+    export_retention_days: int = 30
     mermaid_render_enabled: bool = True
     mermaid_cli_path: str = "mmdc"
     mermaid_render_timeout_seconds: float = 20.0

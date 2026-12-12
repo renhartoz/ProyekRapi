@@ -54,6 +54,7 @@ afterEach(() => {
 
 describe('auth token resolution', () => {
   it('returns a dev token by default', async () => {
+    vi.stubEnv('VITE_AUTH_MODE', 'dev')
     await expect(getAuthToken()).resolves.toBe('dev-token')
   })
 })
