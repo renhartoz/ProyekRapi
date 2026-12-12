@@ -1,14 +1,17 @@
+import { useState } from 'react'
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
+  Eye,
   FileCode2,
   FileText,
   Info,
+  Pencil,
   ShieldCheck,
-  type LucideIcon,
 } from 'lucide-react'
+import { MarkdownPreview } from '../../components/MarkdownPreview'
 import { Alert, AlertDescription } from '../../components/ui/alert'
 import { Button } from '../../components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
@@ -34,12 +37,6 @@ export interface DocumentEditorProps {
   onRegenerateWithClarification: (sectionId: string, clarification: string) => void
 }
 
-function resolveModeIcon(mode: AutonomyMode): LucideIcon {
-  if (mode === 'AUTOMATE') return ShieldCheck
-  if (mode === 'AUGMENT') return Info
-  return CircleAlert
-}
-
 function resolveModeBadgeText(section: BusinessSection): string {
   if (section.mode === 'AUTOMATE') {
     return `${section.confidence_score}% · AUTOMATE · Terverifikasi otomatis`
@@ -48,8 +45,9 @@ function resolveModeBadgeText(section: BusinessSection): string {
 }
 
 function ModeBadgeIcon({ mode }: { mode: AutonomyMode }) {
-  const Icon = resolveModeIcon(mode)
-  return <Icon size={14} aria-hidden="true" />
+  if (mode === 'AUTOMATE') return <ShieldCheck size={14} aria-hidden="true" />
+  if (mode === 'AUGMENT') return <Info size={14} aria-hidden="true" />
+  return <CircleAlert size={14} aria-hidden="true" />
 }
 
 export function DocumentEditor({
@@ -70,6 +68,7 @@ export function DocumentEditor({
   onReadmeChange,
   onRegenerateWithClarification,
 }: DocumentEditorProps) {
+  const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit')
   const currentSection =
     sections.find((section) => section.section_id === activeSection) ?? sections[0]
   const currentIndex = currentSection ? sections.indexOf(currentSection) : -1
@@ -100,19 +99,51 @@ export function DocumentEditor({
             Business
           </TabsTrigger>
         </TabsList>
-        <span className="autosave flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <Check size={13} aria-hidden="true" />
-          <span className="sr-only sm:not-sr-only">Tersimpan otomatis</span>
-        </span>
+        <div className="flex items-center gap-3">
+          <div
+            className="view-mode-toggle flex items-center gap-0.5 rounded-md border border-border p-0.5"
+            role="group"
+            aria-label="Mode tampilan"
+          >
+            <Button
+              variant={viewMode === 'edit' ? 'secondary' : 'ghost'}
+              size="sm"
+              type="button"
+              aria-pressed={viewMode === 'edit'}
+              onClick={() => setViewMode('edit')}
+            >
+              <Pencil aria-hidden="true" />
+              Sunting
+            </Button>
+            <Button
+              variant={viewMode === 'preview' ? 'secondary' : 'ghost'}
+              size="sm"
+              type="button"
+              aria-pressed={viewMode === 'preview'}
+              onClick={() => setViewMode('preview')}
+            >
+              <Eye aria-hidden="true" />
+              Pratinjau
+            </Button>
+          </div>
+          <span className="autosave flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+            <Check size={13} aria-hidden="true" />
+            <span className="sr-only sm:not-sr-only">Tersimpan otomatis</span>
+          </span>
+        </div>
       </div>
 
       <TabsContent value="technical" className="min-h-0 flex-1 overflow-y-auto p-4">
-        <textarea
-          className="min-h-[360px] w-full resize-none rounded-md border border-input bg-background p-4 font-mono text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          value={readmeDraft}
-          onChange={(event) => onReadmeChange(event.target.value)}
-          aria-label="Editor README teknis"
-        />
+        {viewMode === 'preview' ? (
+          <MarkdownPreview content={readmeDraft} className="p-1" />
+        ) : (
+          <textarea
+            className="min-h-[360px] w-full resize-none rounded-md border border-input bg-background p-4 font-mono text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            value={readmeDraft}
+            onChange={(event) => onReadmeChange(event.target.value)}
+            aria-label="Editor README teknis"
+          />
+        )}
       </TabsContent>
 
       <TabsContent value="business" className="min-h-0 flex-1 overflow-y-auto">
@@ -186,14 +217,18 @@ export function DocumentEditor({
                     </p>
                   </div>
                 </div>
-                <textarea
-                  className="augment-editor needs-input min-h-[240px] w-full resize-y rounded-md border border-input border-l-2 border-l-destructive bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  value={currentDraft}
-                  onChange={(event) =>
-                    onSectionDraftChange(currentSection.section_id, event.target.value)
-                  }
-                  aria-label={`Editor ${currentSection.title}`}
-                />
+                {viewMode === 'preview' ? (
+                  <MarkdownPreview content={currentDraft} className="p-1" />
+                ) : (
+                  <textarea
+                    className="augment-editor needs-input min-h-[240px] w-full resize-y rounded-md border border-input border-l-2 border-l-destructive bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    value={currentDraft}
+                    onChange={(event) =>
+                      onSectionDraftChange(currentSection.section_id, event.target.value)
+                    }
+                    aria-label={`Editor ${currentSection.title}`}
+                  />
+                )}
                 <div className="clarification-form flex flex-col gap-2.5 rounded-md border border-border p-4">
                   <label
                     htmlFor={`clarification-${currentSection.section_id}`}
@@ -248,6 +283,8 @@ export function DocumentEditor({
                   </Button>
                 </div>
               </>
+            ) : viewMode === 'preview' ? (
+              <MarkdownPreview content={currentDraft} className="p-1" />
             ) : (
               <textarea
                 className={cn(
