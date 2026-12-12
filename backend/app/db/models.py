@@ -73,6 +73,7 @@ class Project(TimestampMixin, Base):
     readme_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
+    facts: Mapped[dict[str, object] | None] = mapped_column(JSON)
 
 
 class ProjectSection(TimestampMixin, Base):

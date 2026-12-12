@@ -43,6 +43,7 @@ _MAX_GUARDRAIL_EVIDENCE_CHARS: int = 4_000
 _MAX_CHUNK_CHARS: int = 1_200
 _MAX_GUARDRAIL_CHUNK_CHARS: int = 800
 _MAX_GUARDRAIL_DRAFT_CHARS: int = 1_200
+_MAX_FACTS_MARKDOWN_CHARS: int = 4_000
 
 
 class _ChatMessage(Protocol):
@@ -233,6 +234,13 @@ def _truncate_text(text: str, max_chars: int) -> str:
     return f"{cleaned[: max_chars - 3].rstrip()}..."
 
 
+def _facts_block(facts_markdown: str) -> str:
+    bounded = _truncate_text(facts_markdown, _MAX_FACTS_MARKDOWN_CHARS)
+    if not bounded:
+        return ""
+    return f"Repository Facts (deterministic):\n{bounded}\n\n"
+
+
 def _format_chunks(
     chunks: Sequence[RetrievedChunk],
     empty_label: str,
@@ -290,6 +298,7 @@ def _build_readme_messages(
     repo_summary: str,
     business_context: str,
     readme_chunks: list[RetrievedChunk],
+    facts_markdown: str = "",
 ) -> list[ChatCompletionMessageParam]:
     system_prompt = (
         "You are a senior software architect creating a production-grade technical README.md. "
@@ -299,6 +308,7 @@ def _build_readme_messages(
     )
     bounded_summary = _truncate_text(repo_summary, _MAX_REPO_SUMMARY_CHARS)
     bounded_context = _truncate_text(business_context, _MAX_BUSINESS_CONTEXT_CHARS)
+    facts_block = _facts_block(facts_markdown)
     evidence = _format_chunks(
         readme_chunks,
         "(No code chunks retrieved; rely strictly on repository summary and business context.)",
@@ -309,6 +319,7 @@ def _build_readme_messages(
         f"Generate a complete, accurate technical README.md for this repository.\n\n"
         f"Target Project Template: {spec.display_name} ({spec.language})\n\n"
         f"Repository Summary:\n{bounded_summary}\n\n"
+        f"{facts_block}"
         f"Business Context:\n{bounded_context}\n\n"
         f"Retrieved Repository Evidence:\n{evidence}\n\n"
         "Include clear sections for Overview, Architecture & Tech Stack, Repository Structure, "
@@ -344,6 +355,7 @@ def _build_business_messages(
     repo_summary: str,
     business_context: str,
     section_chunks: dict[str, list[RetrievedChunk]],
+    facts_markdown: str = "",
 ) -> list[ChatCompletionMessageParam]:
     system_prompt = (
         f"You are an expert technical writer producing a {spec.display_name}. "
@@ -356,6 +368,7 @@ def _build_business_messages(
     )
     bounded_summary = _truncate_text(repo_summary, _MAX_REPO_SUMMARY_CHARS)
     bounded_context = _truncate_text(business_context, _MAX_BUSINESS_CONTEXT_CHARS)
+    facts_block = _facts_block(facts_markdown)
     chapters_block = _format_section_briefs(spec.sections, section_chunks)
     shared_chunks = _collect_shared_section_chunks(spec.sections, section_chunks)
     shared_evidence = _format_chunks(
@@ -369,6 +382,7 @@ def _build_business_messages(
         f"Output Language: {spec.language}\n"
         f"Tone: {spec.tone}\n\n"
         f"Repository Summary:\n{bounded_summary}\n\n"
+        f"{facts_block}"
         f"Business Context:\n{bounded_context}\n\n"
         f"Required Chapters:\n{chapters_block}\n\n"
         f"Shared Retrieved Evidence:\n{shared_evidence}\n\n"
@@ -388,6 +402,7 @@ def _build_guardrail_messages(
     business_context: str,
     drafted_contents: dict[str, str],
     section_chunks: dict[str, list[RetrievedChunk]],
+    facts_markdown: str = "",
 ) -> list[ChatCompletionMessageParam]:
     system_prompt = (
         "You are a strict factual verification guardrail auditor. "
@@ -402,6 +417,7 @@ def _build_guardrail_messages(
     )
     bounded_summary = _truncate_text(repo_summary, _MAX_REPO_SUMMARY_CHARS)
     bounded_context = _truncate_text(business_context, _MAX_BUSINESS_CONTEXT_CHARS)
+    facts_block = _facts_block(facts_markdown)
     draft_blocks: list[str] = []
     for section in spec.sections:
         content = drafted_contents.get(section.section_id, "")
@@ -425,6 +441,7 @@ def _build_guardrail_messages(
         f"Audit each drafted chapter for template '{spec.display_name}'.\n"
         f"Language for review_note: {spec.language}\n\n"
         f"Repository Summary:\n{bounded_summary}\n\n"
+        f"{facts_block}"
         f"Business Context:\n{bounded_context}\n\n"
         f"Shared Retrieved Evidence:\n{shared_evidence}\n\n"
         f"Drafted Chapters:\n{joined_drafts}\n\n"
@@ -598,12 +615,14 @@ class LLMOrchestrator:
         repo_summary: str,
         business_context: str,
         readme_chunks: list[RetrievedChunk],
+        facts_markdown: str = "",
     ) -> str:
         messages = _build_readme_messages(
             spec=spec,
             repo_summary=repo_summary,
             business_context=business_context,
             readme_chunks=readme_chunks,
+            facts_markdown=facts_markdown,
         )
         raw_readme = await self._complete(
             messages=messages,
@@ -627,12 +646,14 @@ class LLMOrchestrator:
         repo_summary: str,
         business_context: str,
         section_chunks: dict[str, list[RetrievedChunk]],
+        facts_markdown: str = "",
     ) -> dict[str, str]:
         messages = _build_business_messages(
             spec=spec,
             repo_summary=repo_summary,
             business_context=business_context,
             section_chunks=section_chunks,
+            facts_markdown=facts_markdown,
         )
         raw_draft = await self._complete(
             messages=messages,
@@ -678,6 +699,7 @@ class LLMOrchestrator:
         business_context: str,
         drafted_contents: dict[str, str],
         section_chunks: dict[str, list[RetrievedChunk]],
+        facts_markdown: str = "",
     ) -> list[dict[str, object]]:
         messages = _build_guardrail_messages(
             spec=spec,
@@ -685,6 +707,7 @@ class LLMOrchestrator:
             business_context=business_context,
             drafted_contents=drafted_contents,
             section_chunks=section_chunks,
+            facts_markdown=facts_markdown,
         )
         raw_eval = await self._complete(
             messages=messages,
@@ -743,6 +766,7 @@ class LLMOrchestrator:
         business_context: str,
         readme_chunks: list[RetrievedChunk],
         section_chunks: dict[str, list[RetrievedChunk]],
+        facts_markdown: str = "",
     ) -> tuple[ProjectOutputs, float, AutonomyMode]:
         self._get_client()
         spec = get_template_spec(template_type)
@@ -755,6 +779,7 @@ class LLMOrchestrator:
                         repo_summary=repo_summary,
                         business_context=business_context,
                         readme_chunks=readme_chunks,
+                        facts_markdown=facts_markdown,
                     )
                 )
                 business_task = task_group.create_task(
@@ -763,6 +788,7 @@ class LLMOrchestrator:
                         repo_summary=repo_summary,
                         business_context=business_context,
                         section_chunks=section_chunks,
+                        facts_markdown=facts_markdown,
                     )
                 )
         except* AppError as eg:
@@ -781,6 +807,7 @@ class LLMOrchestrator:
             business_context=business_context,
             drafted_contents=drafted_contents,
             section_chunks=section_chunks,
+            facts_markdown=facts_markdown,
         )
         business_sections, overall_confidence, autonomy_mode = apply_hybrid_guardrails(
             merged_sections,

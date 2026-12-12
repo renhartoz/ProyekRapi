@@ -17,6 +17,7 @@ from app.db.repositories import (
     UsageEventRepository,
     UserRepository,
 )
+from app.schemas.facts import RepoFacts
 from app.schemas.project import (
     AutonomyMode,
     BusinessSectionOutput,
@@ -85,6 +86,12 @@ class _Pipeline:
         self.calls = 0
         self.progress: list[tuple[JobStep, int]] = []
         self.kwargs: dict[str, object] = {}
+        self.facts: RepoFacts | None = None
+
+    def take_facts(self, job_id: uuid.UUID) -> RepoFacts | None:
+        facts = self.facts
+        self.facts = None
+        return facts
 
     async def generate(self, **kwargs) -> GenerateProjectResponse:
         self.calls += 1
@@ -142,6 +149,7 @@ async def test_run_job_persists_result_sections_events_and_progress(session_fact
         await session.commit()
 
     pipeline = _Pipeline()
+    pipeline.facts = RepoFacts(repo="acme/demo", language="Python", tech_stack=["FastAPI"])
     await run_job(job_id, session_factory=session_factory, pipeline=pipeline)
     assert pipeline.kwargs["project_id"] == project_id
     assert pipeline.kwargs["job_id"] == job_id
@@ -161,6 +169,9 @@ async def test_run_job_persists_result_sections_events_and_progress(session_fact
         assert project.status == "COMPLETED"
         assert project.result is not None
         assert project.metrics is not None
+        assert project.facts is not None
+        assert project.facts["repo"] == "acme/demo"
+        assert project.facts["tech_stack"] == ["FastAPI"]
 
         sections = list(
             (

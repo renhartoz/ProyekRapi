@@ -172,8 +172,11 @@ async def run_job(
         if max_seconds is not None and clock() - started_at > max_seconds:
             raise JobTimeoutError(job_id, max_seconds)
     except Exception as exc:
+        pipeline.take_facts(job_id)
         await _mark_failed(job_id, project_id, exc, session_factory)
         raise
+
+    facts = pipeline.take_facts(job_id)
 
     metrics: dict[str, object] = {
         "overall_confidence": result.overall_confidence,
@@ -185,6 +188,8 @@ async def run_job(
 
     async with session_factory() as session:
         project_repo = ProjectRepository(session)
+        if facts is not None:
+            await project_repo.set_facts(project_id, facts)
         await project_repo.set_result(project_id, result_payload, metrics, "COMPLETED")
         await project_repo.replace_generated_sections(
             project_id,

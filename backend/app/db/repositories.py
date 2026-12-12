@@ -5,6 +5,7 @@ from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Job, JobEvent, Project, ProjectSection, UsageEvent, User
+from app.schemas.facts import RepoFacts
 
 
 class UserRepository:
@@ -155,6 +156,13 @@ class ProjectRepository:
         if metrics is not None:
             project.metrics = {**(project.metrics or {}), **metrics}
         project.status = status
+        await self.session.commit()
+
+    async def set_facts(self, project_id: uuid.UUID, facts: RepoFacts) -> None:
+        project = await self.session.get(Project, project_id)
+        if project is None:
+            return
+        project.facts = facts.model_dump(mode="json")
         await self.session.commit()
 
     async def update_readme_draft(
