@@ -25,10 +25,10 @@ export function BrandMark({ size = 'md', className }: BrandMarkProps) {
       <path
         fillRule="evenodd"
         clipRule="evenodd"
-        fill="var(--color-on-surface)"
+        fill="var(--foreground)"
         d="M8 6H32L39 13V21L33 27H14V42H8V6ZM14 12V21H30L33 18V15L30 12H14Z"
       />
-      <path fill="var(--color-primary)" d="M22 27H30L40 42H32L22 27Z" />
+      <path fill="var(--primary)" d="M22 27H30L40 42H32L22 27Z" />
     </svg>
   )
 }

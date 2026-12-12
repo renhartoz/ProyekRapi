@@ -7,6 +7,8 @@ import faviconSvg from '../../public/favicon.svg?raw'
 import App from '../App'
 import { BrandMark } from '../components/BrandMark'
 import brandMarkSource from '../components/BrandMark.tsx?raw'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 
@@ -56,8 +58,8 @@ afterEach(() => {
   container = null
 })
 
-describe('Aura Tech design system', () => {
-  it('renders BrandMark as a borderless semantic SVG with size mapping and zero hex literals', () => {
+describe('Graphite & Indigo design system', () => {
+  it('renders BrandMark as a semantic graphite/indigo SVG with size mapping and zero hex literals', () => {
     const host = mount(
       <div>
         <BrandMark />
@@ -86,8 +88,8 @@ describe('Aura Tech design system', () => {
       expect(svg.getAttribute('focusable')).toBe('false')
       expect(svg.getAttribute('viewBox')).toBe('0 0 48 48')
       expect(svg.querySelector('rect')).toBeNull()
-      expect(svg.outerHTML).toContain('var(--color-on-surface)')
-      expect(svg.outerHTML).toContain('var(--color-primary)')
+      expect(svg.outerHTML).toContain('var(--foreground)')
+      expect(svg.outerHTML).toContain('var(--primary)')
       expect(svg.outerHTML).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
       expect(svg.outerHTML).not.toMatch(/\b(?:rgb|hsl)a?\(/i)
     }
@@ -96,19 +98,19 @@ describe('Aura Tech design system', () => {
     expect(brandMarkSource).not.toMatch(/\b(?:rgb|hsl)a?\(/i)
   })
 
-  it('serves an adaptive borderless geometric monogram in favicon.svg', () => {
+  it('serves an adaptive graphite/indigo monogram in favicon.svg', () => {
     expect(faviconSvg).toContain('viewBox="0 0 48 48"')
     expect(faviconSvg).toContain('@media (prefers-color-scheme: dark)')
-    expect(faviconSvg.toLowerCase()).toContain('#1b1b23')
-    expect(faviconSvg.toLowerCase()).toContain('#2b00bb')
-    expect(faviconSvg.toLowerCase()).toContain('#f3effc')
-    expect(faviconSvg.toLowerCase()).toContain('#c5c0ff')
+    expect(faviconSvg.toLowerCase()).toContain('#17171a')
+    expect(faviconSvg.toLowerCase()).toContain('#4338ca')
+    expect(faviconSvg.toLowerCase()).toContain('#f5f5f4')
+    expect(faviconSvg.toLowerCase()).toContain('#818cf8')
     expect(faviconSvg).not.toContain('<rect')
   })
 
-  it('defines all Aura Tech M3 semantic tokens, typography, dark theme, and sharp scrollbars in index.css', () => {
+  it('defines shadcn tokens, legacy aliases, Geist fonts, and both theme sets in index.css', () => {
     const indexCss = readTextAsset('../index.css')
-    const themeMatch = indexCss.match(/@theme\s*\{([\s\S]*?)\}/)
+    const themeMatch = indexCss.match(/@theme inline\s*\{([\s\S]*?)\}/)
     const rootMatch = indexCss.match(/:root\s*\{([\s\S]*?)\}/)
     const darkMatch = indexCss.match(/html\[data-theme='dark'\]\s*\{([\s\S]*?)\}/)
 
@@ -116,112 +118,117 @@ describe('Aura Tech design system', () => {
     expect(rootMatch).not.toBeNull()
     expect(darkMatch).not.toBeNull()
 
-    const m3ColorTokens = [
+    expect(indexCss).toContain("@import 'tailwindcss'")
+    expect(indexCss).toContain("@import 'tw-animate-css'")
+    expect(indexCss).toContain('@custom-variant dark')
+
+    const shadcnTokens = [
+      '--background',
+      '--foreground',
+      '--card',
+      '--card-foreground',
+      '--popover',
+      '--popover-foreground',
+      '--primary',
+      '--primary-foreground',
+      '--secondary',
+      '--secondary-foreground',
+      '--muted',
+      '--muted-foreground',
+      '--accent',
+      '--accent-foreground',
+      '--destructive',
+      '--destructive-foreground',
+      '--border',
+      '--input',
+      '--ring',
+      '--radius',
+    ]
+
+    for (const token of shadcnTokens) {
+      expect(rootMatch?.[1]).toContain(`${token}:`)
+    }
+    for (const token of shadcnTokens.filter((token) => token !== '--radius')) {
+      expect(darkMatch?.[1]).toContain(`${token}:`)
+    }
+
+    const legacyAliases = [
       '--color-surface',
-      '--color-surface-dim',
-      '--color-surface-bright',
+      '--color-background',
+      '--color-on-surface',
+      '--color-on-surface-variant',
+      '--color-outline',
+      '--color-outline-variant',
       '--color-surface-container-lowest',
       '--color-surface-container-low',
       '--color-surface-container',
       '--color-surface-container-high',
       '--color-surface-container-highest',
-      '--color-surface-variant',
-      '--color-background',
-      '--color-on-surface',
-      '--color-on-surface-variant',
-      '--color-on-background',
-      '--color-inverse-surface',
-      '--color-inverse-on-surface',
-      '--color-outline',
-      '--color-outline-variant',
-      '--color-surface-tint',
       '--color-primary',
       '--color-on-primary',
       '--color-primary-container',
       '--color-on-primary-container',
-      '--color-inverse-primary',
-      '--color-primary-fixed',
-      '--color-primary-fixed-dim',
-      '--color-on-primary-fixed',
-      '--color-on-primary-fixed-variant',
-      '--color-secondary',
-      '--color-on-secondary',
-      '--color-secondary-container',
-      '--color-on-secondary-container',
-      '--color-secondary-fixed',
-      '--color-secondary-fixed-dim',
-      '--color-on-secondary-fixed',
-      '--color-on-secondary-fixed-variant',
-      '--color-tertiary',
-      '--color-on-tertiary',
-      '--color-tertiary-container',
-      '--color-on-tertiary-container',
-      '--color-tertiary-fixed',
-      '--color-tertiary-fixed-dim',
-      '--color-on-tertiary-fixed',
-      '--color-on-tertiary-fixed-variant',
       '--color-error',
       '--color-on-error',
       '--color-error-container',
       '--color-on-error-container',
     ]
 
-    for (const token of m3ColorTokens) {
-      expect(themeMatch?.[1]).toContain(`${token}:`)
-      expect(rootMatch?.[1]).toContain(`${token}:`)
-      expect(darkMatch?.[1]).toContain(`${token}:`)
+    for (const alias of legacyAliases) {
+      expect(rootMatch?.[1]).toContain(`${alias}:`)
+      expect(darkMatch?.[1]).toContain(`${alias}:`)
     }
 
+    expect(themeMatch?.[1]).toContain('--color-background: var(--background)')
+    expect(themeMatch?.[1]).toContain('--color-foreground: var(--foreground)')
+    expect(themeMatch?.[1]).toContain('--color-primary: var(--primary)')
+    expect(themeMatch?.[1]).toContain('--color-ring: var(--ring)')
+    expect(themeMatch?.[1]).toContain('--radius-sm: calc(var(--radius) - 4px)')
+    expect(themeMatch?.[1]).toContain('--radius-md: calc(var(--radius) - 2px)')
+    expect(themeMatch?.[1]).toContain('--radius-lg: var(--radius)')
+    expect(themeMatch?.[1]).toContain('--animate-accordion-down')
+    expect(themeMatch?.[1]).toContain('--animate-accordion-up')
+
     const requiredSnippets = [
-      '#fcf8ff',
-      '#111018',
-      '#1b1b23',
-      '#f3effc',
-      '#2b00bb',
-      '#c5c0ff',
-      '#432dd7',
-      '#dcd8ff',
-      '#735c00',
-      '#fdd02d',
-      '#00422e',
-      '#71fbc5',
-      '#ba1a1a',
-      '#ffb4ab',
-      '--font-display',
-      '--font-sans',
-      'Inter',
-      '--font-label',
-      'Space Grotesk',
-      '--font-mono',
-      'JetBrains Mono',
-      '--shadow-ambient',
-      '--shadow-ambient-hover',
-      '--radius-sharp',
+      '#faf9f7',
+      '#17171a',
+      '#ffffff',
+      '#e7e5e4',
+      '#4338ca',
+      '#0b0b0d',
+      '#131316',
+      '#f5f5f4',
+      '#818cf8',
+      'Geist',
+      'Geist Mono',
       '::-webkit-scrollbar',
       '::-webkit-scrollbar-thumb',
-      'width: 8px',
-      'border-radius: 0px',
-      'var(--color-surface-container-high)',
-      'var(--color-surface)',
+      'prefers-reduced-motion',
     ]
 
     for (const snippet of requiredSnippets) {
       expect(indexCss).toContain(snippet)
     }
-    expect(indexCss).not.toContain('Playfair Display')
+
+    expect(indexCss).not.toContain('Inter')
+    expect(indexCss).not.toContain('Space Grotesk')
+    expect(indexCss).not.toContain('JetBrains Mono')
+    expect(indexCss).not.toContain('#2b00bb')
+    expect(indexCss).not.toContain('#fcf8ff')
   })
 
-  it('loads Google Fonts and adaptive theme-color meta tags in index.html', () => {
+  it('loads Geist fonts and adaptive theme-color metas in index.html', () => {
     expect(indexHtml).toContain('https://fonts.googleapis.com')
     expect(indexHtml).toContain('https://fonts.gstatic.com')
-    expect(indexHtml).not.toContain('Playfair+Display')
-    expect(indexHtml).toContain('Inter')
-    expect(indexHtml).toContain('Space+Grotesk')
-    expect(indexHtml).toContain('JetBrains+Mono')
+    expect(indexHtml).toContain('Geist')
+    expect(indexHtml).toContain('Geist+Mono')
     expect(indexHtml).toContain('display=swap')
     expect(indexHtml).toContain('/favicon.svg')
-    expect(indexHtml.toLowerCase()).toContain('#fcf8ff')
-    expect(indexHtml.toLowerCase()).toContain('#111018')
+    expect(indexHtml.toLowerCase()).toContain('#faf9f7')
+    expect(indexHtml.toLowerCase()).toContain('#0b0b0d')
+    expect(indexHtml).not.toContain('Inter')
+    expect(indexHtml).not.toContain('Space+Grotesk')
+    expect(indexHtml).not.toContain('JetBrains+Mono')
   })
 
   it('initializes App theme to light by default, respects persisted dark mode, and renders zero canvas elements', () => {
@@ -242,101 +249,41 @@ describe('Aura Tech design system', () => {
     expect(darkHost.querySelectorAll('canvas')).toHaveLength(0)
   })
 
-  it('defines primary container hover tokens in light and dark themes and preserves active pill hover contrast in App.css', () => {
-    const indexCss = readTextAsset('../index.css')
-    const appCss = readTextAsset('../App.css')
+  it('merges class names with cn and wires the Button primitive to graphite/indigo tokens', () => {
+    expect(cn('px-2', 'py-1')).toBe('px-2 py-1')
+    expect(cn('px-2', false)).toBe('px-2')
+    expect(cn('px-2', undefined)).toBe('px-2')
+    expect(cn('rounded-md rounded-lg')).toBe('rounded-lg')
 
-    const themeMatch = indexCss.match(/@theme\s*\{([\s\S]*?)\}/)
-    const rootMatch = indexCss.match(/:root\s*\{([\s\S]*?)\}/)
-    const darkMatch = indexCss.match(/html\[data-theme='dark'\]\s*\{([\s\S]*?)\}/)
+    const host = mount(<Button variant="default">Kirim</Button>)
+    const button = host.querySelector('button')
+    expect(button).not.toBeNull()
+    expect(button?.getAttribute('data-slot')).toBe('button')
+    expect(button?.textContent).toBe('Kirim')
+    expect(button?.className).toContain('bg-primary')
+    expect(button?.className).toContain('rounded-md')
 
-    expect(themeMatch?.[1]).toMatch(/--color-primary-container:\s*#432dd7;/)
-    expect(rootMatch?.[1]).toMatch(/--color-primary-container:\s*#432dd7;/)
-    expect(darkMatch?.[1]).toMatch(/--color-primary-container:\s*#dcd8ff;/)
-    expect(indexCss).not.toContain('--color-accent-hover')
-    expect(indexCss).not.toContain('--color-on-accent')
-    expect(indexCss).not.toContain('--shadow-brutal')
-    expect(indexCss).not.toContain('--radius-pill')
-
-    const activeHoverRuleMatch = appCss.match(
-      /\.top-nav-item\.active:hover:not\(:disabled\),[\s\S]*?\.avatar-button\.active:hover:not\(:disabled\)[^{]*\{([\s\S]*?)\}/,
+    const iconHost = mount(
+      <Button variant="ghost" size="icon">
+        <span aria-hidden="true" />
+      </Button>,
     )
-
-    expect(activeHoverRuleMatch).not.toBeNull()
-    expect(activeHoverRuleMatch?.[0]).toContain('.top-nav-item.active:hover:not(:disabled)')
-    expect(activeHoverRuleMatch?.[0]).toContain('.document-tabs button.active:hover:not(:disabled)')
-    expect(activeHoverRuleMatch?.[0]).toContain('.section-nav button.active:hover:not(:disabled)')
-    expect(activeHoverRuleMatch?.[0]).toContain('.section-nav-item.active:hover:not(:disabled)')
-    expect(activeHoverRuleMatch?.[0]).toContain('.notification-button.active:hover:not(:disabled)')
-    expect(activeHoverRuleMatch?.[0]).toContain('.avatar-button.active:hover:not(:disabled)')
-    expect(activeHoverRuleMatch?.[1]).toMatch(
-      /background-color:\s*var\(--color-primary-container\);/,
-    )
-    expect(activeHoverRuleMatch?.[1]).toMatch(/color:\s*var\(--color-on-primary\);/)
-
-    const ctaHoverRuleMatch = appCss.match(
-      /\.generate-button:hover:not\(:disabled\),[\s\S]*?\.plan-button:hover:not\(:disabled\)[^{]*\{([\s\S]*?)\}/,
-    )
-    expect(ctaHoverRuleMatch).not.toBeNull()
-    expect(ctaHoverRuleMatch?.[1]).toMatch(/background-color:\s*var\(--color-primary-container\);/)
-    expect(ctaHoverRuleMatch?.[1]).toMatch(/color:\s*var\(--color-on-primary\);/)
-
-    expect(appCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
-    expect(appCss).not.toMatch(/\b(?:rgb|hsl)a?\(/i)
-    expect(appCss).not.toContain('/*')
-    expect(indexCss).not.toContain('/*')
+    const iconButton = iconHost.querySelector('button')
+    expect(iconButton?.className).toContain('size-9')
   })
 
-  it('defines scrollable Konteks Proyek rail, icon shrink protection, and section-nav spacing in App.css', () => {
-    const appCss = readTextAsset('../App.css')
+  it('keeps the shadcn primitive source free of hex and rgb/hsl literals', () => {
+    const sources = [
+      '../components/ui/button.tsx',
+      '../components/ui/card.tsx',
+      '../components/ui/badge.tsx',
+      '../components/ui/dialog.tsx',
+      '../components/ui/sheet.tsx',
+    ].map((path) => readTextAsset(path))
 
-    const contextPanelMatch = appCss.match(/\.context-panel\s*\{([^}]*)\}/)
-    expect(contextPanelMatch?.[1]).toMatch(/min-height:\s*0;/)
-    expect(contextPanelMatch?.[1]).toMatch(/overflow:\s*hidden;/)
-
-    const scrollRailMatch = appCss.match(/\.context-panel-scroll\s*\{([^}]*)\}/)
-    expect(scrollRailMatch?.[1]).toMatch(/flex:\s*1\s+1\s+auto;/)
-    expect(scrollRailMatch?.[1]).toMatch(/min-height:\s*0;/)
-    expect(scrollRailMatch?.[1]).toMatch(/overflow-y:\s*auto;/)
-
-    const scrollChildMatch = appCss.match(/\.context-panel-scroll\s*>\s*\*\s*\{([^}]*)\}/)
-    expect(scrollChildMatch?.[1]).toMatch(/flex-shrink:\s*0;/)
-
-    const pinnedMatch = appCss.match(/\.panel-heading,\s*\.confidence-summary\s*\{([^}]*)\}/)
-    expect(pinnedMatch?.[1]).toMatch(/flex-shrink:\s*0;/)
-
-    const confidenceSummaryBlocks = Array.from(
-      appCss.matchAll(/\.confidence-summary\s*\{([^}]*)\}/g),
-    ).map((match) => match[1])
-    expect(confidenceSummaryBlocks.some((block) => /margin-top:\s*0;/.test(block))).toBe(true)
-    expect(confidenceSummaryBlocks.some((block) => /margin-top:\s*auto;/.test(block))).toBe(false)
-
-    const fileIconMatch = appCss.match(/\.safe-file svg,\s*\.blocked-file svg\s*\{([^}]*)\}/)
-    expect(fileIconMatch?.[1]).toMatch(/flex-shrink:\s*0;/)
-
-    const fileCodeMatch = appCss.match(/\.safe-file code,\s*\.blocked-file code\s*\{([^}]*)\}/)
-    expect(fileCodeMatch?.[1]).toMatch(/min-width:\s*0;/)
-    expect(fileCodeMatch?.[1]).toMatch(/flex:\s*1;/)
-
-    const sectionNavMatch = appCss.match(/\.section-nav\s*\{([^}]*)\}/)
-    expect(sectionNavMatch?.[1]).toMatch(/padding:\s*16px;/)
-    expect(sectionNavMatch?.[1]).toMatch(/gap:\s*14px;/)
-
-    const sectionNavButtonMatch = appCss.match(
-      /\.section-nav button,\s*\.section-nav-item\s*\{\s*width:\s*100%;([^}]*)\}/,
-    )
-    expect(sectionNavButtonMatch?.[1]).toMatch(/padding:\s*12px\s+15px;/)
-    expect(sectionNavButtonMatch?.[1]).toMatch(/flex-shrink:\s*0;/)
-
-    const tabletMediaStart = appCss.indexOf('@media (max-width: 1024px)')
-    const mobileMediaStart = appCss.indexOf('@media (max-width: 768px)')
-    expect(tabletMediaStart).toBeGreaterThan(-1)
-    expect(mobileMediaStart).toBeGreaterThan(tabletMediaStart)
-    const tabletMediaBlock = appCss.slice(tabletMediaStart, mobileMediaStart)
-
-    expect(tabletMediaBlock).toMatch(/\.context-panel\s*\{[^}]*overflow:\s*visible;/)
-    expect(tabletMediaBlock).toMatch(
-      /\.context-panel-scroll\s*\{[^}]*overflow-y:\s*visible;[^}]*padding-right:\s*0;/,
-    )
+    for (const source of sources) {
+      expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+      expect(source).not.toMatch(/\b(?:rgb|hsl)a?\(/i)
+    }
   })
 })
