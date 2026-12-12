@@ -35,7 +35,7 @@ def test_normalize_async_url_maps_sslmode_to_asyncpg_ssl(
     assert "sslmode" not in query
     assert query["ssl"] == [expected_ssl]
     assert query["application_name"] == ["proyekrapi"]
-    assert query["channel_binding"] == ["require"]
+    assert "channel_binding" not in query
 
 
 def test_normalize_async_url_converts_plain_postgres_and_ssl() -> None:

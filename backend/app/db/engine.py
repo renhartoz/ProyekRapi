@@ -27,6 +27,8 @@ def _translate_ssl_params(url: str) -> str:
     for key, value in parse_qsl(parts.query, keep_blank_values=True):
         if key == "sslmode":
             translated.append(("ssl", _ASYNC_SSL_MODES.get(value.lower(), value)))
+        elif key == "channel_binding":
+            continue
         else:
             translated.append((key, value))
     return urlunsplit(
