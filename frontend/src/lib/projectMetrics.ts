@@ -11,6 +11,8 @@ export function createEmptyMetrics(): ProjectMetrics {
   }
 }
 
+const ASSUMPTION_SOURCES = new Set(['assumption', 'assumptions', 'asumsi'])
+
 export function metricSourceLabel(metric: ImpactMetric): string {
-  return metric.source.trim().toLowerCase() === 'assumption' ? 'Asumsi' : 'User-provided'
+  return ASSUMPTION_SOURCES.has(metric.source.trim().toLowerCase()) ? 'Asumsi' : 'User-provided'
 }

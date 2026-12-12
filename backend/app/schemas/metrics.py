@@ -33,7 +33,7 @@ Source = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_
 
 
 class ImpactMetric(BaseModel):
-    value: float = Field(ge=0)
+    value: float = Field(ge=0, allow_inf_nan=False)
     unit: Unit
     source: Source = ""
 
@@ -57,12 +57,31 @@ def _source_label(source: str) -> str:
     return "user-provided"
 
 
+_UNTRUSTED_LABEL_PREFIXES: tuple[str, ...] = (
+    "repository facts",
+    "business context",
+    "user-provided metrics",
+    "shared retrieved evidence",
+)
+
+
+def _neutralize_user_text(value: str) -> str:
+    neutralized: list[str] = []
+    for line in value.splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("#") or stripped.lower().startswith(_UNTRUSTED_LABEL_PREFIXES):
+            neutralized.append(f"- {line}")
+        else:
+            neutralized.append(line)
+    return "\n".join(neutralized)
+
+
 def _format_metric(metric: ImpactMetric) -> str:
     label = _source_label(metric.source)
     detail = ""
     if label == "user-provided" and metric.source.strip():
         detail = f" ({metric.source.strip()})"
-    return f"{metric.value:g} {metric.unit} — source: {label}{detail}"
+    return _neutralize_user_text(f"{metric.value:g} {metric.unit} — source: {label}{detail}")
 
 
 def metrics_to_markdown(metrics: ProjectMetrics | None) -> str:
@@ -74,19 +93,21 @@ def metrics_to_markdown(metrics: ProjectMetrics | None) -> str:
     problem = metrics.problem.strip()
     solution = metrics.solution.strip()
     if target_users:
-        lines.append(f"- Target users: {target_users}")
+        lines.append(_neutralize_user_text(f"- Target users: {target_users}"))
     if problem:
-        lines.append(f"- Problem: {problem}")
+        lines.append(_neutralize_user_text(f"- Problem: {problem}"))
     if solution:
-        lines.append(f"- Solution: {solution}")
+        lines.append(_neutralize_user_text(f"- Solution: {solution}"))
     if metrics.impact_metrics:
         lines.append("- Impact metrics:")
         lines.extend(f"  - {_format_metric(metric)}" for metric in metrics.impact_metrics)
     if metrics.competitors:
-        lines.append(f"- Competitors: {', '.join(metrics.competitors)}")
+        lines.append(_neutralize_user_text(f"- Competitors: {', '.join(metrics.competitors)}"))
     if metrics.assumptions:
         lines.append("- Assumptions:")
-        lines.extend(f"  - {assumption}" for assumption in metrics.assumptions)
+        lines.extend(
+            _neutralize_user_text(f"  - {assumption}") for assumption in metrics.assumptions
+        )
 
     if not lines:
         return ""

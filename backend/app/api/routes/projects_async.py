@@ -3,6 +3,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request
+from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,6 +77,16 @@ def _summary(project: Project, job_id: uuid.UUID | None = None) -> ProjectSummar
 
 def _user_id(current_user: CurrentUser) -> uuid.UUID:
     return uuid.UUID(current_user.id)
+
+
+def _stored_business_metrics(project: Project) -> ProjectMetrics | None:
+    if project.business_metrics is None:
+        return None
+    try:
+        return ProjectMetrics.model_validate(project.business_metrics)
+    except ValidationError:
+        logger.warning("Ignoring malformed business metrics for project_id=%s", project.id)
+        return None
 
 
 def _usage_event_id(job: Job) -> uuid.UUID | None:
@@ -324,11 +335,7 @@ async def get_project(
         ),
         readme_version=project.readme_version,
         metrics=project.metrics,
-        business_metrics=(
-            ProjectMetrics.model_validate(project.business_metrics)
-            if project.business_metrics is not None
-            else None
-        ),
+        business_metrics=_stored_business_metrics(project),
     )
 
 

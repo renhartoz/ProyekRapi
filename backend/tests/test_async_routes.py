@@ -465,6 +465,24 @@ async def test_list_and_detail_projects(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_detail_tolerates_malformed_stored_business_metrics(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(
+        app,
+        with_result=True,
+        business_metrics={"target_users": 5, "impact_metrics": "not-a-list"},
+    )
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        detail_resp = await client.get(f"/api/v1/projects/{project_id}")
+
+    assert detail_resp.status_code == 200
+    assert detail_resp.json()["business_metrics"] is None
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_list_projects_returns_latest_job_id_per_project(tmp_path: Path) -> None:
     app, engine = await _make_app(tmp_path)
     project_id, first_job_id = await _seed_project(app, with_result=True)
