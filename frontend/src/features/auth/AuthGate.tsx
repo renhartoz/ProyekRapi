@@ -47,12 +47,18 @@ export function ClerkAuthGate({
           fontFamily: 'var(--font-sans)',
         },
         elements: {
-          rootBox: { width: '100%' },
-          cardBox: { width: '100%' },
+          rootBox: { width: '100%', borderWidth: 0, boxShadow: 'none' },
+          cardBox: {
+            width: '100%',
+            borderWidth: 0,
+            boxShadow: 'none',
+            backgroundColor: 'transparent',
+          },
           card: {
             width: '100%',
             padding: 0,
-            border: 'none',
+            borderWidth: 0,
+            borderStyle: 'none',
             boxShadow: 'none',
             backgroundColor: 'transparent',
           },
