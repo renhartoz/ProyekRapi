@@ -198,12 +198,27 @@ class Subscription(TimestampMixin, Base):
     )
     provider: Mapped[str | None] = mapped_column(String(32))
     provider_subscription_id: Mapped[str | None] = mapped_column(String(255))
+    provider_plan_id: Mapped[str | None] = mapped_column(String(255))
+    cancel_at_period_end: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     current_period_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PaymentEvent(CreatedAtMixin, Base):
     __tablename__ = "payment_events"
+    __table_args__ = (
+        Index(
+            "uq_payment_events_provider_event",
+            "provider",
+            "provider_event_id",
+            unique=True,
+            postgresql_where=text("provider_event_id IS NOT NULL"),
+            sqlite_where=text("provider_event_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
@@ -212,6 +227,7 @@ class PaymentEvent(CreatedAtMixin, Base):
         String(32), nullable=False, default="xendit", server_default="xendit"
     )
     provider_event_id: Mapped[str | None] = mapped_column(String(255))
+    event_type: Mapped[str | None] = mapped_column(String(64))
     amount: Mapped[int | None] = mapped_column(BigInteger)
     currency: Mapped[str] = mapped_column(
         String(8), nullable=False, default="IDR", server_default="IDR"

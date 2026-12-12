@@ -41,6 +41,19 @@ class Settings(BaseSettings):
     monthly_project_limit: int = 20
     monthly_export_limit: int = 100
 
+    billing_enabled: bool = False
+    xendit_secret_key: str = ""
+    xendit_webhook_token: str = ""
+    xendit_api_base: str = "https://api.xendit.co"
+    xendit_invoice_duration_seconds: int = 604800
+    xendit_pro_price_idr: int = 99000
+    xendit_project_pack_price_idr: int = 29000
+    xendit_success_redirect_url: str = "http://localhost:5173/plans"
+    xendit_failure_redirect_url: str = "http://localhost:5173/plans"
+    xendit_subscriptions_enabled: bool = False
+    internal_clerk_user_ids: str = ""
+    internal_emails: str = ""
+
     groq_api_key: str = ""
     github_token: str = ""
     embedding_provider: Literal["chroma_onnx", "gemini"] = "chroma_onnx"
@@ -68,6 +81,14 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def internal_clerk_user_id_set(self) -> set[str]:
+        return {value.strip() for value in self.internal_clerk_user_ids.split(",") if value.strip()}
+
+    @property
+    def internal_email_set(self) -> set[str]:
+        return {value.strip().lower() for value in self.internal_emails.split(",") if value.strip()}
 
     @property
     def storage_configured(self) -> bool:

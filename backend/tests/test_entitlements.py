@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.db.base import Base
-from app.db.models import UsageEvent
+from app.db.models import Subscription, UsageEvent, User
 from app.db.repositories import UserRepository
 from app.main import create_app
 from app.services.entitlements import PLAN_LIMITS, EntitlementService, Plan, current_period
@@ -54,6 +54,7 @@ def test_plan_limits_values() -> None:
     assert PLAN_LIMITS[Plan.PROJECT_PACK].projects == 1
     assert PLAN_LIMITS[Plan.PROJECT_PACK].exports == 3
     assert PLAN_LIMITS[Plan.PROJECT_PACK].resets_monthly is False
+    assert PLAN_LIMITS[Plan.INTERNAL].unlimited is True
 
 
 def test_current_period_returns_calendar_month() -> None:
@@ -110,7 +111,69 @@ async def test_pro_plan_uses_configurable_monthly_limits(session_factory) -> Non
 
 
 @pytest.mark.asyncio
-async def test_monthly_usage_excludes_previous_period(session_factory) -> None:
+async def test_internal_allowlist_and_unlimited_quota(session_factory) -> None:
+    settings = Settings(
+        _env_file=None,
+        internal_clerk_user_ids="clerk_1",
+        monthly_project_limit=1,
+        monthly_export_limit=1,
+    )
+    user = _user(await _create_user(session_factory), "free")
+    service = EntitlementService(settings, session_factory)
+
+    assert service.plan_for(user) is Plan.INTERNAL
+    assert await service.effective_plan(user) is Plan.INTERNAL
+    for _ in range(50):
+        await service.consume_project(user)
+        await service.consume_export(user)
+    assert await service.can_create_project(user) is True
+    assert await service.can_export(user) is True
+
+
+@pytest.mark.asyncio
+async def test_internal_email_allowlist(session_factory) -> None:
+    settings = Settings(_env_file=None, internal_emails="U@Example.com")
+    user = _user(await _create_user(session_factory), "free")
+    service = EntitlementService(settings, session_factory)
+
+    assert service.plan_for(user) is Plan.INTERNAL
+
+
+@pytest.mark.asyncio
+async def test_internal_database_plan_is_unlimited(session_factory) -> None:
+    settings = Settings(_env_file=None)
+    user = _user(await _create_user(session_factory), "internal")
+    service = EntitlementService(settings, session_factory)
+
+    assert service.plan_for(user) is Plan.INTERNAL
+    assert await service.can_create_project(user) is True
+
+
+@pytest.mark.asyncio
+async def test_expired_pro_subscription_resolves_free(session_factory) -> None:
+    settings = Settings(_env_file=None)
+    user_id = await _create_user(session_factory)
+    async with session_factory() as session:
+        db_user = await session.get(User, user_id)
+        assert db_user is not None
+        db_user.plan = "pro"
+        session.add(
+            Subscription(
+                user_id=user_id,
+                plan="pro",
+                status="active",
+                current_period_end=datetime.now(UTC) - timedelta(days=1),
+            )
+        )
+        await session.commit()
+    user = _user(user_id, "pro")
+    service = EntitlementService(settings, session_factory)
+
+    assert await service.effective_plan(user) is Plan.FREE
+    async with session_factory() as session:
+        refreshed = await session.get(User, user_id)
+        assert refreshed is not None
+        assert refreshed.plan == "free"
     settings = Settings(_env_file=None)
     user = _user(await _create_user(session_factory), "free")
     service = EntitlementService(settings, session_factory)
