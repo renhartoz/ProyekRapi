@@ -32,6 +32,21 @@ def _add_month(start: datetime) -> datetime:
     return start.replace(year=year, month=month, day=day)
 
 
+def _coerce_amount(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
 def public_plans(settings: Settings) -> list[BillingPlan]:
     return [
         BillingPlan(
@@ -172,47 +187,40 @@ class BillingService:
         async with self._session_factory() as session:
             repo = BillingRepository(session)
             existing = await repo.get_invoice_by_idempotency(user_id, idempotency_key)
-            if existing is not None:
+            if existing is not None and existing.invoice_url:
                 return CheckoutResponse(
                     invoice_id=str(existing.id),
                     invoice_url=existing.invoice_url,
                     expires_at=existing.expires_at,
                     mode=mode,
                 )
-            external_id = f"bill_{uuid.uuid4().hex}"
-            invoice = await repo.create_invoice(
-                user_id=user_id,
-                plan=plan,
-                provider_invoice_id=external_id,
-                external_id=external_id,
-                amount=amount,
-                invoice_url="",
-                expires_at=None,
-                idempotency_key=idempotency_key,
-            )
-            invoice_id = invoice.id
-            await session.commit()
-        try:
-            if mode == "subscription":
-                session_result = await self._xendit.create_subscription_session(
-                    reference_id=str(user_id),
-                    amount=amount,
-                    customer_email=user.email,
-                    description=f"ProyekRapi AI {plan}",
-                )
-                provider_id = session_result.session_id
-                invoice_url = session_result.payment_link_url
-                expires_at = None
+            if existing is not None:
+                invoice_id = existing.id
+                external_id = existing.external_id
+                amount = existing.amount
+                plan = existing.plan
             else:
-                provider_invoice = await self._xendit.create_invoice(
+                external_id = f"bill_{uuid.uuid4().hex}"
+                invoice = await repo.create_invoice(
+                    user_id=user_id,
+                    plan=plan,
+                    provider_invoice_id=external_id,
                     external_id=external_id,
                     amount=amount,
-                    description=f"ProyekRapi AI {plan}",
-                    payer_email=user.email,
+                    invoice_url="",
+                    expires_at=None,
+                    idempotency_key=idempotency_key,
                 )
-                provider_id = provider_invoice.id
-                invoice_url = provider_invoice.invoice_url
-                expires_at = provider_invoice.expires_at
+                invoice_id = invoice.id
+                await session.commit()
+        try:
+            provider_id, invoice_url, expires_at = await self._provider_checkout(
+                user,
+                plan,
+                mode,
+                external_id,
+                amount,
+            )
         except AppError:
             await self._mark_invoice(invoice_id, "FAILED")
             raise
@@ -227,6 +235,13 @@ class BillingService:
             stored.provider_invoice_id = provider_id
             stored.invoice_url = invoice_url
             stored.expires_at = expires_at
+            if mode == "subscription":
+                await BillingRepository(session).upsert_subscription(
+                    user_id=user_id,
+                    plan=Plan.PRO.value,
+                    status="pending",
+                    provider_subscription_id=provider_id,
+                )
             await session.commit()
         return CheckoutResponse(
             invoice_id=str(invoice_id),
@@ -234,6 +249,30 @@ class BillingService:
             expires_at=expires_at,
             mode=mode,
         )
+
+    async def _provider_checkout(
+        self,
+        user: CurrentUser,
+        plan: str,
+        mode: Literal["invoice", "subscription"],
+        external_id: str,
+        amount: int,
+    ) -> tuple[str, str, datetime | None]:
+        if mode == "subscription":
+            result = await self._xendit.create_subscription_session(
+                reference_id=user.id,
+                amount=amount,
+                customer_email=user.email,
+                description=f"ProyekRapi AI {plan}",
+            )
+            return result.session_id, result.payment_link_url, None
+        invoice = await self._xendit.create_invoice(
+            external_id=external_id,
+            amount=amount,
+            description=f"ProyekRapi AI {plan}",
+            payer_email=user.email,
+        )
+        return invoice.id, invoice.invoice_url, invoice.expires_at
 
     async def _mark_invoice(self, invoice_id: uuid.UUID, status: str) -> None:
         async with self._session_factory() as session:
@@ -292,22 +331,29 @@ class BillingService:
             event_id = f"{provider_id}:{status}"
             if await repo.get_event("xendit", event_id) is not None:
                 return "duplicate"
-            amount = payload.get("paid_amount") or payload.get("amount")
-            amount_ok = isinstance(amount, int) and amount == invoice.amount
+            amount = _coerce_amount(payload.get("paid_amount"))
+            if amount is None:
+                amount = _coerce_amount(payload.get("amount"))
+            if status == "PAID" and amount != invoice.amount:
+                logger.warning(
+                    "Ignoring invoice PAID with mismatched amount for invoice_id=%s",
+                    invoice.id,
+                )
+                return "amount_mismatch"
             try:
                 await repo.add_event(
                     user_id=invoice.user_id,
                     provider_event_id=event_id,
                     event_type="invoice",
                     status=status,
-                    amount=amount if isinstance(amount, int) else None,
+                    amount=amount,
                     payload=payload,
                 )
-                if status == "PAID" and amount_ok:
+                if status == "PAID":
                     invoice.status = "PAID"
                     invoice.paid_at = datetime.now(UTC)
                     await self._grant_invoice(session, invoice)
-                elif status in {"EXPIRED", "FAILED"}:
+                elif status in {"EXPIRED", "FAILED"} and invoice.status != "PAID":
                     invoice.status = status
                 await session.commit()
             except IntegrityError:
@@ -322,12 +368,20 @@ class BillingService:
             return
         now = datetime.now(UTC)
         if invoice.plan == Plan.PROJECT_PACK.value:
+            existing = await repo.get_subscription(user.id)
+            if (
+                existing is not None
+                and existing.plan == Plan.PRO.value
+                and existing.status == "active"
+            ):
+                return
             user.plan = Plan.PROJECT_PACK.value
             await repo.upsert_subscription(
                 user_id=user.id,
                 plan=Plan.PROJECT_PACK.value,
                 status="active",
                 provider_subscription_id=invoice.provider_invoice_id,
+                current_period_start=now,
             )
             return
         if invoice.plan != Plan.PRO.value:

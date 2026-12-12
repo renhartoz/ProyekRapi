@@ -1,7 +1,13 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _is_local_url(url: str) -> bool:
+    host = urlsplit(url).hostname
+    return host in {None, "localhost", "127.0.0.1", "::1"}
 
 
 class Settings(BaseSettings):
@@ -133,9 +139,9 @@ class Settings(BaseSettings):
                 problems.append("xendit_secret_key (required when billing is enabled)")
             if not self.xendit_webhook_token:
                 problems.append("xendit_webhook_token (required when billing is enabled)")
-            if "localhost" in self.xendit_success_redirect_url:
+            if _is_local_url(self.xendit_success_redirect_url):
                 problems.append("xendit_success_redirect_url (must be a production URL)")
-            if "localhost" in self.xendit_failure_redirect_url:
+            if _is_local_url(self.xendit_failure_redirect_url):
                 problems.append("xendit_failure_redirect_url (must be a production URL)")
             if self.xendit_pro_price_idr <= 0 or self.xendit_project_pack_price_idr <= 0:
                 problems.append("xendit prices (must be positive)")

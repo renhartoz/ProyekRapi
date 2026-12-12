@@ -150,6 +150,40 @@ async def test_internal_database_plan_is_unlimited(session_factory) -> None:
 
 
 @pytest.mark.asyncio
+async def test_project_pack_usage_starts_at_purchase(session_factory) -> None:
+    settings = Settings(_env_file=None)
+    user_id = await _create_user(session_factory)
+    user = _user(user_id, "free")
+    service = EntitlementService(settings, session_factory)
+    await service.consume_project(user)
+    await service.consume_project(user)
+    async with session_factory() as session:
+        await session.execute(
+            update(UsageEvent).values(created_at=datetime.now(UTC) - timedelta(days=1))
+        )
+        await session.commit()
+
+    async with session_factory() as session:
+        db_user = await session.get(User, user_id)
+        assert db_user is not None
+        db_user.plan = "project_pack"
+        session.add(
+            Subscription(
+                user_id=user_id,
+                plan="project_pack",
+                status="active",
+                current_period_start=datetime.now(UTC),
+            )
+        )
+        await session.commit()
+    paid_user = _user(user_id, "project_pack")
+
+    assert await service.can_create_project(paid_user) is True
+    await service.consume_project(paid_user)
+    assert await service.can_create_project(paid_user) is False
+
+
+@pytest.mark.asyncio
 async def test_expired_pro_subscription_resolves_free(session_factory) -> None:
     settings = Settings(_env_file=None)
     user_id = await _create_user(session_factory)

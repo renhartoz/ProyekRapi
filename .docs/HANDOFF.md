@@ -351,9 +351,10 @@
 - **Entitlements:** `users.plan` mirrors the effective plan; expired Pro periods lazily downgrade to Free; Project Pack never resets; the usage/status endpoints report period end, invoices, and unlimited state.
 - **Frontend:** Plans page renders server prices in IDR, starts checkout, shows period end, invoice links, cancellation, and an internal badge; the sidebar plan follows server status; mock mode keeps the selector.
 - **Operations:** migration `0008_billing`; `.env.example`, guide, runbook, and `backend/scripts/billing_smoke.py`.
+- **Review hardening:** subscription checkout now persists a `pending` subscription row before activation; invoice amounts are coerced and a mismatch does not consume the event (a corrected webhook can still grant); Project Pack usage is scoped from its purchase time; a zombie pending invoice is re-driven on idempotent replay; a late EXPIRED/FAILED cannot downgrade a PAID invoice.
 
 ### Verification
-- **Backend:** `uv run pytest` — **387 passed, 5 skipped**; `uv run ruff check .` clean. Coverage includes internal/expired entitlements, invoice idempotency, price enforcement, webhook token/amount/replay, subscription flag gating, and production fail-fast.
+- **Backend:** `uv run pytest` — **392 passed, 5 skipped**; `uv run ruff check .` clean. Coverage includes internal/expired entitlements, invoice idempotency, price enforcement, webhook token/amount/replay, subscription flag gating, and production fail-fast.
 - **Frontend:** `npm test` — **215 passed**; typecheck, lint, format, and build clean.
 - **Not verified live:** no sandbox Xendit invoice was paid and no subscription cycle was observed in this environment. The smoke script and section 4.2 cover those checks.
 

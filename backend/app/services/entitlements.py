@@ -1,6 +1,6 @@
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from sqlalchemy import select
@@ -136,10 +136,30 @@ class EntitlementService:
             return event.id
 
     async def _used(self, user: CurrentUser, kind: UsageKind) -> int:
-        limits = self.limits_for_plan(await self.effective_plan(user))
-        start, _ = current_period()
-        since = start if limits.resets_monthly else None
+        plan = await self.effective_plan(user)
+        limits = self.limits_for_plan(plan)
+        since = await self._usage_since_for(user, plan, limits)
         return await self._count(user, kind, since)
+
+    async def _usage_since_for(
+        self,
+        user: CurrentUser,
+        plan: Plan,
+        limits: PlanLimits,
+    ) -> datetime | None:
+        if limits.resets_monthly:
+            start, _ = current_period()
+            return start
+        if plan is Plan.PROJECT_PACK and self.session_factory is not None:
+            async with self.session_factory() as session:
+                subscription = await session.scalar(
+                    select(Subscription).where(
+                        Subscription.user_id == self._user_id(user)
+                    )
+                )
+                if subscription is not None:
+                    return subscription.current_period_start - timedelta(seconds=1)
+        return None
 
     async def can_create_project(self, user: CurrentUser) -> bool:
         limits = self.limits_for_plan(await self.effective_plan(user))
@@ -170,7 +190,7 @@ class EntitlementService:
         plan = await self.effective_plan(user)
         limits = self.limits_for_plan(plan)
         start, end = current_period()
-        since = start if limits.resets_monthly else None
+        since = await self._usage_since_for(user, plan, limits)
         projects_used = await self._count(user, UsageKind.PROJECT, since)
         exports_used = await self._count(user, UsageKind.EXPORT, since)
         return UsageSummary(
