@@ -4,12 +4,14 @@ from inngest import fast_api as inngest_fast_api
 
 from app.api.error_handlers import register_error_handlers
 from app.api.routes import (
+    billing_router,
     health_router,
     jobs_router,
     me_router,
     projects_async_router,
     router,
     usage_router,
+    webhook_router,
 )
 from app.core.config import Settings, get_settings
 from app.core.middleware import SecurityHeadersMiddleware
@@ -107,6 +109,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(usage_router, prefix="/api/v1")
     application.include_router(jobs_router, prefix="/api/v1")
     application.include_router(projects_async_router, prefix="/api/v1")
+    application.include_router(billing_router, prefix="/api/v1")
+    application.include_router(webhook_router, prefix="/api/v1")
     inngest_fast_api.serve(application, inngest_client, inngest_functions)
 
     @application.get("/")

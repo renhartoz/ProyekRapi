@@ -1,0 +1,296 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.auth import DEV_USER_ID
+from app.core.config import Settings
+from app.db.base import Base
+from app.db.models import BillingInvoice, User
+from app.main import create_app
+from app.services.xendit import XenditInvoice
+
+
+def _settings(tmp_path: Path, **overrides: object) -> Settings:
+    values: dict[str, object] = {
+        "environment": "test",
+        "auth_mode": "dev",
+        "database_url": f"sqlite+aiosqlite:///{tmp_path / 'billing.db'}",
+        "export_dir": str(tmp_path / "exports"),
+        "chroma_dir": str(tmp_path / "chroma"),
+        "rate_limit_enabled": False,
+        "billing_enabled": True,
+        "xendit_secret_key": "xnd_test",
+        "xendit_webhook_token": "callback-token",
+        "xendit_pro_price_idr": 99000,
+        "xendit_project_pack_price_idr": 29000,
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
+async def _make_app(tmp_path: Path, **overrides: object) -> tuple[FastAPI, AsyncEngine]:
+    app = create_app(settings=_settings(tmp_path, **overrides))
+    engine: AsyncEngine = app.state.engine
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    return app, engine
+
+
+def _client(app: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://test",
+        headers={"Authorization": "Bearer dev"},
+    )
+
+
+def _fake_invoice(external_id: str, amount: int) -> XenditInvoice:
+    return XenditInvoice(
+        id=f"inv_{uuid.uuid4().hex[:8]}",
+        invoice_url=f"https://checkout-staging.xendit.co/web/{external_id}",
+        amount=amount,
+        currency="IDR",
+        status="PENDING",
+        expires_at=datetime.now(UTC) + timedelta(days=7),
+    )
+
+
+@pytest.mark.asyncio
+async def test_plans_catalog_uses_settings_prices_and_hides_internal(
+    tmp_path: Path,
+) -> None:
+    app, engine = await _make_app(tmp_path)
+    async with _client(app) as client:
+        response = await client.get("/api/v1/billing/plans")
+
+    assert response.status_code == 200
+    body = response.json()
+    plans = {item["plan"]: item for item in body["items"]}
+    assert set(plans) == {"free", "project_pack", "pro"}
+    assert plans["pro"]["price_idr"] == 99000
+    assert plans["project_pack"]["price_idr"] == 29000
+    assert body["current_plan"] == "free"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_internal_allowlist_marks_plan_internal(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path, internal_clerk_user_ids="dev_user")
+    async with _client(app) as client:
+        response = await client.get("/api/v1/billing/plans")
+        status = await client.get("/api/v1/billing/status")
+
+    assert response.status_code == 200
+    assert response.json()["internal"] is True
+    assert status.json()["plan"] == "internal"
+    assert status.json()["unlimited"] is True
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_checkout_is_idempotent_and_uses_server_price(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, engine = await _make_app(tmp_path)
+
+    async def fake_create_invoice(
+        self: object,
+        external_id: str,
+        amount: int,
+        description: str,
+        payer_email: str | None,
+    ) -> XenditInvoice:
+        return _fake_invoice(external_id, amount)
+
+    monkeypatch.setattr(
+        "app.services.xendit.XenditClient.create_invoice",
+        fake_create_invoice,
+    )
+    headers = {"Idempotency-Key": "idem-checkout-1"}
+    async with _client(app) as client:
+        first = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "pro", "mode": "invoice"},
+            headers=headers,
+        )
+        second = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "pro", "mode": "invoice"},
+            headers=headers,
+        )
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["invoice_id"] == second.json()["invoice_id"]
+    async with app.state.session_factory() as session:
+        invoice = await session.scalar(
+            select(BillingInvoice).where(BillingInvoice.plan == "pro")
+        )
+        assert invoice is not None
+        assert invoice.amount == 99000
+        assert invoice.status == "PENDING"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_checkout_rejects_internal_plan_and_disabled_billing(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    async with _client(app) as client:
+        internal = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "internal", "mode": "invoice"},
+            headers={"Idempotency-Key": "idem-2"},
+        )
+        free = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "free", "mode": "invoice"},
+            headers={"Idempotency-Key": "idem-3"},
+        )
+    assert internal.status_code == 400
+    assert free.status_code == 400
+    await engine.dispose()
+
+    disabled_dir = tmp_path / "disabled"
+    disabled_dir.mkdir()
+    disabled_app, disabled_engine = await _make_app(
+        disabled_dir,
+        billing_enabled=False,
+    )
+    async with _client(disabled_app) as client:
+        disabled = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "pro", "mode": "invoice"},
+            headers={"Idempotency-Key": "idem-4"},
+        )
+    assert disabled.status_code == 503
+    assert disabled.json()["error_code"] == "BILLING_UNAVAILABLE"
+    await disabled_engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_webhook_grants_pro_once_and_is_idempotent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, engine = await _make_app(tmp_path)
+
+    async def fake_create_invoice(
+        self: object,
+        external_id: str,
+        amount: int,
+        description: str,
+        payer_email: str | None,
+    ) -> XenditInvoice:
+        return _fake_invoice(external_id, amount)
+
+    monkeypatch.setattr(
+        "app.services.xendit.XenditClient.create_invoice",
+        fake_create_invoice,
+    )
+    async with _client(app) as client:
+        checkout = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "pro", "mode": "invoice"},
+            headers={"Idempotency-Key": "idem-webhook"},
+        )
+    invoice_id = checkout.json()["invoice_id"]
+    async with app.state.session_factory() as session:
+        invoice = await session.get(BillingInvoice, uuid.UUID(invoice_id))
+        assert invoice is not None
+        provider_id = invoice.provider_invoice_id
+        external_id = invoice.external_id
+    payload = {
+        "id": provider_id,
+        "external_id": external_id,
+        "status": "PAID",
+        "amount": 99000,
+        "paid_amount": 99000,
+        "currency": "IDR",
+    }
+    async with _client(app) as client:
+        first = await client.post(
+            "/api/v1/webhooks/xendit",
+            json=payload,
+            headers={"x-callback-token": "callback-token"},
+        )
+        second = await client.post(
+            "/api/v1/webhooks/xendit",
+            json=payload,
+            headers={"x-callback-token": "callback-token"},
+        )
+
+    assert first.status_code == 200
+    assert first.json()["status"] == "processed"
+    assert second.json()["status"] == "duplicate"
+    async with app.state.session_factory() as session:
+        user = await session.get(User, uuid.UUID(DEV_USER_ID))
+        assert user is not None
+        assert user.plan == "pro"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_webhook_rejects_bad_token_and_amount_mismatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, engine = await _make_app(tmp_path)
+
+    async def fake_create_invoice(
+        self: object,
+        external_id: str,
+        amount: int,
+        description: str,
+        payer_email: str | None,
+    ) -> XenditInvoice:
+        return _fake_invoice(external_id, amount)
+
+    monkeypatch.setattr(
+        "app.services.xendit.XenditClient.create_invoice",
+        fake_create_invoice,
+    )
+    async with _client(app) as client:
+        checkout = await client.post(
+            "/api/v1/billing/checkout",
+            json={"plan": "pro", "mode": "invoice"},
+            headers={"Idempotency-Key": "idem-mismatch"},
+        )
+    assert checkout.status_code == 200
+    async with app.state.session_factory() as session:
+        invoice = await session.scalar(
+            select(BillingInvoice).where(BillingInvoice.plan == "pro")
+        )
+        assert invoice is not None
+        provider_id = invoice.provider_invoice_id
+    async with _client(app) as client:
+        mismatch = await client.post(
+            "/api/v1/webhooks/xendit",
+            json={
+                "id": provider_id,
+                "external_id": invoice.external_id,
+                "status": "PAID",
+                "amount": 1,
+                "paid_amount": 1,
+            },
+            headers={"x-callback-token": "callback-token"},
+        )
+        bad_token = await client.post(
+            "/api/v1/webhooks/xendit",
+            json={"id": "inv_x", "status": "PAID", "amount": 99000},
+            headers={"x-callback-token": "wrong"},
+        )
+    assert mismatch.status_code == 200
+    assert bad_token.status_code == 401
+    assert bad_token.json()["error_code"] == "INVALID_WEBHOOK"
+    async with app.state.session_factory() as session:
+        user = await session.get(User, uuid.UUID(DEV_USER_ID))
+        assert user is not None
+        assert user.plan == "free"
+    await engine.dispose()
