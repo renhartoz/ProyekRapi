@@ -43,6 +43,11 @@ class UserRepository:
             await self.session.commit()
         return user
 
+    async def get_by_clerk_id(self, clerk_user_id: str) -> User | None:
+        return await self.session.scalar(
+            select(User).where(User.clerk_user_id == clerk_user_id)
+        )
+
     async def upsert_dev_user(
         self,
         user_id: uuid.UUID,

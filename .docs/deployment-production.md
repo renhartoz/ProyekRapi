@@ -470,6 +470,48 @@ Production fail-fast: with `BILLING_ENABLED=true`, missing Xendit key/token, loc
 redirect URLs, or non-positive prices prevent startup. Keep `XENDIT_SUBSCRIPTIONS_ENABLED=false`
 until a sandbox subscription completes and its cycle webhooks are observed.
 
+### 4.3 Backups, alerts, retention, and incident readiness
+
+**Backups**
+
+- Enable Neon **Point-in-Time Restore** and keep the production branch protected. Create a
+  separate Neon branch per environment; never run production on the Development branch.
+- Enable R2 object versioning (or a lifecycle rule that expires `exports/` after
+  `EXPORT_RETENTION_DAYS`). R2 exports are private and time-limited by signed URLs.
+- Run a quarterly restore drill: branch from PITR → point staging at it → run
+  `tests/test_migrations.py` and a read-only smoke → record restore time.
+
+**Alerts**
+
+- Sentry: new issue, error-rate spike, p95 latency, release regression.
+- Vercel: 5xx rate, function duration, deployment failure.
+- Neon: storage > 80%, connection saturation, compute restarts.
+- Inngest: failed runs, retry backlog, function timeouts.
+- Xendit: webhook delivery failures; daily invoice/payment reconciliation.
+- Uptime monitor: `/api/v1/health` and `/api/v1/health/vector` from outside the platform.
+
+**Retention**
+
+- `EXPORT_RETENTION_DAYS` defaults to 30. Schedule:
+  `cd backend && uv run python scripts/cleanup_exports.py`
+  (add `--dry-run` first). It removes local files and R2 objects under `exports/`.
+- Uploaded audio is never persisted. Deleting a Clerk account triggers the
+  `user.deleted` webhook, which deletes projects/jobs/usage and anonymizes the user.
+- See `.docs/privacy-retention.md` for the data inventory and deletion procedure.
+
+**Incident response**
+
+Follow `.docs/incident-runbook.md`: severity, first 15 minutes, rollback, Neon restore,
+secret rotation, failure playbooks, postmortem.
+
+**Smoke**
+
+```bash
+cd backend
+uv run python scripts/production_smoke.py --base-url https://<api-host>
+uv run python scripts/load_smoke.py --base-url https://<api-host> --requests 200 --concurrency 20
+```
+
 ## 5. Post-deploy smoke checklist
 
 Run against the live production URLs after deployment.
