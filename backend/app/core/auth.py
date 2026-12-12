@@ -1,3 +1,4 @@
+import uuid
 from functools import cache
 from typing import Annotated, TypedDict
 
@@ -13,6 +14,9 @@ from app.db.repositories import UserRepository
 
 ALGORITHMS = ["RS256"]
 DEV_USER_ID = "00000000-0000-0000-0000-000000000000"
+DEV_USER_CLERK_ID = "dev_user"
+DEV_USER_EMAIL = "dev@proyekrapi.local"
+DEV_USER_NAME = "Pengguna Lokal"
 
 
 class ClerkClaims(TypedDict):
@@ -88,11 +92,32 @@ def verify_clerk_token(token: str, settings: Settings) -> ClerkClaims:
 def _dev_user() -> CurrentUser:
     return CurrentUser(
         id=DEV_USER_ID,
-        clerk_user_id="dev_user",
-        email="dev@proyekrapi.local",
-        name="Pengguna Lokal",
+        clerk_user_id=DEV_USER_CLERK_ID,
+        email=DEV_USER_EMAIL,
+        name=DEV_USER_NAME,
         plan="free",
     )
+
+
+async def _upsert_dev_user(request: Request) -> CurrentUser:
+    session_factory = getattr(request.app.state, "session_factory", None)
+    if session_factory is None:
+        return _dev_user()
+    async with session_factory() as session:
+        repository = UserRepository(session)
+        user = await repository.upsert_dev_user(
+            uuid.UUID(DEV_USER_ID),
+            clerk_user_id=DEV_USER_CLERK_ID,
+            email=DEV_USER_EMAIL,
+            name=DEV_USER_NAME,
+        )
+        return CurrentUser(
+            id=str(user.id),
+            clerk_user_id=user.clerk_user_id,
+            email=user.email,
+            name=user.name,
+            plan=user.plan,
+        )
 
 
 async def _upsert_clerk_user(request: Request, claims: ClerkClaims) -> CurrentUser:
@@ -129,7 +154,7 @@ async def get_current_user(
                 ErrorCode.INTERNAL_SERVER_ERROR,
                 "Development authentication is disabled in production.",
             )
-        return _dev_user()
+        return await _upsert_dev_user(request)
 
     token = credentials.credentials if credentials is not None else None
     if not token:

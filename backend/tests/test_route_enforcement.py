@@ -4,9 +4,14 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from fastapi import FastAPI
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.auth import CurrentUser
+from app.core.auth import DEV_USER_ID, CurrentUser
 from app.core.config import Settings
+from app.db.base import Base
+from app.db.repositories import UserRepository
 from app.main import create_app
 from app.schemas.project import (
     AutonomyMode,
@@ -73,6 +78,33 @@ def _settings(tmp_path: Path) -> Settings:
     )
 
 
+def _enable_sqlite_foreign_keys(engine: AsyncEngine) -> None:
+    @event.listens_for(engine.sync_engine, "connect")
+    def _set_pragma(dbapi_connection, _record) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+
+async def _make_app(tmp_path: Path) -> tuple[FastAPI, AsyncEngine]:
+    app = create_app(settings=_settings(tmp_path))
+    engine: AsyncEngine = app.state.engine
+    _enable_sqlite_foreign_keys(engine)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    return app, engine
+
+
+def _dev_user() -> CurrentUser:
+    return CurrentUser(
+        id=DEV_USER_ID,
+        clerk_user_id="dev_user",
+        email="dev@proyekrapi.local",
+        name="Pengguna Lokal",
+        plan="free",
+    )
+
+
 def _generate_response() -> GenerateProjectResponse:
     return GenerateProjectResponse(
         job_id="job_enforced1",
@@ -120,7 +152,7 @@ async def _post_export(app) -> httpx.Response:
 
 @pytest.mark.asyncio
 async def test_generate_rate_limit_denial_returns_429(tmp_path: Path) -> None:
-    app = create_app(settings=_settings(tmp_path))
+    app, engine = await _make_app(tmp_path)
     app.state.pipeline.generate = AsyncMock(return_value=_generate_response())
     app.state.rate_limiter = _RateLimiterStub(allowed=False)
 
@@ -131,12 +163,12 @@ async def test_generate_rate_limit_denial_returns_429(tmp_path: Path) -> None:
     assert body["error_code"] == "RATE_LIMIT_EXCEEDED"
     assert "message" in body
     app.state.pipeline.generate.assert_not_awaited()
-    await app.state.engine.dispose()
+    await engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_export_rate_limit_denial_returns_429(tmp_path: Path) -> None:
-    app = create_app(settings=_settings(tmp_path))
+    app, engine = await _make_app(tmp_path)
     app.state.export_storage.publish = AsyncMock(
         return_value=DownloadUrls(
             pdf_url="http://localhost:8000/api/v1/downloads/job_enforced1_proposal.pdf",
@@ -150,12 +182,12 @@ async def test_export_rate_limit_denial_returns_429(tmp_path: Path) -> None:
     assert resp.status_code == 429
     assert resp.json()["error_code"] == "RATE_LIMIT_EXCEEDED"
     app.state.export_storage.publish.assert_not_awaited()
-    await app.state.engine.dispose()
+    await engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_generate_quota_denial_returns_429(tmp_path: Path) -> None:
-    app = create_app(settings=_settings(tmp_path))
+    app, engine = await _make_app(tmp_path)
     app.state.pipeline.generate = AsyncMock(return_value=_generate_response())
     app.state.rate_limiter = _RateLimiterStub(allowed=True)
     app.state.entitlements = _EntitlementStub(can_create_project=False)
@@ -168,12 +200,12 @@ async def test_generate_quota_denial_returns_429(tmp_path: Path) -> None:
         "message": "Monthly project quota exhausted.",
     }
     app.state.pipeline.generate.assert_not_awaited()
-    await app.state.engine.dispose()
+    await engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_export_quota_denial_returns_429(tmp_path: Path) -> None:
-    app = create_app(settings=_settings(tmp_path))
+    app, engine = await _make_app(tmp_path)
     app.state.export_storage.publish = AsyncMock()
     app.state.rate_limiter = _RateLimiterStub(allowed=True)
     app.state.entitlements = _EntitlementStub(can_export=False)
@@ -186,12 +218,12 @@ async def test_export_quota_denial_returns_429(tmp_path: Path) -> None:
         "message": "Monthly export quota exhausted.",
     }
     app.state.export_storage.publish.assert_not_awaited()
-    await app.state.engine.dispose()
+    await engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_generate_consumes_project_after_success(tmp_path: Path) -> None:
-    app = create_app(settings=_settings(tmp_path))
+    app, engine = await _make_app(tmp_path)
     app.state.pipeline.generate = AsyncMock(return_value=_generate_response())
     limiter = _RateLimiterStub(allowed=True)
     entitlements = _EntitlementStub()
@@ -205,12 +237,12 @@ async def test_generate_consumes_project_after_success(tmp_path: Path) -> None:
     assert entitlements.consumed == ["project"]
     assert limiter.calls[0][1:3] == ("generate", 10)
     assert limiter.calls[0][3] == 60
-    await app.state.engine.dispose()
+    await engine.dispose()
 
 
 @pytest.mark.asyncio
 async def test_export_consumes_export_after_success(tmp_path: Path) -> None:
-    app = create_app(settings=_settings(tmp_path))
+    app, engine = await _make_app(tmp_path)
     app.state.export_storage.publish = AsyncMock(
         return_value=DownloadUrls(
             pdf_url="http://localhost:8000/api/v1/downloads/job_enforced1_proposal.pdf",
@@ -232,4 +264,70 @@ async def test_export_consumes_export_after_success(tmp_path: Path) -> None:
     assert entitlements.consumed == ["export"]
     assert limiter.calls[0][1:3] == ("export", 20)
     assert limiter.calls[0][3] == 60
-    await app.state.engine.dispose()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_generate_dev_auth_with_db_records_usage_without_500(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    app.state.pipeline.generate = AsyncMock(return_value=_generate_response())
+    app.state.rate_limiter = _RateLimiterStub(allowed=True)
+
+    resp = await _post_generate(app)
+
+    assert resp.status_code == 200
+    summary = await app.state.entitlements.usage(_dev_user())
+    assert summary.projects_used == 1
+    async with app.state.session_factory() as session:
+        user = await UserRepository(session).upsert_by_clerk_id("dev_user")
+        assert str(user.id) == DEV_USER_ID
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_export_dev_auth_with_db_records_usage_without_500(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    app.state.export_storage.publish = AsyncMock(
+        return_value=DownloadUrls(
+            pdf_url="http://localhost:8000/api/v1/downloads/job_enforced1_proposal.pdf",
+            readme_url="http://localhost:8000/api/v1/downloads/job_enforced1_README.md",
+        )
+    )
+    app.state.rate_limiter = _RateLimiterStub(allowed=True)
+
+    resp = await _post_export(app)
+
+    assert resp.status_code == 200
+    summary = await app.state.entitlements.usage(_dev_user())
+    assert summary.exports_used == 1
+    async with app.state.session_factory() as session:
+        user = await UserRepository(session).upsert_by_clerk_id("dev_user")
+        assert str(user.id) == DEV_USER_ID
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_export_returns_urls_when_usage_recording_fails(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    app.state.export_storage.publish = AsyncMock(
+        return_value=DownloadUrls(
+            pdf_url="http://localhost:8000/api/v1/downloads/job_enforced1_proposal.pdf",
+            readme_url="http://localhost:8000/api/v1/downloads/job_enforced1_README.md",
+        )
+    )
+    app.state.rate_limiter = _RateLimiterStub(allowed=True)
+    app.state.entitlements.consume_export = AsyncMock(side_effect=RuntimeError("db unavailable"))
+
+    resp = await _post_export(app)
+
+    assert resp.status_code == 200
+    assert (
+        resp.json()["download_urls"]["pdf_url"]
+        == "http://localhost:8000/api/v1/downloads/job_enforced1_proposal.pdf"
+    )
+    assert (
+        resp.json()["download_urls"]["readme_url"]
+        == "http://localhost:8000/api/v1/downloads/job_enforced1_README.md"
+    )
+    app.state.entitlements.consume_export.assert_awaited_once()
+    await engine.dispose()

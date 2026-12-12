@@ -1,3 +1,4 @@
+import logging
 import re
 from pathlib import Path
 from typing import Annotated
@@ -30,6 +31,8 @@ DOWNLOAD_FILENAME_PATTERN: re.Pattern[str] = re.compile(
 )
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 
 @router.post("/projects/generate")
@@ -88,7 +91,10 @@ async def export_project(
 ) -> ExportProjectResponse:
     export_storage: ExportStorage = request.app.state.export_storage
     download_urls = await export_storage.publish(payload, current_user)
-    await entitlements.consume_export(current_user)
+    try:
+        await entitlements.consume_export(current_user)
+    except Exception:
+        logger.exception("Failed to record export usage for user_id=%s", current_user.id)
     return ExportProjectResponse(download_urls=download_urls)
 
 

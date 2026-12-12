@@ -6,6 +6,7 @@ from sqlalchemy import engine_from_config, pool
 from app.core.config import Settings
 from app.db import models  # noqa: F401
 from app.db.base import Base
+from app.db.urls import to_sync_migration_url
 
 config = context.config
 
@@ -13,22 +14,12 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 
-def _sync_url(url: str) -> str:
-    if url.startswith("postgresql+asyncpg://"):
-        return url.replace("postgresql+asyncpg://", "postgresql+psycopg://", 1)
-    if url.startswith("postgresql://"):
-        return url.replace("postgresql://", "postgresql+psycopg://", 1)
-    if url.startswith("sqlite+aiosqlite://"):
-        return url.replace("sqlite+aiosqlite://", "sqlite://", 1)
-    return url
-
-
 def _resolve_url() -> str:
     explicit = (config.get_main_option("sqlalchemy.url") or "").strip()
     if explicit:
-        return _sync_url(explicit)
+        return to_sync_migration_url(explicit)
     settings = Settings(_env_file=None)
-    return _sync_url(settings.database_direct_url or settings.database_url)
+    return to_sync_migration_url(settings.database_direct_url or settings.database_url)
 
 
 resolved_url = _resolve_url()

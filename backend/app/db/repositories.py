@@ -32,6 +32,31 @@ class UserRepository:
             await self.session.commit()
         return user
 
+    async def upsert_dev_user(
+        self,
+        user_id: uuid.UUID,
+        clerk_user_id: str,
+        email: str | None = None,
+        name: str | None = None,
+    ) -> User:
+        user = await self.session.get(User, user_id)
+        if user is None:
+            user = await self.session.scalar(
+                select(User).where(User.clerk_user_id == clerk_user_id)
+            )
+        if user is None:
+            user = User(id=user_id, clerk_user_id=clerk_user_id, email=email, name=name)
+            self.session.add(user)
+            await self.session.commit()
+            return user
+        if user.email != email:
+            user.email = email
+        if user.name != name:
+            user.name = name
+        if self.session.is_modified(user):
+            await self.session.commit()
+        return user
+
 
 class ProjectRepository:
     def __init__(self, session: AsyncSession) -> None:

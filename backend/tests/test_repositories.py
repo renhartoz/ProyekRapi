@@ -8,6 +8,7 @@ from sqlalchemy.pool import StaticPool
 from starlette.requests import Request
 
 from app.api.deps import get_session
+from app.core.auth import DEV_USER_ID
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.db.base import Base
@@ -59,6 +60,22 @@ async def test_upsert_by_clerk_id_updates_existing_user(session_factory) -> None
         assert second.id == first.id
         assert second.email == "new@example.com"
         assert second.name == "New"
+
+
+@pytest.mark.asyncio
+async def test_upsert_dev_user_uses_deterministic_id(session_factory) -> None:
+    async with session_factory() as session:
+        repo = UserRepository(session)
+        dev_id = uuid.UUID(DEV_USER_ID)
+        first = await repo.upsert_dev_user(
+            dev_id, "dev_user", "dev@proyekrapi.local", "Pengguna Lokal"
+        )
+        second = await repo.upsert_dev_user(
+            dev_id, "dev_user", "dev@proyekrapi.local", "Pengguna Lokal"
+        )
+        assert str(first.id) == DEV_USER_ID
+        assert str(second.id) == DEV_USER_ID
+        assert second.clerk_user_id == "dev_user"
 
 
 @pytest.mark.asyncio
