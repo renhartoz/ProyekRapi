@@ -241,9 +241,9 @@ describe('App end-to-end state coordination', () => {
       findSidebarItem(host, 'Riwayat').click()
     })
 
-    const row = Array.from(host.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('demo-app'),
-    ) as HTMLButtonElement
+    const row = Array.from(host.querySelectorAll('[role="button"]')).find((element) =>
+      element.getAttribute('aria-label')?.includes('demo-app'),
+    ) as HTMLElement
     expect(host.textContent).toContain('demo-app')
     expect(host.textContent).toContain('NASA Space Apps')
     expect(host.textContent).toContain('Terverifikasi')
@@ -451,7 +451,6 @@ describe('App end-to-end state coordination', () => {
     })
 
     expect(host.querySelector('.generating-page')).not.toBeNull()
-    expect(host.querySelector('.history-page')).toBeNull()
 
     await act(async () => {
       resolveGenerate(
@@ -765,9 +764,9 @@ describe('App end-to-end state coordination', () => {
       findSidebarItem(host, 'Riwayat').click()
     })
 
-    const projectARow = Array.from(host.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('project-a'),
-    ) as HTMLButtonElement
+    const projectARow = Array.from(host.querySelectorAll('[role="button"]')).find((element) =>
+      element.getAttribute('aria-label')?.includes('project-a'),
+    ) as HTMLElement
     act(() => {
       projectARow.click()
     })

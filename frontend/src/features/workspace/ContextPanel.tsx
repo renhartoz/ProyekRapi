@@ -56,8 +56,8 @@ export function ContextPanel({
       </div>
 
       <div className="context-panel-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-        <section className="security-card flex items-start gap-3 rounded-md border border-border border-l-2 border-l-tertiary p-3">
-          <span className="security-icon flex size-8 shrink-0 items-center justify-center rounded-md border border-tertiary bg-tertiary-fixed text-on-tertiary-fixed">
+        <section className="security-card flex items-start gap-3 rounded-md border border-border border-l-2 border-l-success p-3">
+          <span className="security-icon flex size-8 shrink-0 items-center justify-center rounded-md border border-success bg-success-muted text-success-muted-foreground">
             <ShieldCheck className="size-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
@@ -140,7 +140,7 @@ export function ContextPanel({
                 <div className="blocked-list flex flex-col gap-1.5">
                   {blockedFiles.map((file) => (
                     <div
-                      className="blocked-file flex items-center gap-2 rounded-md border border-destructive/40 bg-error-container px-2.5 py-1.5"
+                      className="blocked-file flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive-muted px-2.5 py-1.5"
                       key={file}
                     >
                       <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />

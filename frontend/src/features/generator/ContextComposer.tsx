@@ -116,7 +116,7 @@ export function ContextComposer({
           value={notes}
           onChange={(event) => onNotesChange(event.target.value)}
           placeholder="Jelaskan tujuan, manfaat, dan target pengguna proyek..."
-          className="min-h-28 flex-1 resize-y"
+          className="min-h-28 flex-1 resize-y leading-relaxed"
         />
       </div>
     </div>

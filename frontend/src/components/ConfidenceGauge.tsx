@@ -20,20 +20,20 @@ const TIER_CONFIG: Record<ConfidenceTier, TierConfig> = {
   automate: {
     label: 'Siap Ekspor',
     icon: ShieldCheck,
-    barClassName: 'bg-tertiary',
-    badgeClassName: 'border-tertiary bg-tertiary-fixed text-on-tertiary-fixed',
+    barClassName: 'bg-success',
+    badgeClassName: 'border-success bg-success-muted text-success-muted-foreground',
   },
   augment: {
     label: 'Perlu Tinjauan',
     icon: Info,
-    barClassName: 'bg-[var(--color-secondary)]',
-    badgeClassName: 'border-secondary bg-secondary-fixed text-on-secondary-fixed',
+    barClassName: 'bg-warning',
+    badgeClassName: 'border-warning bg-warning-muted text-warning-muted-foreground',
   },
   'needs-input': {
     label: 'Perlu Klarifikasi',
     icon: CircleAlert,
     barClassName: 'bg-destructive',
-    badgeClassName: 'border-destructive bg-error-container text-on-error-container',
+    badgeClassName: 'border-destructive bg-destructive-muted text-destructive-muted-foreground',
   },
 }
 

@@ -33,65 +33,20 @@
   --chart-4: #8b5cf6;
   --chart-5: #3730a3;
 
-  --font-display:
-    'Geist', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --success: #047857;
+  --success-foreground: #ffffff;
+  --success-muted: #ecfdf5;
+  --success-muted-foreground: #065f46;
+  --warning: #b45309;
+  --warning-foreground: #ffffff;
+  --warning-muted: #fffbeb;
+  --warning-muted-foreground: #92400e;
+  --destructive-muted: #fef2f2;
+  --destructive-muted-foreground: #991b1b;
+
   --font-sans:
     'Geist', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-label:
-    'Geist', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-
-  --shadow-ambient: 0 1px 2px rgb(23 23 26 / 0.04);
-  --shadow-ambient-hover: 0 2px 8px rgb(23 23 26 / 0.06);
-  --radius-sharp: 0px;
-
-  --color-surface: #faf9f7;
-  --color-surface-dim: #eeedea;
-  --color-surface-bright: #ffffff;
-  --color-surface-container-lowest: #ffffff;
-  --color-surface-container-low: #f4f3f1;
-  --color-surface-container: #f1f0ee;
-  --color-surface-container-high: #ebeae8;
-  --color-surface-container-highest: #e7e5e4;
-  --color-surface-variant: #e7e5e4;
-  --color-background: #faf9f7;
-  --color-on-surface: #17171a;
-  --color-on-surface-variant: #5c5b5e;
-  --color-on-background: #17171a;
-  --color-inverse-surface: #17171a;
-  --color-inverse-on-surface: #faf9f7;
-  --color-outline: #8a8885;
-  --color-outline-variant: #e7e5e4;
-  --color-surface-tint: #4338ca;
-  --color-primary: #4338ca;
-  --color-on-primary: #ffffff;
-  --color-primary-container: #4f46e5;
-  --color-on-primary-container: #ffffff;
-  --color-inverse-primary: #818cf8;
-  --color-primary-fixed: #e0e7ff;
-  --color-primary-fixed-dim: #c7d2fe;
-  --color-on-primary-fixed: #312e81;
-  --color-on-primary-fixed-variant: #4338ca;
-  --color-secondary: #57534e;
-  --color-on-secondary: #ffffff;
-  --color-secondary-container: #e7e5e4;
-  --color-on-secondary-container: #292524;
-  --color-secondary-fixed: #e7e5e4;
-  --color-secondary-fixed-dim: #d6d3d1;
-  --color-on-secondary-fixed: #292524;
-  --color-on-secondary-fixed-variant: #57534e;
-  --color-tertiary: #475569;
-  --color-on-tertiary: #ffffff;
-  --color-tertiary-container: #e2e8f0;
-  --color-on-tertiary-container: #1e293b;
-  --color-tertiary-fixed: #e2e8f0;
-  --color-tertiary-fixed-dim: #cbd5e1;
-  --color-on-tertiary-fixed: #1e293b;
-  --color-on-tertiary-fixed-variant: #475569;
-  --color-error: #dc2626;
-  --color-on-error: #ffffff;
-  --color-error-container: #fee2e2;
-  --color-on-error-container: #7f1d1d;
 }
 
 html[data-theme='dark'] {
@@ -122,53 +77,16 @@ html[data-theme='dark'] {
   --chart-4: #c4b5fd;
   --chart-5: #4f46e5;
 
-  --color-surface: #0b0b0d;
-  --color-surface-dim: #0b0b0d;
-  --color-surface-bright: #1c1c21;
-  --color-surface-container-lowest: #0b0b0d;
-  --color-surface-container-low: #131316;
-  --color-surface-container: #1a1a1f;
-  --color-surface-container-high: #242429;
-  --color-surface-container-highest: #303036;
-  --color-surface-variant: #242429;
-  --color-background: #0b0b0d;
-  --color-on-surface: #f5f5f4;
-  --color-on-surface-variant: #a1a1aa;
-  --color-on-background: #f5f5f4;
-  --color-inverse-surface: #f5f5f4;
-  --color-inverse-on-surface: #17171a;
-  --color-outline: #a1a1aa;
-  --color-outline-variant: #303036;
-  --color-surface-tint: #818cf8;
-  --color-primary: #818cf8;
-  --color-on-primary: #17171a;
-  --color-primary-container: #a5b4fc;
-  --color-on-primary-container: #17171a;
-  --color-inverse-primary: #4338ca;
-  --color-primary-fixed: #3730a3;
-  --color-primary-fixed-dim: #4338ca;
-  --color-on-primary-fixed: #e0e7ff;
-  --color-on-primary-fixed-variant: #c7d2fe;
-  --color-secondary: #a8a29e;
-  --color-on-secondary: #292524;
-  --color-secondary-container: #44403c;
-  --color-on-secondary-container: #e7e5e4;
-  --color-secondary-fixed: #44403c;
-  --color-secondary-fixed-dim: #57534e;
-  --color-on-secondary-fixed: #e7e5e4;
-  --color-on-secondary-fixed-variant: #d6d3d1;
-  --color-tertiary: #94a3b8;
-  --color-on-tertiary: #1e293b;
-  --color-tertiary-container: #334155;
-  --color-on-tertiary-container: #e2e8f0;
-  --color-tertiary-fixed: #334155;
-  --color-tertiary-fixed-dim: #475569;
-  --color-on-tertiary-fixed: #e2e8f0;
-  --color-on-tertiary-fixed-variant: #cbd5e1;
-  --color-error: #f87171;
-  --color-on-error: #1c1917;
-  --color-error-container: #7f1d1d;
-  --color-on-error-container: #fee2e2;
+  --success: #34d399;
+  --success-foreground: #052e22;
+  --success-muted: #052e22;
+  --success-muted-foreground: #a7f3d0;
+  --warning: #fbbf24;
+  --warning-foreground: #2a1e05;
+  --warning-muted: #2a1e05;
+  --warning-muted-foreground: #fde68a;
+  --destructive-muted: #2a0f0f;
+  --destructive-muted-foreground: #fca5a5;
 }
 
 @theme inline {
@@ -201,15 +119,16 @@ html[data-theme='dark'] {
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
 
-  --color-tertiary: var(--color-tertiary);
-  --color-tertiary-fixed: var(--color-tertiary-fixed);
-  --color-on-tertiary-fixed: var(--color-on-tertiary-fixed);
-  --color-secondary-fixed: var(--color-secondary-fixed);
-  --color-on-secondary-fixed: var(--color-on-secondary-fixed);
-  --color-error: var(--color-error);
-  --color-error-container: var(--color-error-container);
-  --color-on-error-container: var(--color-on-error-container);
-  --font-label: var(--font-label);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-muted: var(--success-muted);
+  --color-success-muted-foreground: var(--success-muted-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-muted: var(--warning-muted);
+  --color-warning-muted-foreground: var(--warning-muted-foreground);
+  --color-destructive-muted: var(--destructive-muted);
+  --color-destructive-muted-foreground: var(--destructive-muted-foreground);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -288,12 +207,12 @@ button {
 }
 
 ::-webkit-scrollbar-thumb {
-  background-color: var(--color-outline-variant);
+  background-color: var(--input);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background-color: var(--color-outline);
+  background-color: var(--muted-foreground);
 }
 
 @media (prefers-reduced-motion: reduce) {

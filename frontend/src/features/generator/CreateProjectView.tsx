@@ -25,7 +25,7 @@ function SectionHeading({ number, title, description }: SectionHeadingProps) {
         {number}
       </span>
       <div className="min-w-0">
-        <h2 className="text-lg! font-semibold tracking-tight">{title}</h2>
+        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
         <p className="text-sm text-muted-foreground">{description}</p>
       </div>
     </div>

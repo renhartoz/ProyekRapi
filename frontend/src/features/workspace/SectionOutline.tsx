@@ -61,9 +61,9 @@ export function SectionOutline({
               </small>
             </span>
             {section.mode === 'AUTOMATE' || isResolved ? (
-              <Check className="size-4 shrink-0 text-tertiary" aria-hidden="true" />
+              <Check className="size-4 shrink-0 text-success" aria-hidden="true" />
             ) : (
-              <CircleAlert className="size-4 shrink-0 text-error" aria-hidden="true" />
+              <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
             )}
           </button>
         )

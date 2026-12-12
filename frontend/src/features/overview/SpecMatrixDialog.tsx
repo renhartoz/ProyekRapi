@@ -43,7 +43,7 @@ export function SpecMatrixDialog() {
       </DialogTrigger>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle className="text-lg!">Spesifikasi Sistem ProyekRapi</DialogTitle>
+          <DialogTitle className="text-lg">Spesifikasi Sistem ProyekRapi</DialogTitle>
           <DialogDescription>Arsitektur dan matriks pipeline ProyekRapi.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 sm:grid-cols-2">

@@ -65,7 +65,7 @@ function PlanCard({ plan, selected, featured = false, onSelect, onNavigate }: Pl
           </span>
           <Badge variant="outline">{isProject ? 'SEKALI PAKAI' : 'BERLANGGANAN'}</Badge>
         </div>
-        <CardTitle className="mt-2 text-lg!">
+        <CardTitle className="mt-2 text-lg">
           {isProject ? 'Paket Penyelesaian Proyek' : 'Langganan Bulanan'}
         </CardTitle>
         <CardDescription>

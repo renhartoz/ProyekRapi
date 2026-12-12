@@ -97,7 +97,7 @@ function EmptyState({ onNavigate }: { onNavigate: (page: Page) => void }) {
       <span className="flex size-10 items-center justify-center rounded-full bg-secondary text-muted-foreground">
         <FileText className="size-5" aria-hidden="true" />
       </span>
-      <h2 className="text-lg! font-semibold">Belum ada proyek</h2>
+      <h2 className="text-lg font-semibold">Belum ada proyek</h2>
       <p className="max-w-md text-sm text-muted-foreground">
         Buat dokumen pertama Anda dari repositori GitHub, atau jelajahi contoh ruang kerja untuk
         melihat alur ProyekRapi.
@@ -189,7 +189,7 @@ function NotificationsPreview({
     <Card>
       <CardContent className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-base! font-semibold">Notifikasi terbaru</h3>
+          <h3 className="text-base font-semibold">Notifikasi terbaru</h3>
           <button
             type="button"
             onClick={() => onNavigate('notifications')}
@@ -314,7 +314,7 @@ export function OverviewView({
 
         <section aria-label="Proyek terbaru" className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-lg! font-semibold">Proyek terbaru</h2>
+            <h2 className="text-lg font-semibold">Proyek terbaru</h2>
             {history.length > 0 && (
               <button
                 type="button"

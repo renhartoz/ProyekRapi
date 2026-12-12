@@ -1,4 +1,4 @@
-import { Check, FileText, FolderLock, LockKeyhole, Mic, X } from 'lucide-react'
+import { Check, FileText, FolderLock, LockKeyhole, Mic, X, type LucideIcon } from 'lucide-react'
 import { Badge } from '../../components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
 import type { TemplateType } from '../../types'
@@ -11,15 +11,19 @@ export interface SetupRailProps {
   isMockApi: boolean
 }
 
-function RailRow({ present, label }: { present: boolean; label: string }) {
+function RailRow({
+  present,
+  label,
+  icon: Icon,
+}: {
+  present: boolean
+  label: string
+  icon: LucideIcon
+}) {
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="flex items-center gap-2 text-sm text-muted-foreground">
-        {present ? (
-          <Mic className="size-4 shrink-0" aria-hidden="true" />
-        ) : (
-          <FileText className="size-4 shrink-0" aria-hidden="true" />
-        )}
+        <Icon className="size-4 shrink-0" aria-hidden="true" />
         {label}
       </span>
       <Badge variant={present ? 'secondary' : 'outline'}>
@@ -42,7 +46,7 @@ export function SetupRail({ template, hasAudio, hasNotes, isMockApi }: SetupRail
     <aside className="setup-rail flex flex-col gap-4 lg:sticky lg:top-6">
       <Card>
         <CardHeader>
-          <CardTitle className="text-base!">Ringkasan pengaturan</CardTitle>
+          <CardTitle className="text-base">Ringkasan pengaturan</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
@@ -60,11 +64,11 @@ export function SetupRail({ template, hasAudio, hasNotes, isMockApi }: SetupRail
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base!">Konteks proyek</CardTitle>
+          <CardTitle className="text-base">Konteks proyek</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <RailRow present={hasAudio} label="Memo suara" />
-          <RailRow present={hasNotes} label="Catatan teks" />
+          <RailRow present={hasAudio} label="Memo suara" icon={Mic} />
+          <RailRow present={hasNotes} label="Catatan teks" icon={FileText} />
         </CardContent>
       </Card>
 

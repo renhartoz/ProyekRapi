@@ -108,7 +108,7 @@ describe('Graphite & Indigo design system', () => {
     expect(faviconSvg).not.toContain('<rect')
   })
 
-  it('defines shadcn tokens, legacy aliases, Geist fonts, and both theme sets in index.css', () => {
+  it('defines shadcn tokens, semantic status tokens, Geist fonts, and both theme sets in index.css', () => {
     const indexCss = readTextAsset('../index.css')
     const themeMatch = indexCss.match(/@theme inline\s*\{([\s\S]*?)\}/)
     const rootMatch = indexCss.match(/:root\s*\{([\s\S]*?)\}/)
@@ -152,37 +152,38 @@ describe('Graphite & Indigo design system', () => {
       expect(darkMatch?.[1]).toContain(`${token}:`)
     }
 
-    const legacyAliases = [
-      '--color-surface',
-      '--color-background',
-      '--color-on-surface',
-      '--color-on-surface-variant',
-      '--color-outline',
-      '--color-outline-variant',
-      '--color-surface-container-lowest',
-      '--color-surface-container-low',
-      '--color-surface-container',
-      '--color-surface-container-high',
-      '--color-surface-container-highest',
-      '--color-primary',
-      '--color-on-primary',
-      '--color-primary-container',
-      '--color-on-primary-container',
-      '--color-error',
-      '--color-on-error',
-      '--color-error-container',
-      '--color-on-error-container',
+    const statusTokens = [
+      '--success',
+      '--success-foreground',
+      '--success-muted',
+      '--success-muted-foreground',
+      '--warning',
+      '--warning-foreground',
+      '--warning-muted',
+      '--warning-muted-foreground',
+      '--destructive-muted',
+      '--destructive-muted-foreground',
     ]
 
-    for (const alias of legacyAliases) {
-      expect(rootMatch?.[1]).toContain(`${alias}:`)
-      expect(darkMatch?.[1]).toContain(`${alias}:`)
+    for (const token of statusTokens) {
+      expect(rootMatch?.[1]).toContain(`${token}:`)
+      expect(darkMatch?.[1]).toContain(`${token}:`)
     }
+
+    expect(indexCss).not.toContain('--color-tertiary')
+    expect(indexCss).not.toContain('--color-secondary-fixed')
+    expect(indexCss).not.toContain('--color-error-container')
+    expect(indexCss).not.toContain('--color-outline-variant')
 
     expect(themeMatch?.[1]).toContain('--color-background: var(--background)')
     expect(themeMatch?.[1]).toContain('--color-foreground: var(--foreground)')
     expect(themeMatch?.[1]).toContain('--color-primary: var(--primary)')
     expect(themeMatch?.[1]).toContain('--color-ring: var(--ring)')
+    expect(themeMatch?.[1]).toContain('--color-success: var(--success)')
+    expect(themeMatch?.[1]).toContain('--color-success-muted: var(--success-muted)')
+    expect(themeMatch?.[1]).toContain('--color-warning: var(--warning)')
+    expect(themeMatch?.[1]).toContain('--color-warning-muted: var(--warning-muted)')
+    expect(themeMatch?.[1]).toContain('--color-destructive-muted: var(--destructive-muted)')
     expect(themeMatch?.[1]).toContain('--radius-sm: calc(var(--radius) - 4px)')
     expect(themeMatch?.[1]).toContain('--radius-md: calc(var(--radius) - 2px)')
     expect(themeMatch?.[1]).toContain('--radius-lg: var(--radius)')

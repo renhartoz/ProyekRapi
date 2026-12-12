@@ -242,7 +242,7 @@ export function DocumentEditor({
                   'min-h-[240px] w-full resize-y rounded-md border border-input bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   currentSection.mode === 'AUGMENT'
                     ? 'augment-editor augment border-l-2 border-l-secondary'
-                    : 'normal-editor automate border-b-2 border-b-tertiary',
+                    : 'normal-editor automate border-b-2 border-b-success',
                 )}
                 value={currentDraft}
                 onChange={(event) =>

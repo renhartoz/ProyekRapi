@@ -17,7 +17,7 @@ export function PageHeader({ title, eyebrow, actions, className }: PageHeaderPro
         {eyebrow && (
           <p className="text-xs font-semibold uppercase tracking-wider text-primary">{eyebrow}</p>
         )}
-        <h1 className="mt-1 text-2xl! font-semibold tracking-tight">{title}</h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">{title}</h1>
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>

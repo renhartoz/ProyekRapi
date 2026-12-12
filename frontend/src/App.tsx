@@ -24,7 +24,6 @@ import type {
   TemplateType,
   Theme,
 } from './types'
-import './App.css'
 
 function createSectionDrafts(result: ProjectResult): Record<string, string> {
   return Object.fromEntries(

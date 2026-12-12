@@ -225,8 +225,9 @@ describe('HistoryView', () => {
     expect(host.textContent).toContain('NASA Space Apps')
     expect(host.textContent).toContain('Terverifikasi')
 
+    const row = host.querySelector('[role="button"][aria-label*="proyek-demo"]') as HTMLElement
     act(() => {
-      findButton(host, 'proyek-demo').click()
+      row.click()
     })
     expect(props.onOpenHistoryItem).toHaveBeenCalledWith(item)
   })

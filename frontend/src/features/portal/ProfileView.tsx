@@ -114,7 +114,7 @@ export function ProfileView({
                 Ubah foto profil
               </Button>
               <div className="mt-1">
-                <h2 className="text-lg! font-semibold">{profileName || 'Nama pengguna'}</h2>
+                <h2 className="text-lg font-semibold">{profileName || 'Nama pengguna'}</h2>
                 <p className="text-sm text-muted-foreground">
                   {profileEmail || 'Email belum diisi'}
                 </p>

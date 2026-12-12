@@ -1,7 +1,3 @@
-// Shared environment setup for Vitest. This file runs for every test file,
-// including the `environment: 'node'` files, so every browser polyfill is
-// guarded behind a `typeof window !== 'undefined'` check.
-
 if (typeof window !== 'undefined') {
   if (typeof globalThis.ResizeObserver === 'undefined') {
     globalThis.ResizeObserver = class ResizeObserver {

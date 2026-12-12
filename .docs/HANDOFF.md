@@ -195,3 +195,29 @@
 ### Next Steps
 1. Merge `feat/aura-tech-minimalist-ui` into `main` after final branch review.
 2. Complete the manual GitHub default-branch switch and `origin/feat/proyekrapi-backend` deletion, then deploy `main` to Vercel.
+
+## Graphite & Indigo SaaS UI Redesign
+
+### Achievements
+- **Design system finalization (`frontend/src/index.css`):** Removed the legacy Aura Tech `--color-*` aliases and legacy `@theme inline` mappings, leaving a single semantic token layer (shadcn graphite/indigo tokens) plus a dedicated status palette — `--success`, `--warning`, `--destructive-muted` and their foreground/muted companions — defined in both light (`:root`) and dark (`html[data-theme='dark']`) themes and wired into `@theme inline`, keeping every pairing WCAG AA contrast-safe.
+- **Legacy stylesheet & header removal (`frontend/src/App.css`, `frontend/src/AppHeader.tsx`, `frontend/src/App.tsx`):** Deleted the dead `App.css` and `AppHeader.tsx` and removed the `./App.css` import so `src/index.css` + Tailwind v4 utilities are the single styling path; removed the `text-*!` important-suffix hacks across `PageHeader`, `OverviewView`, `CreateProjectView`, `SetupRail`, `SpecMatrixDialog`, `ProfileView`, and `PlansView`.
+- **Legacy token migration (`frontend/src/components/ConfidenceGauge.tsx`, `frontend/src/features/workspace/{ContextPanel,SectionOutline,DocumentEditor}.tsx`):** Replaced `tertiary`/`secondary-fixed`/`error-container` utilities with the new `success`/`warning`/`destructive-muted` tokens so `var(--color-` no longer appears in product code.
+- **Deferred minor fixes:** `GeneratingView` progress now reaches 100% on the final step; `SetupRail` rows use a subject-appropriate icon (notes/file, not `Mic`); the notes textarea uses `leading-relaxed`; the History table row is fully clickable with keyboard access (`role="button"`, `tabIndex`, Enter/Space, no nested controls); the three-line prose comment was removed from `vitest.setup.ts`; the trivially-true `.history-page` assertion was dropped from `app.test.tsx`; and `vitest.setup.ts` was added to the `format`/`format:check` scripts.
+- **Test & docs updates:** Updated `designSystem.test.tsx` and `readabilityAudit.test.ts` for the new semantic + status tokens while keeping the WCAG 2.1 contrast audit and the hardcoded-color audit (excluding `index.css`/favicon); refreshed `frontend/README.md` for the new stack (React 19, Vite, Tailwind v4, shadcn/ui, Radix, Geist).
+
+### Verification
+- `npm run typecheck` (`tsc --noEmit`) clean.
+- `npm run lint` (`oxlint --type-aware`) 0 errors (4 pre-existing fast-refresh warnings in shadcn/feature files untouched by this task).
+- `npm run format:check` (`prettier --check src vitest.setup.ts vite.config.ts vitest.config.ts`) clean.
+- `npm test` (`vitest run`) — **139/139 tests passing** across 12 test files.
+- `npm run build` (`vite build`) clean (`dist/assets/index-1IaRMWRm.css 50.33 kB`).
+
+### Current Progress
+- Task 7 complete on branch `feat/graphite-indigo-saas-ui`: the Graphite & Indigo design system is now the sole styling path, legacy aliases and the dead stylesheet are removed, and all five quality gates pass.
+
+### Blockers
+- None.
+
+### Next Steps
+1. Merge `feat/graphite-indigo-saas-ui` into `main` after final branch review.
+2. Complete the manual GitHub default-branch switch and `origin/feat/proyekrapi-backend` deletion, then deploy `main` to Vercel.

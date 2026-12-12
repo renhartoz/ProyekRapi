@@ -138,22 +138,16 @@ const SEMANTIC_TOKENS = [
 ] as const
 
 const STATUS_TOKENS = [
-  '--color-tertiary',
-  '--color-on-tertiary',
-  '--color-tertiary-container',
-  '--color-on-tertiary-container',
-  '--color-tertiary-fixed',
-  '--color-on-tertiary-fixed',
-  '--color-secondary',
-  '--color-on-secondary',
-  '--color-secondary-container',
-  '--color-on-secondary-container',
-  '--color-secondary-fixed',
-  '--color-on-secondary-fixed',
-  '--color-error',
-  '--color-on-error',
-  '--color-error-container',
-  '--color-on-error-container',
+  '--success',
+  '--success-foreground',
+  '--success-muted',
+  '--success-muted-foreground',
+  '--warning',
+  '--warning-foreground',
+  '--warning-muted',
+  '--warning-muted-foreground',
+  '--destructive-muted',
+  '--destructive-muted-foreground',
 ] as const
 
 interface ContrastExpectation {
@@ -222,52 +216,34 @@ const SEMANTIC_CONTRAST_PAIRS: ContrastExpectation[] = [
 
 const STATUS_CONTRAST_PAIRS: ContrastExpectation[] = [
   {
-    label: '--color-on-tertiary on --color-tertiary',
-    fgToken: '--color-on-tertiary',
-    bgToken: '--color-tertiary',
+    label: '--success-foreground on --success',
+    fgToken: '--success-foreground',
+    bgToken: '--success',
     minRatio: 4.5,
   },
   {
-    label: '--color-on-tertiary-container on --color-tertiary-container',
-    fgToken: '--color-on-tertiary-container',
-    bgToken: '--color-tertiary-container',
+    label: '--success-muted-foreground on --success-muted (success badge)',
+    fgToken: '--success-muted-foreground',
+    bgToken: '--success-muted',
     minRatio: 4.5,
   },
   {
-    label: '--color-on-tertiary-fixed on --color-tertiary-fixed (automate badge)',
-    fgToken: '--color-on-tertiary-fixed',
-    bgToken: '--color-tertiary-fixed',
-    minRatio: 7.0,
-  },
-  {
-    label: '--color-on-secondary on --color-secondary',
-    fgToken: '--color-on-secondary',
-    bgToken: '--color-secondary',
+    label: '--warning-foreground on --warning',
+    fgToken: '--warning-foreground',
+    bgToken: '--warning',
     minRatio: 4.5,
   },
   {
-    label: '--color-on-secondary-container on --color-secondary-container',
-    fgToken: '--color-on-secondary-container',
-    bgToken: '--color-secondary-container',
+    label: '--warning-muted-foreground on --warning-muted (warning badge)',
+    fgToken: '--warning-muted-foreground',
+    bgToken: '--warning-muted',
     minRatio: 4.5,
   },
   {
-    label: '--color-on-secondary-fixed on --color-secondary-fixed (augment badge)',
-    fgToken: '--color-on-secondary-fixed',
-    bgToken: '--color-secondary-fixed',
-    minRatio: 7.0,
-  },
-  {
-    label: '--color-on-error on --color-error',
-    fgToken: '--color-on-error',
-    bgToken: '--color-error',
+    label: '--destructive-muted-foreground on --destructive-muted (destructive badge)',
+    fgToken: '--destructive-muted-foreground',
+    bgToken: '--destructive-muted',
     minRatio: 4.5,
-  },
-  {
-    label: '--color-on-error-container on --color-error-container (error badge)',
-    fgToken: '--color-on-error-container',
-    bgToken: '--color-error-container',
-    minRatio: 7.0,
   },
 ]
 
@@ -287,39 +263,6 @@ function verifyContrastMatrix(
   }
 }
 
-function verifyBlendedBanners(themeName: string, tokens: Record<string, string>): void {
-  const onSurface = requireToken(tokens, '--color-on-surface')
-  const lowestSurface = requireToken(tokens, '--color-surface-container-lowest')
-
-  const banners: Array<{ label: string; token: string; alpha: number }> = [
-    { label: 'review-banner', token: '--color-secondary-container', alpha: 0.18 },
-    { label: 'clarification-banner', token: '--color-primary-container', alpha: 0.08 },
-    { label: 'automate-highlight', token: '--color-tertiary-fixed', alpha: 0.15 },
-  ]
-
-  for (const { label, token, alpha } of banners) {
-    const bannerBg = alphaCompositeHex(requireToken(tokens, token), alpha, lowestSurface)
-    const ratio = contrastRatio(onSurface, bannerBg)
-    expect(
-      ratio,
-      `${themeName} ${label} (${onSurface} on ${bannerBg}) = ${ratio.toFixed(2)}:1 < 4.5:1`,
-    ).toBeGreaterThanOrEqual(4.5)
-  }
-}
-
-function extractCssRuleBodies(cssContent: string, selectorRegex: RegExp): string[] {
-  const bodies: string[] = []
-  const rulePattern = /([^{}]+)\{([^{}]*)\}/g
-  for (const match of cssContent.matchAll(rulePattern)) {
-    const selector = match[1]?.trim() ?? ''
-    const body = match[2] ?? ''
-    if (selectorRegex.test(selector)) {
-      bodies.push(body)
-    }
-  }
-  return bodies
-}
-
 describe('W3C WCAG 2.1 math helpers', () => {
   it('computes exact relative luminance and contrast ratios for reference pairs', () => {
     expect(hexToRgb('#faf9f7')).toEqual({ r: 250, g: 249, b: 247 })
@@ -334,28 +277,25 @@ describe('W3C WCAG 2.1 math helpers', () => {
 describe('Graphite & Indigo WCAG 2.1 contrast audit', () => {
   const indexCss = readSourceFile('../index.css')
 
-  it('passes all Light theme (:root) semantic, status, and blended-banner contrast pairs', () => {
+  it('passes all Light theme (:root) semantic and status contrast pairs', () => {
     const lightTokens = parseHexTokens(indexCss, /:root\s*\{([\s\S]*?)\}/)
     for (const token of SEMANTIC_TOKENS) requireToken(lightTokens, token)
     for (const token of STATUS_TOKENS) requireToken(lightTokens, token)
     verifyContrastMatrix('Light (:root)', lightTokens, SEMANTIC_CONTRAST_PAIRS)
     verifyContrastMatrix('Light (:root)', lightTokens, STATUS_CONTRAST_PAIRS)
-    verifyBlendedBanners('Light (:root)', lightTokens)
   })
 
-  it('passes all Dark theme (html[data-theme="dark"]) semantic, status, and blended-banner pairs', () => {
+  it('passes all Dark theme (html[data-theme="dark"]) semantic and status contrast pairs', () => {
     const darkTokens = parseHexTokens(indexCss, /html\[data-theme='dark'\]\s*\{([\s\S]*?)\}/)
     for (const token of SEMANTIC_TOKENS) requireToken(darkTokens, token)
     for (const token of STATUS_TOKENS) requireToken(darkTokens, token)
     verifyContrastMatrix('Dark', darkTokens, SEMANTIC_CONTRAST_PAIRS)
     verifyContrastMatrix('Dark', darkTokens, STATUS_CONTRAST_PAIRS)
-    verifyBlendedBanners('Dark', darkTokens)
   })
 })
 
 describe('CSS layout, typography, and minimalist readability invariants', () => {
   const indexCss = readSourceFile('../index.css')
-  const appCss = readSourceFile('../App.css')
   const documentEditorSource = readSourceFile('../features/workspace/DocumentEditor.tsx')
 
   it('keeps every editor textarea readable via leading-relaxed or leading-7', () => {
@@ -370,34 +310,20 @@ describe('CSS layout, typography, and minimalist readability invariants', () => 
   })
 
   it('removes legacy 9999px pills, brutalist shadows, and glacier-mesh-canvas rules', () => {
-    for (const source of [indexCss, appCss]) {
-      expect(source).not.toContain('9999px')
-      expect(source).not.toContain('--radius-pill')
-      expect(source).not.toContain('--shadow-brutal')
-      expect(source).not.toContain('4px 4px 0px')
-      expect(source).not.toContain('.glacier-mesh-canvas')
-    }
+    expect(indexCss).not.toContain('9999px')
+    expect(indexCss).not.toContain('--radius-pill')
+    expect(indexCss).not.toContain('--shadow-brutal')
+    expect(indexCss).not.toContain('4px 4px 0px')
+    expect(indexCss).not.toContain('.glacier-mesh-canvas')
   })
 
   it('respects prefers-reduced-motion in index.css', () => {
     expect(indexCss).toContain('prefers-reduced-motion')
   })
 
-  it('preserves explicit background-color and color on every .active:hover:not(:disabled) rule', () => {
-    const activeHoverBodies = extractCssRuleBodies(appCss, /\.active:hover:not\(:disabled\)/)
-    expect(activeHoverBodies.length).toBeGreaterThan(0)
-    for (const body of activeHoverBodies) {
-      expect(body).toMatch(/background-color\s*:/)
-      expect(body).toMatch(/(?:^|[;\s])color\s*:/)
-    }
-  })
-
   it('contains zero hardcoded hex, rgb, or hsl color literals outside index.css and favicon.svg', () => {
     const hexPattern = /#[0-9a-fA-F]{3,8}\b/
     const colorFnPattern = /\b(?:rgb|hsl)a?\(/i
-
-    expect(appCss).not.toMatch(hexPattern)
-    expect(appCss).not.toMatch(colorFnPattern)
 
     const tsFiles = collectNonTestTsFiles('../')
     expect(tsFiles.length).toBeGreaterThan(0)

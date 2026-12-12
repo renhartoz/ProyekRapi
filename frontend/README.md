@@ -1,6 +1,6 @@
 # ProyekRapi AI - Frontend
 
-Frontend ProyekRapi AI dibangun dengan React 19, TypeScript, Vite, dan Tailwind CSS v4. Tailwind menangani utilitas dasar, sementara `src/App.css` mempertahankan tema gelap/terang, animasi, dan gaya visual workspace. Secara bawaan aplikasi terhubung ke API backend langsung (`VITE_API_MODE=api`), dan menyediakan mode demo opt-in menggunakan data contoh dari `src/mocks/projectResult.ts`.
+Frontend ProyekRapi AI dibangun dengan React 19, TypeScript, Vite, dan Tailwind CSS v4, menggunakan komponen shadcn/ui di atas Radix UI serta tipografi Geist (Sans dan Mono). Seluruh token tema terang/gelap, token semantik dan status, serta gaya dasar dikelola terpusat di `src/index.css`; tidak ada stylesheet aplikasi terpisah. Secara bawaan aplikasi terhubung ke API backend langsung (`VITE_API_MODE=api`), dan menyediakan mode demo opt-in menggunakan data contoh dari `src/mocks/projectResult.ts`.
 
 ## Menjalankan aplikasi
 
