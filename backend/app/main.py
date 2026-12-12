@@ -4,6 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.error_handlers import register_error_handlers
 from app.api.routes import health_router, router
 from app.core.config import Settings, get_settings
+from app.db.engine import create_engine_and_session
 from app.services.exporter import DocumentExporter
 from app.services.pipeline import ProjectPipeline
 from app.services.storage import ExportStorage
@@ -27,6 +28,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings=resolved_settings,
         exporter=application.state.exporter,
     )
+    if resolved_settings.database_url:
+        application.state.engine, application.state.session_factory = create_engine_and_session(
+            resolved_settings
+        )
+    else:
+        application.state.engine = None
+        application.state.session_factory = None
     register_error_handlers(application)
     application.include_router(router, prefix="/api/v1")
     application.include_router(health_router, prefix="/api/v1")

@@ -19,6 +19,9 @@ dependencies = [
     "weasyprint>=63",
     "pypdf>=5.0",
     "vercel-blob>=0.6.3",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30",
+    "alembic>=1.14",
 ]
 
 [dependency-groups]
@@ -26,6 +29,7 @@ dev = [
     "ruff>=0.8",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
+    "aiosqlite>=0.20",
 ]
 
 [tool.ruff]
