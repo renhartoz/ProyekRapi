@@ -15,7 +15,7 @@ from app.api.deps import (
 )
 from app.core.auth import CurrentUser, get_current_user
 from app.core.exceptions import AppError, ErrorCode
-from app.db.models import Project
+from app.db.models import Job, Project
 from app.db.repositories import JobRepository, ProjectRepository
 from app.mcp_server.github_api import parse_github_url
 from app.schemas.project import (
@@ -73,28 +73,40 @@ def _user_id(current_user: CurrentUser) -> uuid.UUID:
     return uuid.UUID(current_user.id)
 
 
+def _usage_event_id(job: Job) -> uuid.UUID | None:
+    raw = (job.payload or {}).get("usage_event_id")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        return None
+
+
 async def _dispatch_or_fail(
     job_id: uuid.UUID,
+    project_id: uuid.UUID,
     request: Request,
     job_repo: JobRepository,
+    project_repo: ProjectRepository,
     entitlements: EntitlementService,
     current_user: CurrentUser,
     *,
-    refund: bool,
+    refund_event_id: uuid.UUID | None,
 ) -> None:
     dispatcher: JobDispatcher = request.app.state.job_dispatcher
     try:
         await dispatcher.dispatch(job_id)
     except Exception as exc:
         logger.exception("Failed to dispatch job_id=%s", job_id)
-        if refund:
-            await entitlements.refund_project(current_user)
+        await entitlements.refund_project(current_user, refund_event_id)
         await job_repo.fail(
             job_id,
             ErrorCode.INTERNAL_SERVER_ERROR.value,
             "Job dispatch failed.",
             retryable=False,
         )
+        await project_repo.set_status(project_id, JobStatus.FAILED.value)
         raise AppError(
             503,
             ErrorCode.INTERNAL_SERVER_ERROR,
@@ -104,7 +116,7 @@ async def _dispatch_or_fail(
 
 
 async def _replay_response(
-    existing,
+    existing: Job,
     request: Request,
     job_repo: JobRepository,
     project_repo: ProjectRepository,
@@ -128,11 +140,13 @@ async def _replay_response(
     if existing.status == "QUEUED" and existing.dispatched_at is None:
         await _dispatch_or_fail(
             existing.id,
+            existing.project_id,
             request,
             job_repo,
+            project_repo,
             entitlements,
             current_user,
-            refund=True,
+            refund_event_id=_usage_event_id(existing),
         )
     return CreateProjectResponse(
         job_id=str(existing.id),
@@ -232,14 +246,18 @@ async def create_project(
             user_id,
         )
 
-    await entitlements.consume_project(current_user)
+    usage_event_id = await entitlements.consume_project(current_user)
+    if usage_event_id is not None:
+        await job_repo.attach_usage_event(job.id, usage_event_id)
     await _dispatch_or_fail(
         job.id,
+        project_id,
         request,
         job_repo,
+        project_repo,
         entitlements,
         current_user,
-        refund=True,
+        refund_event_id=usage_event_id,
     )
     return CreateProjectResponse(
         job_id=str(job.id),

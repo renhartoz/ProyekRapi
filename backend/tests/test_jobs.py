@@ -20,7 +20,12 @@ from app.schemas.project import (
     SecurityReport,
 )
 from app.schemas.projects import JobStep
-from app.services.jobs import InlineDispatcher, InngestDispatcher, run_job
+from app.services.jobs import (
+    FreshJobRunningError,
+    InlineDispatcher,
+    InngestDispatcher,
+    run_job,
+)
 
 
 @pytest.fixture
@@ -283,13 +288,19 @@ async def test_stale_running_job_is_reclaimed_and_fresh_running_job_is_not(
         await session.commit()
 
     fresh_pipeline = _Pipeline()
-    await run_job(
-        fresh_job_id,
-        session_factory=session_factory,
-        pipeline=fresh_pipeline,
-        stale_seconds=300,
-    )
+    with pytest.raises(FreshJobRunningError):
+        await run_job(
+            fresh_job_id,
+            session_factory=session_factory,
+            pipeline=fresh_pipeline,
+            stale_seconds=300,
+        )
     assert fresh_pipeline.calls == 0
+
+    async with session_factory() as session:
+        fresh_job = await JobRepository(session).get_by_id(fresh_job_id)
+        assert fresh_job is not None
+        assert fresh_job.status == "RUNNING"
 
 
 @pytest.mark.asyncio

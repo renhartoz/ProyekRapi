@@ -91,12 +91,13 @@ class EntitlementService:
             repository = UsageEventRepository(session)
             return await repository.count(self._user_id(user), kind.value, since=since)
 
-    async def _record(self, user: CurrentUser, kind: UsageKind) -> None:
+    async def _record(self, user: CurrentUser, kind: UsageKind) -> uuid.UUID | None:
         if self.session_factory is None:
-            return
+            return None
         async with self.session_factory() as session:
             repository = UsageEventRepository(session)
-            await repository.record(self._user_id(user), kind.value)
+            event = await repository.record(self._user_id(user), kind.value)
+            return event.id
 
     async def _used(self, user: CurrentUser, kind: UsageKind) -> int:
         limits = self.limits_for(user)
@@ -110,18 +111,18 @@ class EntitlementService:
     async def can_export(self, user: CurrentUser) -> bool:
         return await self._used(user, UsageKind.EXPORT) < self.limits_for(user).exports
 
-    async def consume_project(self, user: CurrentUser) -> None:
-        await self._record(user, UsageKind.PROJECT)
+    async def consume_project(self, user: CurrentUser) -> uuid.UUID | None:
+        return await self._record(user, UsageKind.PROJECT)
 
-    async def consume_export(self, user: CurrentUser) -> None:
-        await self._record(user, UsageKind.EXPORT)
+    async def consume_export(self, user: CurrentUser) -> uuid.UUID | None:
+        return await self._record(user, UsageKind.EXPORT)
 
-    async def refund_project(self, user: CurrentUser) -> None:
-        if self.session_factory is None:
+    async def refund_project(self, user: CurrentUser, event_id: uuid.UUID | None) -> None:
+        if self.session_factory is None or event_id is None:
             return
         async with self.session_factory() as session:
             repository = UsageEventRepository(session)
-            await repository.delete_latest(self._user_id(user), UsageKind.PROJECT.value)
+            await repository.delete_by_id(self._user_id(user), UsageKind.PROJECT.value, event_id)
 
     async def usage(self, user: CurrentUser) -> UsageSummary:
         plan = self.plan_for(user)

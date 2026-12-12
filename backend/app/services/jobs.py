@@ -21,6 +21,12 @@ logger = logging.getLogger(__name__)
 JOB_REQUESTED_EVENT = "proyekrapi/job.requested"
 
 
+class FreshJobRunningError(RuntimeError):
+    def __init__(self, job_id: uuid.UUID) -> None:
+        self.job_id = job_id
+        super().__init__(f"Job {job_id} is still running and cannot be reclaimed yet.")
+
+
 class JobDispatcher(Protocol):
     async def dispatch(self, job_id: uuid.UUID) -> None: ...
 
@@ -84,7 +90,9 @@ async def run_job(
 ) -> None:
     stale_before = datetime.now(UTC) - timedelta(seconds=max(0, stale_seconds))
     async with session_factory() as session:
-        job = await JobRepository(session).claim(job_id, stale_before)
+        job, reason = await JobRepository(session).claim(job_id, stale_before)
+        if reason == "fresh_running":
+            raise FreshJobRunningError(job_id)
         if job is None:
             return
         if job.project_id is None:

@@ -324,6 +324,13 @@ class JobRepository:
         )
         return result.scalar_one_or_none()
 
+    async def attach_usage_event(self, job_id: uuid.UUID, event_id: uuid.UUID) -> None:
+        job = await self.session.get(Job, job_id)
+        if job is None:
+            return
+        job.payload = {**(job.payload or {}), "usage_event_id": str(event_id)}
+        await self.session.commit()
+
     async def mark_dispatched(self, job_id: uuid.UUID) -> None:
         job = await self.session.get(Job, job_id)
         if job is None:
@@ -331,7 +338,18 @@ class JobRepository:
         job.dispatched_at = datetime.now(UTC)
         await self.session.commit()
 
-    async def claim(self, job_id: uuid.UUID, stale_before: datetime) -> Job | None:
+    async def claim(
+        self,
+        job_id: uuid.UUID,
+        stale_before: datetime,
+    ) -> tuple[Job | None, str]:
+        job = await self.session.get(Job, job_id)
+        if job is None:
+            return None, "not_found"
+        reason = await self._claim_block_reason(job, stale_before)
+        if reason is not None:
+            return None, reason
+
         result = await self.session.execute(
             Job.__table__.update()
             .where(
@@ -352,12 +370,30 @@ class JobRepository:
         )
         await self.session.commit()
         if result.rowcount != 1:
-            return None
-        job = await self.session.get(Job, job_id)
-        if job is None:
-            return None
-        await self.session.refresh(job)
-        return job
+            current = await self.session.get(Job, job_id)
+            if current is None:
+                return None, "not_found"
+            return None, await self._claim_block_reason(current, stale_before) or "terminal"
+        claimed = await self.session.get(Job, job_id)
+        if claimed is None:
+            return None, "not_found"
+        await self.session.refresh(claimed)
+        return claimed, "claimed"
+
+    async def _claim_block_reason(
+        self,
+        job: Job,
+        stale_before: datetime,
+    ) -> str | None:
+        if job.status == "COMPLETED" or (job.status == "FAILED" and not job.retryable):
+            return "terminal"
+        if job.status == "RUNNING":
+            fresh = await self.session.scalar(
+                select(Job.id).where(Job.id == job.id, Job.updated_at >= stale_before)
+            )
+            if fresh is not None:
+                return "fresh_running"
+        return None
 
     async def update_progress(self, job_id: uuid.UUID, step: str, progress: int) -> None:
         job = await self.session.get(Job, job_id)
@@ -469,12 +505,18 @@ class UsageEventRepository:
         await self.session.commit()
         return event
 
-    async def delete_latest(self, user_id: uuid.UUID, kind: str) -> bool:
+    async def delete_by_id(
+        self,
+        user_id: uuid.UUID,
+        kind: str,
+        event_id: uuid.UUID,
+    ) -> bool:
         result = await self.session.execute(
-            select(UsageEvent)
-            .where(UsageEvent.user_id == user_id, UsageEvent.kind == kind)
-            .order_by(UsageEvent.created_at.desc())
-            .limit(1)
+            select(UsageEvent).where(
+                UsageEvent.id == event_id,
+                UsageEvent.user_id == user_id,
+                UsageEvent.kind == kind,
+            )
         )
         event = result.scalar_one_or_none()
         if event is None:

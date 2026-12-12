@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -168,6 +168,36 @@ async def test_usage_endpoint_dev_no_db_returns_defaults(tmp_path) -> None:
     assert body["exports"] == {"used": 0, "limit": 10, "remaining": 10}
     assert "period_start" in body
     assert "period_end" in body
+
+
+@pytest.mark.asyncio
+async def test_refund_project_deletes_the_requested_usage_event(session_factory) -> None:
+    settings = Settings(_env_file=None)
+    user = _user(await _create_user(session_factory), "free")
+    service = EntitlementService(settings, session_factory)
+
+    first_id = await service.consume_project(user)
+    second_id = await service.consume_project(user)
+    assert first_id is not None
+    assert second_id is not None
+    assert first_id != second_id
+
+    await service.refund_project(user, first_id)
+
+    async with session_factory() as session:
+        remaining = list(
+            (
+                await session.execute(
+                    select(UsageEvent).where(
+                        UsageEvent.user_id == uuid.UUID(user.id),
+                        UsageEvent.kind == "project",
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert [event.id for event in remaining] == [second_id]
 
 
 @pytest.mark.asyncio

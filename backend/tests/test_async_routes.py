@@ -159,11 +159,11 @@ async def test_create_project_returns_202_persists_and_consumes_quota(tmp_path: 
         assert job.status == "QUEUED"
         assert job.step == "QUEUED"
         assert job.progress == 0
-        assert job.payload == {
-            "text_notes": "Catatan",
-            "allowed_folders": "src",
-            "metrics": {"duration_ms": 1},
-        }
+        assert job.payload is not None
+        assert job.payload["text_notes"] == "Catatan"
+        assert job.payload["allowed_folders"] == "src"
+        assert job.payload["metrics"] == {"duration_ms": 1}
+        assert "usage_event_id" in job.payload
         assert job.project_id == project.id
         assert job.dispatched_at is not None
         assert project.status == "QUEUED"
@@ -298,6 +298,11 @@ async def test_dispatch_failure_marks_job_failed_refunds_quota_and_returns_503(
         assert job.retryable is False
         assert job.dispatched_at is None
         assert job.error_code == "INTERNAL_SERVER_ERROR"
+        project = await ProjectRepository(session).get_for_user(
+            uuid.UUID(replay.json()["project_id"]), uuid.UUID(DEV_USER_ID)
+        )
+        assert project is not None
+        assert project.status == "FAILED"
 
     usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
         _dev_user()

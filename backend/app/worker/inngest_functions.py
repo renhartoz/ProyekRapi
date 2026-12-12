@@ -5,7 +5,7 @@ from inngest import Context, Function, Inngest, TriggerEvent
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.services.jobs import JOB_REQUESTED_EVENT, run_job
+from app.services.jobs import JOB_REQUESTED_EVENT, FreshJobRunningError, run_job
 from app.services.pipeline import ProjectPipeline
 
 logger = logging.getLogger(__name__)
@@ -35,11 +35,24 @@ def build_inngest_bundle(
             raise ValueError("job_id is required")
         if session_factory is None:
             raise RuntimeError("Database is not configured for the Inngest worker")
-        await run_job(
-            uuid.UUID(raw_job_id),
-            session_factory=session_factory,
-            pipeline=pipeline,
-            stale_seconds=settings.job_stale_seconds,
-        )
+        job_id = uuid.UUID(raw_job_id)
+        try:
+            await run_job(
+                job_id,
+                session_factory=session_factory,
+                pipeline=pipeline,
+                stale_seconds=settings.job_stale_seconds,
+            )
+        except FreshJobRunningError:
+            await ctx.step.sleep(
+                f"wait-for-stale-job-{ctx.attempt}",
+                settings.job_stale_seconds * 1000,
+            )
+            await run_job(
+                job_id,
+                session_factory=session_factory,
+                pipeline=pipeline,
+                stale_seconds=settings.job_stale_seconds,
+            )
 
     return client, [job_requested]
