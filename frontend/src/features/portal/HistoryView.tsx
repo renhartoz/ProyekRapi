@@ -35,6 +35,9 @@ const STATUS_ICONS: Record<string, LucideIcon> = {
   'Menunggu klarifikasi': CircleAlert,
   'Siap ditinjau': Eye,
   Terverifikasi: ShieldCheck,
+  'Sedang diproses': FileText,
+  'Menunggu antrean': FileText,
+  'Gagal diproses': CircleAlert,
 }
 
 export interface HistoryViewProps {

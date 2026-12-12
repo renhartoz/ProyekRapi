@@ -17,13 +17,20 @@ export function deriveDashboardMetrics(history: HistoryItem[]): DashboardMetrics
     }
   }
 
+  const detailedHistory = history.filter((item) => item.hasDetail !== false)
   const exportedCount = history.filter((item) => item.status === 'Diekspor').length
-  const blockedFileCount = history.reduce(
+  const blockedFileCount = detailedHistory.reduce(
     (total, item) => total + item.result.security_report.blocked_sensitive_files.length,
     0,
   )
-  const confidenceTotal = history.reduce((total, item) => total + item.result.overall_confidence, 0)
-  const averageConfidence = Math.round((confidenceTotal / history.length) * 10) / 10
+  const confidenceTotal = detailedHistory.reduce(
+    (total, item) => total + item.result.overall_confidence,
+    0,
+  )
+  const averageConfidence =
+    detailedHistory.length > 0
+      ? Math.round((confidenceTotal / detailedHistory.length) * 10) / 10
+      : null
 
   return {
     projectCount: history.length,

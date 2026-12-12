@@ -166,8 +166,13 @@ export interface AppNotification {
   historyId?: string
 }
 
+export type HistoryItemOrigin = 'local' | 'server'
+
 export interface HistoryItem {
   id: string
+  projectId?: string
+  origin?: HistoryItemOrigin
+  hasDetail?: boolean
   projectTitle: string
   repoUrl: string
   templateType: TemplateType

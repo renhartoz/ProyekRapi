@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { CreateProjectView } from './features/generator/CreateProjectView'
 import { GeneratingView } from './features/generator/GeneratingView'
 import { OverviewView } from './features/overview/OverviewView'
 import { PortalViews } from './features/portal/PortalViews'
 import { WorkspaceView } from './features/workspace/WorkspaceView'
+import { useSessionUserId } from './lib/authSession'
 import { convertRecordingToWav, validateAudioFile } from './lib/audio'
 import {
   buildClarificationNotes,
@@ -11,6 +12,14 @@ import {
   downloadExportArtifacts,
   isSectionNeedsInputResolved,
 } from './lib/projectHelpers'
+import {
+  buildHistoryItem,
+  computeHistoryStatus,
+  createClarificationDrafts,
+  createSectionDrafts,
+  mergeServerHistory,
+} from './lib/projectHydration'
+import { createProjectCache } from './lib/projectCache'
 import mockResult from './mocks/projectResult'
 import { pollJob } from './lib/polling'
 import {
@@ -20,6 +29,8 @@ import {
   generateProject,
   getProject,
   isMockApi,
+  listProjects,
+  saveSectionDraft,
 } from './services/projectApi'
 import type {
   AppNotification,
@@ -29,6 +40,7 @@ import type {
   JobStatusResponse,
   Page,
   Plan,
+  ProjectDetail,
   ProjectResult,
   TemplateType,
   Theme,
@@ -42,6 +54,13 @@ const DETAIL_LOAD_FAILED_NOTICE =
 const SESSION_EXPIRED_NOTICE = 'Sesi Anda berakhir. Silakan masuk kembali untuk melanjutkan.'
 const AUDIO_SYNC_NOTICE =
   'Memo suara masih diproses melalui alur sinkron karena input audio belum tersedia di alur pekerjaan asinkron.'
+const PROJECT_OPEN_FAILED_NOTICE =
+  'Detail proyek gagal dimuat. Periksa koneksi lalu coba buka kembali proyek ini.'
+const DRAFT_CONFLICT_NOTICE =
+  'Draf sudah diperbarui di server. Draf terbaru telah dimuat ulang; periksa kembali sebelum menyimpan.'
+const DRAFT_SAVE_FAILED_NOTICE =
+  'Draf belum tersimpan ke server. Perubahan tetap terlihat selama sesi ini.'
+const DRAFT_SAVE_DEBOUNCE_MS = 700
 
 function createIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -81,42 +100,11 @@ function buildSubmissionFingerprint(input: {
   ])
 }
 
-function createSectionDrafts(result: ProjectResult): Record<string, string> {
-  return Object.fromEntries(
-    result.outputs.business_sections.map((section) => [section.section_id, section.content]),
-  )
-}
-
-function createClarificationDrafts(result: ProjectResult): Record<string, string> {
-  return Object.fromEntries(
-    result.outputs.business_sections
-      .filter((section) => section.mode === 'NEEDS_INPUT')
-      .map((section) => [section.section_id, '']),
-  )
-}
-
 function formatSessionTimestamp(): string {
   return new Intl.DateTimeFormat('id-ID', {
     hour: '2-digit',
     minute: '2-digit',
   }).format(new Date())
-}
-
-function computeHistoryStatus(
-  result: ProjectResult,
-  sectionDrafts: Record<string, string>,
-  isExported = false,
-): string {
-  if (isExported) return 'Diekspor'
-
-  const hasPendingNeedsInput = result.outputs.business_sections.some(
-    (section) =>
-      !isSectionNeedsInputResolved(section, sectionDrafts[section.section_id] ?? section.content),
-  )
-  if (hasPendingNeedsInput) return 'Menunggu klarifikasi'
-
-  const hasAugment = result.outputs.business_sections.some((section) => section.mode === 'AUGMENT')
-  return hasAugment ? 'Siap ditinjau' : 'Terverifikasi'
 }
 
 function buildGenerateNotifications(
@@ -229,6 +217,9 @@ function App() {
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [notifications, setNotifications] = useState<AppNotification[]>([])
 
+  const userId = useSessionUserId()
+  const projectCache = useMemo(() => createProjectCache(userId), [userId])
+
   const audioRecorderRef = useRef<MediaRecorder | null>(null)
   const audioStreamRef = useRef<MediaStream | null>(null)
   const recordingChunksRef = useRef<Blob[]>([])
@@ -238,6 +229,9 @@ function App() {
   const generationAbortRef = useRef<AbortController | null>(null)
   const submissionKeyRef = useRef<{ fingerprint: string; key: string } | null>(null)
   const profileImageUrlRef = useRef('')
+  const activeProjectIdRef = useRef<string | null>(null)
+  const sectionVersionsRef = useRef<Record<string, number>>({})
+  const draftSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
   const unreadNotifications = notifications.filter((notification) => notification.unread).length
   const hasPendingClarifications = projectResult.outputs.business_sections.some(
@@ -265,8 +259,47 @@ function App() {
       generationAbortRef.current = null
       if (audioRecorderRef.current?.state === 'recording') audioRecorderRef.current.stop()
       audioStreamRef.current?.getTracks().forEach((track) => track.stop())
+      Object.values(draftSaveTimersRef.current).forEach((timer) => clearTimeout(timer))
+      draftSaveTimersRef.current = {}
     }
   }, [])
+
+  useEffect(() => {
+    if (isMockApi) return
+    let cancelled = false
+
+    const hydrate = async () => {
+      const cachedProjects = await projectCache.getProjects()
+      if (!cancelled && cachedProjects.length > 0) {
+        const cachedItems = await Promise.all(
+          cachedProjects.map(async (summary) =>
+            buildHistoryItem(summary, await projectCache.getDetail(summary.id)),
+          ),
+        )
+        if (!cancelled) {
+          setHistory((items) => mergeServerHistory(items, cachedItems))
+        }
+      }
+
+      const response = await listProjects().catch(() => null)
+      if (!response || cancelled) return
+
+      const serverItems = await Promise.all(
+        response.items.map(async (summary) => {
+          await projectCache.putProject(summary)
+          return buildHistoryItem(summary, await projectCache.getDetail(summary.id))
+        }),
+      )
+      if (!cancelled) {
+        setHistory((items) => mergeServerHistory(items, serverItems))
+      }
+    }
+
+    void hydrate()
+    return () => {
+      cancelled = true
+    }
+  }, [projectCache])
 
   const cancelGeneration = () => {
     generationAbortRef.current?.abort()
@@ -470,6 +503,90 @@ function App() {
     }
   }
 
+  const applyProjectDetail = (detail: ProjectDetail, historyId: string) => {
+    applyGeneratedWorkspace(detail.result, {
+      repoUrl: detail.summary.repo_url,
+      templateType: detail.summary.template_type,
+      projectTitle: detail.summary.title || detail.summary.repo_url || 'Proyek',
+      textNotes: '',
+      allowedFolders: '',
+      audioFile: null,
+      historyId,
+      sectionDrafts: detail.section_drafts,
+      readmeDraft: detail.readme_draft,
+    })
+    activeProjectIdRef.current = detail.summary.id
+    sectionVersionsRef.current = {}
+  }
+
+  const persistHistoryDetail = (historyId: string, detail: ProjectDetail) => {
+    setHistory((items) =>
+      items.map((item) =>
+        item.id === historyId
+          ? {
+              ...buildHistoryItem(detail.summary, detail, {
+                id: item.id,
+                origin: item.origin ?? 'server',
+              }),
+              downloadUrls: item.downloadUrls ?? null,
+            }
+          : item,
+      ),
+    )
+  }
+
+  const saveDraftToServer = async (
+    projectId: string,
+    sectionId: string,
+    content: string,
+    historyId: string,
+  ) => {
+    const requestToken = workspaceSessionRef.current
+    const version = sectionVersionsRef.current[sectionId] ?? 0
+    try {
+      const saved = await saveSectionDraft(projectId, sectionId, content, version)
+      if (!mountedRef.current) return
+      sectionVersionsRef.current[sectionId] = saved.version
+      await projectCache.putDrafts(
+        projectId,
+        { [sectionId]: saved.content },
+        undefined,
+        saved.version,
+      )
+    } catch (error) {
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+      if (activeProjectIdRef.current !== projectId) return
+      if (!(error instanceof ApiClientError) || error.status !== 409) {
+        setNotice(DRAFT_SAVE_FAILED_NOTICE)
+        return
+      }
+
+      const detail = await getProject(projectId).catch(() => null)
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken || !detail) {
+        setNotice(DRAFT_CONFLICT_NOTICE)
+        return
+      }
+      await projectCache.putDetail(detail)
+      applyProjectDetail(detail, historyId)
+      persistHistoryDetail(historyId, detail)
+      setNotice(DRAFT_CONFLICT_NOTICE)
+    }
+  }
+
+  const scheduleDraftSave = (
+    projectId: string,
+    sectionId: string,
+    content: string,
+    historyId: string,
+  ) => {
+    const existingTimer = draftSaveTimersRef.current[sectionId]
+    if (existingTimer) clearTimeout(existingTimer)
+    draftSaveTimersRef.current[sectionId] = setTimeout(() => {
+      delete draftSaveTimersRef.current[sectionId]
+      void saveDraftToServer(projectId, sectionId, content, historyId)
+    }, DRAFT_SAVE_DEBOUNCE_MS)
+  }
+
   const handleGenerate = async () => {
     if (isGenerating) return
     const trimmedRepoUrl = repoUrl.trim()
@@ -521,6 +638,7 @@ function App() {
       let projectTemplate = template
       let serverSectionDrafts: Record<string, string> | undefined
       let serverReadmeDraft: string | undefined
+      let serverProjectId: string | undefined
 
       if (usesSyncGeneration) {
         result = await generateProject(submission)
@@ -566,6 +684,8 @@ function App() {
         projectTemplate = detail.summary.template_type
         serverSectionDrafts = detail.section_drafts
         serverReadmeDraft = detail.readme_draft
+        serverProjectId = detail.summary.id
+        void projectCache.putDetail(detail)
       }
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
 
@@ -581,9 +701,14 @@ function App() {
         sectionDrafts: serverSectionDrafts,
         readmeDraft: serverReadmeDraft,
       })
+      activeProjectIdRef.current = serverProjectId ?? null
+      sectionVersionsRef.current = {}
 
       const newHistoryItem: HistoryItem = {
         id: historyId,
+        projectId: serverProjectId,
+        origin: 'local',
+        hasDetail: true,
         projectTitle,
         repoUrl: projectRepoUrl,
         templateType: projectTemplate,
@@ -631,12 +756,18 @@ function App() {
             ? {
                 ...item,
                 sectionDrafts: nextDrafts,
+                hasDetail: true,
                 status: computeHistoryStatus(item.result, nextDrafts, Boolean(item.downloadUrls)),
                 updatedAt: timestamp,
               }
             : item,
         ),
       )
+    }
+    const projectId = activeProjectIdRef.current
+    if (!isMockApi && projectId && activeHistoryId) {
+      void projectCache.putDrafts(projectId, { [sectionId]: value })
+      scheduleDraftSave(projectId, sectionId, value, activeHistoryId)
     }
   }
 
@@ -654,6 +785,10 @@ function App() {
             : item,
         ),
       )
+    }
+    const projectId = activeProjectIdRef.current
+    if (!isMockApi && projectId) {
+      void projectCache.putDrafts(projectId, {}, value)
     }
   }
 
@@ -847,13 +982,14 @@ function App() {
     }
   }
 
-  const openHistoryItem = (item: HistoryItem) => {
-    if (isGenerating) cancelGeneration()
+  const openHistoryItemLocally = (item: HistoryItem) => {
     workspaceSessionRef.current += 1
     setIsExporting(false)
     setIsSubmittingClarification(false)
     setProjectResult(item.result)
     setActiveHistoryId(item.id)
+    activeProjectIdRef.current = item.projectId ?? null
+    sectionVersionsRef.current = {}
     setActiveJobRepoUrl(item.repoUrl)
     setActiveJobTemplate(item.templateType)
     setActiveJobTitle(item.projectTitle)
@@ -869,6 +1005,55 @@ function App() {
     setActiveSection(item.result.outputs.business_sections[0]?.section_id ?? '')
     setNotice('')
     setPage('workspace')
+  }
+
+  const openHistoryItemFromServer = async (item: HistoryItem) => {
+    const projectId = item.projectId
+    if (!projectId) {
+      openHistoryItemLocally(item)
+      return
+    }
+
+    const requestToken = ++workspaceSessionRef.current
+    setIsExporting(false)
+    setIsSubmittingClarification(false)
+    setNotice('')
+    try {
+      const detail = await getProject(projectId)
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+      await projectCache.putDetail(detail)
+      applyProjectDetail(detail, item.id)
+      persistHistoryDetail(item.id, detail)
+      setPage('workspace')
+    } catch (error) {
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+      const cachedDetail = await projectCache.getDetail(projectId)
+      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+      if (cachedDetail) {
+        applyProjectDetail(cachedDetail, item.id)
+        persistHistoryDetail(item.id, cachedDetail)
+        setPage('workspace')
+        return
+      }
+      setNotice(
+        error instanceof ApiClientError && error.status === 401
+          ? SESSION_EXPIRED_NOTICE
+          : PROJECT_OPEN_FAILED_NOTICE,
+      )
+    }
+  }
+
+  const openHistoryItem = (item: HistoryItem) => {
+    if (isGenerating) cancelGeneration()
+    const canOpenLocally =
+      isMockApi ||
+      !item.projectId ||
+      ((item.origin ?? 'local') === 'local' && item.hasDetail !== false)
+    if (canOpenLocally) {
+      openHistoryItemLocally(item)
+      return
+    }
+    void openHistoryItemFromServer(item)
   }
 
   const openNotification = (notification: AppNotification) => {

@@ -1,6 +1,8 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { ClerkProvider, useAuth, useClerk } from '@clerk/clerk-react'
 import { getAuthToken, setClerkTokenProvider } from '../../lib/auth'
+import { AuthSessionContext, DEFAULT_SESSION_USER_ID } from '../../lib/authSession'
+import { createProjectCache } from '../../lib/projectCache'
 import { configureAuth } from '../../services/projectApi'
 import { SignInView } from './SignInView'
 
@@ -12,7 +14,11 @@ export function DevAuthGate({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  return <>{children}</>
+  return (
+    <AuthSessionContext.Provider value={DEFAULT_SESSION_USER_ID}>
+      {children}
+    </AuthSessionContext.Provider>
+  )
 }
 
 export function ClerkAuthGate({
@@ -30,8 +36,10 @@ export function ClerkAuthGate({
 }
 
 function ClerkAuthBridge({ children }: { children: ReactNode }) {
-  const { isLoaded, isSignedIn, getToken } = useAuth()
+  const { isLoaded, isSignedIn, getToken, userId } = useAuth()
   const clerk = useClerk()
+  const previousUserIdRef = useRef<string | null>(null)
+  const sessionUserId = userId?.trim() ? userId : DEFAULT_SESSION_USER_ID
 
   useEffect(() => {
     setClerkTokenProvider(async () => (await getToken()) ?? null)
@@ -43,6 +51,15 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
     })
   }, [getToken, clerk])
 
+  useEffect(() => {
+    const previousUserId = previousUserIdRef.current
+    const currentUserId = isSignedIn ? sessionUserId : null
+    if (previousUserId && previousUserId !== currentUserId) {
+      void createProjectCache(previousUserId).clear()
+    }
+    previousUserIdRef.current = currentUserId
+  }, [isSignedIn, sessionUserId])
+
   if (!isLoaded) {
     return <div className="auth-gate__loading">Memuat sesi...</div>
   }
@@ -51,5 +68,5 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
     return <SignInView />
   }
 
-  return <>{children}</>
+  return <AuthSessionContext.Provider value={sessionUserId}>{children}</AuthSessionContext.Provider>
 }
