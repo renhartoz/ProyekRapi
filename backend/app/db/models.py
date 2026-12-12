@@ -236,6 +236,40 @@ class PaymentEvent(CreatedAtMixin, Base):
     payload: Mapped[dict[str, object] | None] = mapped_column(JSON)
 
 
+class BillingInvoice(TimestampMixin, Base):
+    __tablename__ = "billing_invoices"
+    __table_args__ = (
+        Index(
+            "uq_billing_invoices_user_idempotency",
+            "user_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    plan: Mapped[str] = mapped_column(String(32), nullable=False)
+    provider: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="xendit", server_default="xendit"
+    )
+    provider_invoice_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    external_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(255))
+    amount: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="IDR", server_default="IDR"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="PENDING", server_default="PENDING"
+    )
+    invoice_url: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class UsageEvent(CreatedAtMixin, Base):
     __tablename__ = "usage_events"
 

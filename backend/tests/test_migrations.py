@@ -150,6 +150,19 @@ def test_project_business_metrics_migration_is_importable() -> None:
     assert callable(module.downgrade)
 
 
+def test_billing_migration_is_importable() -> None:
+    path = BACKEND_DIR / "migrations" / "versions" / "0008_billing.py"
+    spec = importlib.util.spec_from_file_location("migration_0008_billing", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "0008"
+    assert module.down_revision == "0007"
+    assert callable(module.upgrade)
+    assert callable(module.downgrade)
+
+
 def test_project_readme_draft_metadata_matches_migration_surface() -> None:
     table = Base.metadata.tables["projects"]
     assert {"readme_draft", "readme_version"} <= set(table.columns.keys())
