@@ -24,18 +24,24 @@ import mockResult from './mocks/projectResult'
 import { pollJob } from './lib/polling'
 import {
   ApiClientError,
+  cancelSubscription,
   createProject,
   exportProject,
   generateProject,
+  getBillingPlans,
+  getBillingStatus,
   getProject,
   HISTORY_PAGE_SIZE,
   isMockApi,
   listProjects,
   saveReadmeDraft,
   saveSectionDraft,
+  startCheckout,
 } from './services/projectApi'
 import type {
   AppNotification,
+  BillingPlan,
+  BillingStatus,
   DocumentTab,
   ExportProjectResult,
   HistoryItem,
@@ -228,6 +234,10 @@ function App() {
   const [readmeDraft, setReadmeDraft] = useState(mockResult.outputs.technical_readme)
   const [notice, setNotice] = useState('')
   const [selectedPlan, setSelectedPlan] = useState<Plan>('project')
+  const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([])
+  const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null)
+  const [subscriptionsEnabled, setSubscriptionsEnabled] = useState(false)
+  const [isBillingBusy, setIsBillingBusy] = useState(false)
   const [profileName, setProfileName] = useState('Pengguna ProyekRapi')
   const [profileEmail, setProfileEmail] = useState('pengguna@email.com')
   const [profileRole, setProfileRole] = useState('')
@@ -237,6 +247,64 @@ function App() {
 
   const userId = useSessionUserId()
   const projectCache = useMemo(() => createProjectCache(userId), [userId])
+  const shellPlan: Plan = isMockApi
+    ? selectedPlan
+    : billingStatus && (billingStatus.plan === 'pro' || billingStatus.plan === 'internal')
+      ? 'monthly'
+      : 'project'
+
+  useEffect(() => {
+    if (isMockApi || !userId || page !== 'plans') return
+    let cancelled = false
+    void Promise.all([getBillingPlans(), getBillingStatus()])
+      .then(([plans, status]) => {
+        if (cancelled) return
+        setBillingPlans(plans.items)
+        setSubscriptionsEnabled(plans.subscriptions_enabled)
+        setBillingStatus(status)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [userId, page])
+
+  const refreshBillingStatus = async () => {
+    try {
+      setBillingStatus(await getBillingStatus())
+    } catch {
+      setNotice('Status penagihan belum dapat dimuat.')
+    }
+  }
+
+  const handleCheckout = async (
+    plan: 'pro' | 'project_pack',
+    mode: 'invoice' | 'subscription' = 'invoice',
+  ) => {
+    setIsBillingBusy(true)
+    setNotice('')
+    try {
+      const result = await startCheckout(plan, mode, createIdempotencyKey())
+      window.location.assign(result.invoice_url)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Checkout tidak dapat dimulai. Coba lagi.')
+    } finally {
+      setIsBillingBusy(false)
+    }
+  }
+
+  const handleCancelSubscription = async () => {
+    setIsBillingBusy(true)
+    try {
+      await cancelSubscription()
+      await refreshBillingStatus()
+      setNotice('Perpanjangan dibatalkan. Akses tetap aktif sampai akhir periode.')
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Pembatalan gagal diproses.')
+    } finally {
+      setIsBillingBusy(false)
+    }
+  }
 
   const audioRecorderRef = useRef<MediaRecorder | null>(null)
   const audioStreamRef = useRef<MediaStream | null>(null)
@@ -1175,7 +1243,7 @@ function App() {
       profileImageUrl={profileImageUrl}
       theme={theme}
       onThemeChange={setTheme}
-      plan={selectedPlan}
+      plan={shellPlan}
       profileName={profileName}
       onNavigate={navigateTo}
       onProfileImageError={handleProfileImageError}
@@ -1198,7 +1266,7 @@ function App() {
       profileImageUrl={profileImageUrl}
       theme={theme}
       onThemeChange={setTheme}
-      plan={selectedPlan}
+      plan={shellPlan}
       profileName={profileName}
       onNavigate={navigateTo}
       onProfileImageError={handleProfileImageError}
@@ -1233,7 +1301,7 @@ function App() {
       profileImageUrl={profileImageUrl}
       theme={theme}
       onThemeChange={setTheme}
-      plan={selectedPlan}
+      plan={shellPlan}
       profileName={profileName}
       onRepoUrlChange={setRepoUrl}
       onAllowedFoldersChange={setAllowedFolders}
@@ -1268,6 +1336,13 @@ function App() {
       page={page}
       theme={theme}
       selectedPlan={selectedPlan}
+      billingPlans={billingPlans}
+      billingStatus={billingStatus}
+      isApiMode={!isMockApi}
+      isBillingBusy={isBillingBusy}
+      subscriptionsEnabled={subscriptionsEnabled}
+      onCheckout={(plan, mode) => void handleCheckout(plan, mode)}
+      onCancel={() => void handleCancelSubscription()}
       profileName={profileName}
       profileEmail={profileEmail}
       profileRole={profileRole}

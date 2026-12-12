@@ -4,7 +4,17 @@ from datetime import UTC, datetime
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Job, JobEvent, Project, ProjectSection, UsageEvent, User
+from app.db.models import (
+    BillingInvoice,
+    Job,
+    JobEvent,
+    PaymentEvent,
+    Project,
+    ProjectSection,
+    Subscription,
+    UsageEvent,
+    User,
+)
 from app.schemas.facts import RepoFacts
 
 
@@ -324,6 +334,138 @@ class ProjectRepository:
             if section_id not in seen:
                 await self.session.delete(section)
         await self.session.commit()
+
+
+class BillingRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def create_invoice(
+        self,
+        user_id: uuid.UUID,
+        plan: str,
+        provider_invoice_id: str,
+        external_id: str,
+        amount: int,
+        invoice_url: str,
+        expires_at: datetime | None,
+        idempotency_key: str | None = None,
+    ) -> BillingInvoice:
+        invoice = BillingInvoice(
+            user_id=user_id,
+            plan=plan,
+            provider_invoice_id=provider_invoice_id,
+            external_id=external_id,
+            idempotency_key=idempotency_key,
+            amount=amount,
+            invoice_url=invoice_url,
+            expires_at=expires_at,
+        )
+        self.session.add(invoice)
+        await self.session.flush()
+        return invoice
+
+    async def get_invoice_by_external_id(self, external_id: str) -> BillingInvoice | None:
+        return await self.session.scalar(
+            select(BillingInvoice).where(BillingInvoice.external_id == external_id)
+        )
+
+    async def get_invoice_by_provider_id(
+        self, provider_invoice_id: str
+    ) -> BillingInvoice | None:
+        return await self.session.scalar(
+            select(BillingInvoice).where(
+                BillingInvoice.provider_invoice_id == provider_invoice_id
+            )
+        )
+
+    async def get_invoice_by_idempotency(
+        self, user_id: uuid.UUID, idempotency_key: str
+    ) -> BillingInvoice | None:
+        return await self.session.scalar(
+            select(BillingInvoice).where(
+                BillingInvoice.user_id == user_id,
+                BillingInvoice.idempotency_key == idempotency_key,
+            )
+        )
+
+    async def list_invoices(self, user_id: uuid.UUID, limit: int = 10) -> list[BillingInvoice]:
+        result = await self.session.scalars(
+            select(BillingInvoice)
+            .where(BillingInvoice.user_id == user_id)
+            .order_by(BillingInvoice.created_at.desc())
+            .limit(limit)
+        )
+        return list(result)
+
+    async def get_subscription(self, user_id: uuid.UUID) -> Subscription | None:
+        return await self.session.scalar(
+            select(Subscription).where(Subscription.user_id == user_id)
+        )
+
+    async def upsert_subscription(
+        self,
+        user_id: uuid.UUID,
+        plan: str,
+        status: str,
+        provider: str = "xendit",
+        provider_subscription_id: str | None = None,
+        provider_plan_id: str | None = None,
+        current_period_start: datetime | None = None,
+        current_period_end: datetime | None = None,
+        cancel_at_period_end: bool = False,
+    ) -> Subscription:
+        subscription = await self.get_subscription(user_id)
+        if subscription is None:
+            subscription = Subscription(user_id=user_id, plan=plan, status=status)
+            self.session.add(subscription)
+        subscription.plan = plan
+        subscription.status = status
+        subscription.provider = provider
+        if provider_subscription_id is not None:
+            subscription.provider_subscription_id = provider_subscription_id
+        if provider_plan_id is not None:
+            subscription.provider_plan_id = provider_plan_id
+        if current_period_start is not None:
+            subscription.current_period_start = current_period_start
+        if current_period_end is not None:
+            subscription.current_period_end = current_period_end
+        subscription.cancel_at_period_end = cancel_at_period_end
+        subscription.last_event_at = datetime.now(UTC)
+        await self.session.flush()
+        return subscription
+
+    async def get_event(self, provider: str, provider_event_id: str) -> PaymentEvent | None:
+        return await self.session.scalar(
+            select(PaymentEvent).where(
+                PaymentEvent.provider == provider,
+                PaymentEvent.provider_event_id == provider_event_id,
+            )
+        )
+
+    async def add_event(
+        self,
+        user_id: uuid.UUID,
+        provider_event_id: str,
+        event_type: str,
+        status: str,
+        amount: int | None,
+        payload: dict[str, object],
+        subscription_id: uuid.UUID | None = None,
+    ) -> PaymentEvent:
+        event = PaymentEvent(
+            user_id=user_id,
+            subscription_id=subscription_id,
+            provider="xendit",
+            provider_event_id=provider_event_id,
+            event_type=event_type,
+            status=status,
+            amount=amount,
+            payload=payload,
+        )
+        self.session.add(event)
+        await self.session.flush()
+        return event
 
 
 class JobRepository:

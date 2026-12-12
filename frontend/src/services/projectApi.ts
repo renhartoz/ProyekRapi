@@ -1,6 +1,12 @@
 import { normalizeExportResult, normalizeProjectResult } from '../lib/projectHelpers'
 import mockResult from '../mocks/projectResult'
 import type {
+  BillingInvoice,
+  BillingPlan,
+  BillingPlanId,
+  BillingPlansResult,
+  BillingStatus,
+  CheckoutResult,
   CreateProjectInput,
   CreateProjectResult,
   DownloadUrls,
@@ -521,4 +527,121 @@ export async function exportProject({
     }),
   })
   return normalizeExportResult(raw)
+}
+
+const billingPlanIds: BillingPlanId[] = ['free', 'pro', 'project_pack', 'internal']
+
+function normalizeBillingPlan(raw: unknown): BillingPlan {
+  const record = requireRecord(raw, 'paket')
+  if (!isOneOf(record.plan, billingPlanIds)) throw invalidResponse('plan')
+  const interval = record.interval
+  if (interval !== 'month' && interval !== 'one_time' && interval !== 'none') {
+    throw invalidResponse('interval')
+  }
+  return {
+    plan: record.plan,
+    name: requireStringField(record, 'name'),
+    price_idr: requireNumberField(record, 'price_idr'),
+    interval,
+    projects: requireNumberField(record, 'projects'),
+    exports: requireNumberField(record, 'exports'),
+    unlimited: requireBooleanField(record, 'unlimited'),
+  }
+}
+
+function normalizeBillingInvoice(raw: unknown): BillingInvoice {
+  const record = requireRecord(raw, 'invoice')
+  if (!isOneOf(record.plan, billingPlanIds)) throw invalidResponse('plan invoice')
+  return {
+    id: requireStringField(record, 'id'),
+    plan: record.plan,
+    status: requireStringField(record, 'status'),
+    amount: requireNumberField(record, 'amount'),
+    currency: requireStringField(record, 'currency'),
+    invoice_url: requireStringField(record, 'invoice_url'),
+    expires_at: nullableStringField(record, 'expires_at'),
+    paid_at: nullableStringField(record, 'paid_at'),
+    created_at: requireStringField(record, 'created_at'),
+  }
+}
+
+function normalizeBillingStatus(raw: unknown): BillingStatus {
+  const record = requireRecord(raw, 'status billing')
+  if (!isOneOf(record.plan, billingPlanIds)) throw invalidResponse('plan billing')
+  const source = record.source
+  if (
+    source !== 'free' &&
+    source !== 'invoice' &&
+    source !== 'subscription' &&
+    source !== 'internal'
+  ) {
+    throw invalidResponse('source billing')
+  }
+  const invoices = Array.isArray(record.invoices)
+    ? record.invoices.map(normalizeBillingInvoice)
+    : []
+  return {
+    plan: record.plan,
+    source,
+    status: requireStringField(record, 'status langganan'),
+    current_period_end: nullableStringField(record, 'current_period_end'),
+    cancel_at_period_end: requireBooleanField(record, 'cancel_at_period_end'),
+    projects_used: requireNumberField(record, 'projects_used'),
+    projects_limit: requireNumberField(record, 'projects_limit'),
+    exports_used: requireNumberField(record, 'exports_used'),
+    exports_limit: requireNumberField(record, 'exports_limit'),
+    unlimited: requireBooleanField(record, 'unlimited'),
+    invoices,
+  }
+}
+
+export async function getBillingPlans(): Promise<BillingPlansResult> {
+  const raw = await request('/billing/plans', { method: 'GET' })
+  const record = requireRecord(raw, 'paket billing')
+  if (!Array.isArray(record.items)) throw invalidResponse('items billing')
+  if (!isOneOf(record.current_plan, billingPlanIds)) throw invalidResponse('current_plan')
+  return {
+    items: record.items.map(normalizeBillingPlan),
+    current_plan: record.current_plan,
+    internal: requireBooleanField(record, 'internal'),
+    subscriptions_enabled: requireBooleanField(record, 'subscriptions_enabled'),
+  }
+}
+
+export async function getBillingStatus(): Promise<BillingStatus> {
+  const raw = await request('/billing/status', { method: 'GET' })
+  return normalizeBillingStatus(raw)
+}
+
+export async function startCheckout(
+  plan: 'pro' | 'project_pack',
+  mode: 'invoice' | 'subscription',
+  idempotencyKey: string,
+): Promise<CheckoutResult> {
+  const key = idempotencyKey.trim()
+  if (!key) throw new ApiClientError('Kunci idempotensi wajib diisi.', 0, 'INVALID_INPUT')
+  const raw = await request('/billing/checkout', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    },
+    body: JSON.stringify({ plan, mode }),
+  })
+  const record = requireRecord(raw, 'checkout billing')
+  if (record.mode !== 'invoice' && record.mode !== 'subscription') {
+    throw invalidResponse('mode checkout')
+  }
+  return {
+    invoice_id: requireStringField(record, 'invoice_id'),
+    invoice_url: requireStringField(record, 'invoice_url'),
+    expires_at: nullableStringField(record, 'expires_at'),
+    mode: record.mode,
+  }
+}
+
+export async function cancelSubscription(): Promise<BillingStatus['cancel_at_period_end']> {
+  const raw = await request('/billing/cancel', { method: 'POST' })
+  const record = requireRecord(raw, 'pembatalan billing')
+  return requireBooleanField(record, 'cancel_at_period_end')
 }

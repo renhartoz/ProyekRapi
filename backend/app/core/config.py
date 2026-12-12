@@ -1,7 +1,13 @@
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _is_local_url(url: str) -> bool:
+    host = urlsplit(url).hostname
+    return host in {None, "localhost", "127.0.0.1", "::1"}
 
 
 class Settings(BaseSettings):
@@ -41,6 +47,19 @@ class Settings(BaseSettings):
     monthly_project_limit: int = 20
     monthly_export_limit: int = 100
 
+    billing_enabled: bool = False
+    xendit_secret_key: str = ""
+    xendit_webhook_token: str = ""
+    xendit_api_base: str = "https://api.xendit.co"
+    xendit_invoice_duration_seconds: int = 604800
+    xendit_pro_price_idr: int = 99000
+    xendit_project_pack_price_idr: int = 29000
+    xendit_success_redirect_url: str = "http://localhost:5173/plans"
+    xendit_failure_redirect_url: str = "http://localhost:5173/plans"
+    xendit_subscriptions_enabled: bool = False
+    internal_clerk_user_ids: str = ""
+    internal_emails: str = ""
+
     groq_api_key: str = ""
     github_token: str = ""
     embedding_provider: Literal["chroma_onnx", "gemini"] = "chroma_onnx"
@@ -68,6 +87,14 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def internal_clerk_user_id_set(self) -> set[str]:
+        return {value.strip() for value in self.internal_clerk_user_ids.split(",") if value.strip()}
+
+    @property
+    def internal_email_set(self) -> set[str]:
+        return {value.strip().lower() for value in self.internal_emails.split(",") if value.strip()}
 
     @property
     def storage_configured(self) -> bool:
@@ -107,6 +134,17 @@ class Settings(BaseSettings):
             problems.append("vector_store (must be 'postgres')")
         if self.embedding_provider != "gemini":
             problems.append("embedding_provider (must be 'gemini')")
+        if self.billing_enabled:
+            if not self.xendit_secret_key:
+                problems.append("xendit_secret_key (required when billing is enabled)")
+            if not self.xendit_webhook_token:
+                problems.append("xendit_webhook_token (required when billing is enabled)")
+            if _is_local_url(self.xendit_success_redirect_url):
+                problems.append("xendit_success_redirect_url (must be a production URL)")
+            if _is_local_url(self.xendit_failure_redirect_url):
+                problems.append("xendit_failure_redirect_url (must be a production URL)")
+            if self.xendit_pro_price_idr <= 0 or self.xendit_project_pack_price_idr <= 0:
+                problems.append("xendit prices (must be positive)")
         cors_origins = self.cors_origins_list
         if not cors_origins or "http://localhost:3000" in cors_origins:
             problems.append("cors_origins (must list production origins)")

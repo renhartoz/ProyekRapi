@@ -175,9 +175,65 @@ export type Page =
   | 'profile'
   | 'workspace'
 
+export type BillingPlanId = 'free' | 'pro' | 'project_pack' | 'internal'
+
+export interface BillingPlan {
+  plan: BillingPlanId
+  name: string
+  price_idr: number
+  interval: 'month' | 'one_time' | 'none'
+  projects: number
+  exports: number
+  unlimited: boolean
+}
+
+export interface BillingInvoice {
+  id: string
+  plan: BillingPlanId
+  status: string
+  amount: number
+  currency: string
+  invoice_url: string
+  expires_at: string | null
+  paid_at: string | null
+  created_at: string
+}
+
+export interface BillingStatus {
+  plan: BillingPlanId
+  source: 'free' | 'invoice' | 'subscription' | 'internal'
+  status: string
+  current_period_end: string | null
+  cancel_at_period_end: boolean
+  projects_used: number
+  projects_limit: number
+  exports_used: number
+  exports_limit: number
+  unlimited: boolean
+  invoices: BillingInvoice[]
+}
+
+export interface CheckoutResult {
+  invoice_id: string
+  invoice_url: string
+  expires_at: string | null
+  mode: 'invoice' | 'subscription'
+}
+
 export type Theme = 'light' | 'dark'
 export type DocumentTab = 'technical' | 'business'
 export type Plan = 'project' | 'monthly'
+
+export interface BillingStatusResult {
+  status: BillingStatus
+}
+
+export interface BillingPlansResult {
+  items: BillingPlan[]
+  current_plan: BillingPlanId
+  internal: boolean
+  subscriptions_enabled: boolean
+}
 
 export interface AppNotification {
   id: string

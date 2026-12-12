@@ -61,14 +61,14 @@ export interface PlanInfo {
 
 export const PLAN_INFO: Record<Plan, PlanInfo> = {
   project: {
-    label: 'Paket Penyelesaian Proyek',
-    price: 'Rp25.000',
+    label: 'Paket Proyek',
+    price: 'Rp29.000',
     period: '/ proyek',
     description: 'Satu generasi dokumen teknis dan proposal dari repositori.',
   },
   monthly: {
-    label: 'Langganan Bulanan',
-    price: 'Rp50.000',
+    label: 'Pro Bulanan',
+    price: 'Rp99.000',
     period: '/ bulan',
     description: 'Revisi dokumentasi berulang untuk proyek yang terus berkembang.',
   },

@@ -499,6 +499,52 @@ Editor dokumen punya tombol **Sunting / Pratinjau**. Pratinjau memakai `react-ma
 
 Saat ekspor, blok Mermaid diubah menjadi PNG melalui `mmdc` + Chromium lalu disematkan sebagai data URI. Hasil render di-cache berdasarkan hash sumber. Bila `mmdc` tidak tersedia, timeout, atau gagal, PDF tetap dibuat dan menampilkan blok kode Mermaid yang aman beserta catatan; ekspor tidak gagal karena diagram. Konfigurasi: `MERMAID_RENDER_ENABLED` (default `true`), `MERMAID_CLI_PATH` (default `mmdc`), `MERMAID_RENDER_TIMEOUT_SECONDS` (default `20`). Image Docker backend menyertakan Node.js, Chromium, dan `@mermaid-js/mermaid-cli`, sehingga ukurannya bertambah signifikan.
 
+## Billing & Langganan (Phase 4)
+
+### Paket dan harga
+
+Harga dan kuota dimiliki server, bukan klien:
+
+| Paket | Harga | Kuota | Penagihan |
+| ----- | ----- | ----- | ----- |
+| `free` | Rp0 | 3 proyek / 10 ekspor per bulan | — |
+| `project_pack` | Rp29.000 | 1 proyek / 3 ekspor, tanpa reset bulanan | invoice sekali bayar |
+| `pro` | Rp99.000 | 20 proyek / 100 ekspor per bulan | invoice bulanan atau subscription |
+| `internal` | tidak dijual | tak terbatas, tanpa kedaluwarsa | allowlist manual |
+
+`internal` hanya diberikan lewat `INTERNAL_CLERK_USER_IDS` atau `INTERNAL_EMAILS` (atau kolom `users.plan`), tidak muncul di katalog, dan tidak bisa dibeli.
+
+### Endpoint
+
+- `GET /api/v1/billing/plans` — katalog publik, paket aktif, dan `subscriptions_enabled`.
+- `GET /api/v1/billing/status` — paket, sumber, status, akhir periode, pemakaian, dan 10 invoice terakhir.
+- `POST /api/v1/billing/checkout` — body `{plan, mode}` + header `Idempotency-Key`. Harga dipilih server; replay key yang sama mengembalikan invoice yang sama.
+- `POST /api/v1/billing/cancel` — membatalkan perpanjangan subscription pada akhir periode.
+- `POST /api/v1/webhooks/xendit` — publik; wajib header `x-callback-token`.
+
+`mode=invoice` memakai invoice Xendit (QRIS, VA, e-wallet, kartu). `mode=subscription` hanya untuk `pro` dan hanya aktif bila `XENDIT_SUBSCRIPTIONS_ENABLED=true`; alurnya memakai Payment Session `SUBSCRIPTION` dengan `api-version: 2026-01-01`.
+
+### Webhook dan entitlement
+
+- Token dibandingkan constant-time; token salah → `401 INVALID_WEBHOOK`.
+- Event disimpan di `payment_events` dengan indeks unik `(provider, provider_event_id)`; duplikat dibalas `200` tanpa memberi entitlement lagi.
+- Invoice `PAID` hanya memberi akses bila nominal cocok. `EXPIRED`/`FAILED` tidak memberi akses.
+- `project_pack` aktif tanpa kedaluwarsa; `pro` diperpanjang satu bulan dari `max(now, current_period_end)`.
+- Subscription: `recurring_plan.activated`/`recurring.cycle.succeeded` memperpanjang; `cycle.failed` menjadi `past_due` (akses tetap sampai akhir periode); inaktivasi menjadi `canceled`.
+- Setelah `current_period_end` lewat, pembacaan entitlement berikutnya menurunkan pengguna ke `free`.
+
+### Sandbox Xendit
+
+1. Buat akun Xendit dan gunakan **test mode**; salin secret key test.
+2. Isi `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN`, dan `BILLING_ENABLED=true` di backend.
+3. Set webhook invoice ke `https://<backend>/api/v1/webhooks/xendit` dan isi token verifikasi yang sama.
+4. Jalankan `cd backend && uv run python scripts/billing_smoke.py --amount 29000` untuk membuat invoice sandbox, lalu bayar lewat simulator/test channel.
+5. Set `XENDIT_INVOICE_DURATION_SECONDS` sesuai kebutuhan (default 7 hari). Tidak ada invoice tanpa batas waktu; perpanjangan otomatis hanya lewat subscription bertoken.
+
+### Produksi
+
+`BILLING_ENABLED=true` di production mewajibkan `XENDIT_SECRET_KEY`, `XENDIT_WEBHOOK_TOKEN`, URL redirect non-localhost, dan harga positif; backend gagal menyala bila salah satu hilang. Kartu/token tidak pernah disimpan; checkout memakai halaman Xendit. Endpoint checkout dibatasi 5 permintaan/60 detik per pengguna.
+
 ## 3. Panduan Implementasi UI Berdasarkan Guardrails (Untuk Role 3)
 
 Agar fitur **Hybrid Guardrails** terlihat menonjol saat demo:
