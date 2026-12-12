@@ -13,6 +13,8 @@ logger = logging.getLogger(__name__)
 
 _PUPPETEER_ARGS = ["--no-sandbox", "--disable-setuid-sandbox"]
 _CACHE_VERSION = "v1"
+_MAX_RENDER_BYTES = 8 * 1024 * 1024
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _MERMAID_CONFIG = {
     "securityLevel": "strict",
     "htmlLabels": False,
@@ -52,7 +54,9 @@ class MermaidRenderer:
     def _read_cache(self, cache_path: Path) -> bytes | None:
         try:
             if cache_path.is_file() and cache_path.stat().st_size > 0:
-                return cache_path.read_bytes()
+                payload = cache_path.read_bytes()
+                if self._is_valid_png(payload):
+                    return payload
         except OSError:
             logger.warning("Failed to read Mermaid cache file", exc_info=True)
         return None
@@ -78,7 +82,8 @@ class MermaidRenderer:
                 logger.warning("Mermaid render failed with exit code %s", return_code)
                 return None
             payload = output_path.read_bytes()
-            if not payload:
+            if not self._is_valid_png(payload):
+                logger.warning("Mermaid renderer produced invalid PNG output")
                 return None
             self._write_cache(cache_path, payload)
             return payload
@@ -132,6 +137,13 @@ class MermaidRenderer:
             os.killpg(os.getpgid(process.pid), signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             process.kill()
+
+    def _is_valid_png(self, payload: bytes) -> bool:
+        return (
+            len(payload) >= 24
+            and len(payload) <= _MAX_RENDER_BYTES
+            and payload.startswith(_PNG_SIGNATURE)
+        )
 
     def _write_cache(self, cache_path: Path, payload: bytes) -> None:
         try:
