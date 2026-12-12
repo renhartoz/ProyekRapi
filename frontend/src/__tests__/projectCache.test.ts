@@ -39,6 +39,7 @@ function makeDetail(
       },
     },
     section_drafts: sectionDrafts,
+    section_versions: { sec_1: 0 },
     readme_draft: '# ProyekRapi AI',
     metrics: { duration_ms: 9000 },
   }
@@ -106,12 +107,14 @@ describe('projectCache', () => {
     await cache.putDrafts('project-drafts', { sec_1: 'Draf v3', sec_2: 'Bagian baru' }, '# Baru', 3)
     await expect(cache.getDetail('project-drafts')).resolves.toMatchObject({
       section_drafts: { sec_1: 'Draf v3', sec_2: 'Bagian baru' },
+      section_versions: { sec_1: 3, sec_2: 3 },
       readme_draft: '# Baru',
     })
 
     await cache.putDrafts('project-drafts', { sec_1: 'Draf usang' }, '# Usang', 2)
     await expect(cache.getDetail('project-drafts')).resolves.toMatchObject({
       section_drafts: { sec_1: 'Draf v3', sec_2: 'Bagian baru' },
+      section_versions: { sec_1: 3, sec_2: 3 },
       readme_draft: '# Baru',
     })
   })

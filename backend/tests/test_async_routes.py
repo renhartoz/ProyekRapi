@@ -424,6 +424,7 @@ async def test_list_and_detail_projects(tmp_path: Path) -> None:
     assert detail["summary"]["id"] == str(project_id)
     assert detail["result"]["job_id"] == str(job_id)
     assert detail["section_drafts"] == {"sec_1": "Isi"}
+    assert detail["section_versions"] == {"sec_1": 0}
     assert detail["readme_draft"] == "# Demo"
     assert detail["metrics"] == {"duration_ms": 10}
     await engine.dispose()
@@ -467,6 +468,7 @@ async def test_section_draft_version_conflict(tmp_path: Path) -> None:
             f"/api/v1/projects/{project_id}/sections/sec_1",
             json={"content": "Final 2", "version": 1},
         )
+        detail = await client.get(f"/api/v1/projects/{project_id}")
 
     assert first.status_code == 200
     assert first.json() == {"section_id": "sec_1", "content": "Final", "version": 1}
@@ -474,6 +476,9 @@ async def test_section_draft_version_conflict(tmp_path: Path) -> None:
     assert stale.json()["error_code"] == "CONFLICT"
     assert second.status_code == 200
     assert second.json()["version"] == 2
+    assert detail.status_code == 200
+    assert detail.json()["section_drafts"] == {"sec_1": "Final 2"}
+    assert detail.json()["section_versions"] == {"sec_1": 2}
     await engine.dispose()
 
 

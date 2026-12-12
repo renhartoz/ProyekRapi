@@ -196,6 +196,7 @@ def test_project_detail_requires_summary_and_result() -> None:
         summary=_project_summary(),
         result=_project_result(),
         section_drafts={"sec_1": "Draf bagian"},
+        section_versions={"sec_1": 2},
         readme_draft="# ProyekRapi AI",
         metrics={"duration_ms": 900},
     )
@@ -203,8 +204,13 @@ def test_project_detail_requires_summary_and_result() -> None:
     assert dumped["summary"]["status"] == "RUNNING"
     assert dumped["result"]["autonomy_mode"] == "AUGMENT"
     assert dumped["section_drafts"] == {"sec_1": "Draf bagian"}
+    assert dumped["section_versions"] == {"sec_1": 2}
     assert dumped["readme_draft"] == "# ProyekRapi AI"
     assert dumped["metrics"] == {"duration_ms": 900}
+
+    assert (
+        ProjectDetail(summary=_project_summary(), result=_project_result()).section_versions == {}
+    )
 
     with pytest.raises(ValidationError):
         ProjectDetail(summary=_project_summary())

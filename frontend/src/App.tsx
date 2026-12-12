@@ -28,6 +28,7 @@ import {
   exportProject,
   generateProject,
   getProject,
+  HISTORY_PAGE_SIZE,
   isMockApi,
   listProjects,
   saveSectionDraft,
@@ -57,7 +58,7 @@ const AUDIO_SYNC_NOTICE =
 const PROJECT_OPEN_FAILED_NOTICE =
   'Detail proyek gagal dimuat. Periksa koneksi lalu coba buka kembali proyek ini.'
 const DRAFT_CONFLICT_NOTICE =
-  'Draf sudah diperbarui di server. Draf terbaru telah dimuat ulang; periksa kembali sebelum menyimpan.'
+  'Draf sudah diperbarui di server. Perubahan Anda tetap tersimpan di editor; periksa draf terbaru lalu coba simpan lagi.'
 const DRAFT_SAVE_FAILED_NOTICE =
   'Draf belum tersimpan ke server. Perubahan tetap terlihat selama sesi ini.'
 const DRAFT_SAVE_DEBOUNCE_MS = 700
@@ -232,6 +233,7 @@ function App() {
   const activeProjectIdRef = useRef<string | null>(null)
   const sectionVersionsRef = useRef<Record<string, number>>({})
   const draftSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  const openingHistoryRef = useRef(false)
 
   const unreadNotifications = notifications.filter((notification) => notification.unread).length
   const hasPendingClarifications = projectResult.outputs.business_sections.some(
@@ -281,7 +283,9 @@ function App() {
         }
       }
 
-      const response = await listProjects().catch(() => null)
+      // Interim pagination: fetch the backend maximum (100) and keep cached rows
+      // as an extra page while more server pages exist. Full load-more is Phase 3.
+      const response = await listProjects(1, HISTORY_PAGE_SIZE).catch(() => null)
       if (!response || cancelled) return
 
       const serverItems = await Promise.all(
@@ -291,7 +295,11 @@ function App() {
         }),
       )
       if (!cancelled) {
-        setHistory((items) => mergeServerHistory(items, serverItems))
+        setHistory((items) =>
+          mergeServerHistory(items, serverItems, {
+            keepCachedPage: response.total > response.items.length,
+          }),
+        )
       }
     }
 
@@ -460,8 +468,10 @@ function App() {
       allowedFolders: string
       audioFile: File | null
       historyId: string
+      projectId?: string | null
       preferredSectionId?: string
       sectionDrafts?: Record<string, string>
+      sectionVersions?: Record<string, number>
       readmeDraft?: string
     },
   ) => {
@@ -496,6 +506,8 @@ function App() {
     setReadmeDraft(nextReadmeDraft)
     setActiveTab('business')
     setActiveSection(nextActiveSection)
+    activeProjectIdRef.current = metadata.projectId ?? null
+    sectionVersionsRef.current = { ...(metadata.sectionVersions ?? {}) }
 
     return {
       nextSectionDrafts,
@@ -512,11 +524,11 @@ function App() {
       allowedFolders: '',
       audioFile: null,
       historyId,
+      projectId: detail.summary.id,
       sectionDrafts: detail.section_drafts,
+      sectionVersions: detail.section_versions,
       readmeDraft: detail.readme_draft,
     })
-    activeProjectIdRef.current = detail.summary.id
-    sectionVersionsRef.current = {}
   }
 
   const persistHistoryDetail = (historyId: string, detail: ProjectDetail) => {
@@ -539,51 +551,80 @@ function App() {
     projectId: string,
     sectionId: string,
     content: string,
-    historyId: string,
+    version: number,
   ) => {
     const requestToken = workspaceSessionRef.current
-    const version = sectionVersionsRef.current[sectionId] ?? 0
-    try {
-      const saved = await saveSectionDraft(projectId, sectionId, content, version)
-      if (!mountedRef.current) return
+    const isActiveRequest = () =>
+      mountedRef.current &&
+      workspaceSessionRef.current === requestToken &&
+      activeProjectIdRef.current === projectId
+
+    const persistSavedDraft = async (saved: { content: string; version: number }) => {
       sectionVersionsRef.current[sectionId] = saved.version
+      setHistory((items) =>
+        items.map((item) =>
+          item.projectId === projectId
+            ? {
+                ...item,
+                sectionVersions: {
+                  ...(item.sectionVersions ?? {}),
+                  [sectionId]: saved.version,
+                },
+              }
+            : item,
+        ),
+      )
       await projectCache.putDrafts(
         projectId,
         { [sectionId]: saved.content },
         undefined,
         saved.version,
       )
+    }
+
+    try {
+      const saved = await saveSectionDraft(projectId, sectionId, content, version)
+      if (!isActiveRequest()) return
+      await persistSavedDraft(saved)
     } catch (error) {
-      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
-      if (activeProjectIdRef.current !== projectId) return
+      if (!isActiveRequest()) return
       if (!(error instanceof ApiClientError) || error.status !== 409) {
         setNotice(DRAFT_SAVE_FAILED_NOTICE)
         return
       }
 
+      // Reconciler: learn only the conflicted section's latest version, keep the
+      // user's text, and retry once. Never replace the whole workspace here.
       const detail = await getProject(projectId).catch(() => null)
-      if (!mountedRef.current || workspaceSessionRef.current !== requestToken || !detail) {
+      if (!isActiveRequest()) return
+      const latestVersion = detail?.section_versions[sectionId]
+      if (latestVersion === undefined) {
         setNotice(DRAFT_CONFLICT_NOTICE)
         return
       }
-      await projectCache.putDetail(detail)
-      applyProjectDetail(detail, historyId)
-      persistHistoryDetail(historyId, detail)
-      setNotice(DRAFT_CONFLICT_NOTICE)
+
+      sectionVersionsRef.current[sectionId] = latestVersion
+      try {
+        const retried = await saveSectionDraft(projectId, sectionId, content, latestVersion)
+        if (!isActiveRequest()) return
+        await persistSavedDraft(retried)
+      } catch {
+        if (!isActiveRequest()) return
+        setNotice(DRAFT_CONFLICT_NOTICE)
+      }
     }
   }
 
-  const scheduleDraftSave = (
-    projectId: string,
-    sectionId: string,
-    content: string,
-    historyId: string,
-  ) => {
-    const existingTimer = draftSaveTimersRef.current[sectionId]
+  const scheduleDraftSave = (projectId: string, sectionId: string, content: string) => {
+    const timerKey = `${projectId}:${sectionId}`
+    const existingTimer = draftSaveTimersRef.current[timerKey]
     if (existingTimer) clearTimeout(existingTimer)
-    draftSaveTimersRef.current[sectionId] = setTimeout(() => {
-      delete draftSaveTimersRef.current[sectionId]
-      void saveDraftToServer(projectId, sectionId, content, historyId)
+    // Capture the version with the timer so switching projects cannot swap maps
+    // before the debounced request is sent.
+    const version = sectionVersionsRef.current[sectionId] ?? 0
+    draftSaveTimersRef.current[timerKey] = setTimeout(() => {
+      delete draftSaveTimersRef.current[timerKey]
+      void saveDraftToServer(projectId, sectionId, content, version)
     }, DRAFT_SAVE_DEBOUNCE_MS)
   }
 
@@ -637,6 +678,7 @@ function App() {
       let projectRepoUrl = trimmedRepoUrl
       let projectTemplate = template
       let serverSectionDrafts: Record<string, string> | undefined
+      let serverSectionVersions: Record<string, number> | undefined
       let serverReadmeDraft: string | undefined
       let serverProjectId: string | undefined
 
@@ -683,6 +725,7 @@ function App() {
         projectRepoUrl = detail.summary.repo_url || projectRepoUrl
         projectTemplate = detail.summary.template_type
         serverSectionDrafts = detail.section_drafts
+        serverSectionVersions = detail.section_versions
         serverReadmeDraft = detail.readme_draft
         serverProjectId = detail.summary.id
         void projectCache.putDetail(detail)
@@ -698,11 +741,11 @@ function App() {
         allowedFolders: trimmedFolders,
         audioFile,
         historyId,
+        projectId: serverProjectId ?? null,
         sectionDrafts: serverSectionDrafts,
+        sectionVersions: serverSectionVersions,
         readmeDraft: serverReadmeDraft,
       })
-      activeProjectIdRef.current = serverProjectId ?? null
-      sectionVersionsRef.current = {}
 
       const newHistoryItem: HistoryItem = {
         id: historyId,
@@ -717,6 +760,7 @@ function App() {
         result,
         downloadUrls: null,
         sectionDrafts: nextSectionDrafts,
+        sectionVersions: serverSectionVersions,
         readmeDraft: nextReadmeDraft,
         textNotes: trimmedNotes,
         allowedFolders: trimmedFolders,
@@ -767,7 +811,7 @@ function App() {
     const projectId = activeProjectIdRef.current
     if (!isMockApi && projectId && activeHistoryId) {
       void projectCache.putDrafts(projectId, { [sectionId]: value })
-      scheduleDraftSave(projectId, sectionId, value, activeHistoryId)
+      scheduleDraftSave(projectId, sectionId, value)
     }
   }
 
@@ -840,6 +884,7 @@ function App() {
         allowedFolders: activeJobAllowedFolders,
         audioFile: activeJobAudioFile,
         historyId,
+        projectId: activeProjectIdRef.current,
         preferredSectionId: sectionId,
       })
 
@@ -858,6 +903,7 @@ function App() {
                   updatedAt: timestamp,
                   downloadUrls: null,
                   sectionDrafts: nextSectionDrafts,
+                  sectionVersions: {},
                   readmeDraft: nextReadmeDraft,
                   textNotes: updatedNotes,
                 }
@@ -875,6 +921,7 @@ function App() {
             result,
             downloadUrls: null,
             sectionDrafts: nextSectionDrafts,
+            sectionVersions: {},
             readmeDraft: nextReadmeDraft,
             textNotes: updatedNotes,
             allowedFolders: activeJobAllowedFolders,
@@ -989,7 +1036,7 @@ function App() {
     setProjectResult(item.result)
     setActiveHistoryId(item.id)
     activeProjectIdRef.current = item.projectId ?? null
-    sectionVersionsRef.current = {}
+    sectionVersionsRef.current = { ...(item.sectionVersions ?? {}) }
     setActiveJobRepoUrl(item.repoUrl)
     setActiveJobTemplate(item.templateType)
     setActiveJobTitle(item.projectTitle)
@@ -1013,6 +1060,8 @@ function App() {
       openHistoryItemLocally(item)
       return
     }
+    if (openingHistoryRef.current) return
+    openingHistoryRef.current = true
 
     const requestToken = ++workspaceSessionRef.current
     setIsExporting(false)
@@ -1040,10 +1089,13 @@ function App() {
           ? SESSION_EXPIRED_NOTICE
           : PROJECT_OPEN_FAILED_NOTICE,
       )
+    } finally {
+      openingHistoryRef.current = false
     }
   }
 
   const openHistoryItem = (item: HistoryItem) => {
+    if (openingHistoryRef.current) return
     if (isGenerating) cancelGeneration()
     const canOpenLocally =
       isMockApi ||

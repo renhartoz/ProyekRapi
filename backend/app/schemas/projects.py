@@ -77,6 +77,7 @@ class ProjectDetail(BaseModel):
     summary: ProjectSummary
     result: ProjectResult
     section_drafts: dict[str, str] = Field(default_factory=dict)
+    section_versions: dict[str, int] = Field(default_factory=dict)
     readme_draft: str = ""
     metrics: dict[str, object] | None = None
 

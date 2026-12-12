@@ -231,6 +231,19 @@ function normalizeDraftMap(value: unknown): Record<string, string> {
   return drafts
 }
 
+function normalizeVersionMap(value: unknown): Record<string, number> {
+  if (value === undefined || value === null) return {}
+  if (!isRecord(value)) throw invalidResponse('section_versions')
+  const versions: Record<string, number> = {}
+  for (const [sectionId, version] of Object.entries(value)) {
+    if (typeof version !== 'number' || !Number.isInteger(version) || version < 0) {
+      throw invalidResponse('section_versions')
+    }
+    versions[sectionId] = version
+  }
+  return versions
+}
+
 function normalizeJobStatusResponse(raw: unknown): JobStatusResponse {
   const record = requireRecord(raw, 'status job')
   if (!isOneOf(record.status, jobStatuses)) throw invalidResponse('status job')
@@ -265,6 +278,7 @@ function normalizeProjectDetail(raw: unknown): ProjectDetail {
     summary: normalizeProjectSummary(record.summary),
     result: normalizeProjectResult(record.result),
     section_drafts: normalizeDraftMap(record.section_drafts),
+    section_versions: normalizeVersionMap(record.section_versions),
     readme_draft: optionalStringField(record, 'readme_draft'),
     metrics: normalizeMetrics(record.metrics),
   }
@@ -316,9 +330,20 @@ export async function getJob(jobId: string): Promise<JobStatusResponse> {
   return normalizeJobStatusResponse(raw)
 }
 
-export async function listProjects(page = 1): Promise<ProjectListResponse> {
+export const HISTORY_PAGE_SIZE = 100
+
+export async function listProjects(
+  page = 1,
+  pageSize = HISTORY_PAGE_SIZE,
+): Promise<ProjectListResponse> {
   const safePage = Number.isInteger(page) && page > 0 ? page : 1
-  const raw = await request(`/projects?page=${safePage}`, { method: 'GET' })
+  const safePageSize =
+    Number.isInteger(pageSize) && pageSize > 0 && pageSize <= HISTORY_PAGE_SIZE
+      ? pageSize
+      : HISTORY_PAGE_SIZE
+  const raw = await request(`/projects?page=${safePage}&page_size=${safePageSize}`, {
+    method: 'GET',
+  })
   const record = requireRecord(raw, 'daftar proyek')
   if (!Array.isArray(record.items)) throw invalidResponse('items proyek')
   const total = requireNumberField(record, 'total')

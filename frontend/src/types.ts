@@ -73,6 +73,7 @@ export interface ProjectDetail {
   summary: ProjectSummary
   result: ProjectResult
   section_drafts: Record<string, string>
+  section_versions: Record<string, number>
   readme_draft: string
   metrics: Record<string, unknown> | null
 }
@@ -181,6 +182,7 @@ export interface HistoryItem {
   result: ProjectResult
   downloadUrls?: ExportProjectResult['download_urls'] | null
   sectionDrafts?: Record<string, string>
+  sectionVersions?: Record<string, number>
   readmeDraft?: string
   textNotes?: string
   allowedFolders?: string

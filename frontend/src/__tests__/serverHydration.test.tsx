@@ -123,6 +123,7 @@ function makeDetail(
     summary,
     result: makeResult(),
     section_drafts: { sec_1: 'Isi awal' },
+    section_versions: { sec_1: 0 },
     readme_draft: '# Proyek Server',
     metrics: null,
     ...overrides,
@@ -225,6 +226,34 @@ describe('server hydration', () => {
     expect(cachedProjects.map((project) => project.id)).toContain('project-server')
   })
 
+  it('keeps cached rows as an extra page when the server reports more projects', async () => {
+    const cache = createProjectCache('dev-user')
+    const cachedSummary = makeSummary({ id: 'project-cached-page', title: 'Proyek Halaman Cache' })
+    await cache.putProject(cachedSummary)
+    await cache.putDetail(makeDetail(cachedSummary))
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/projects?page=1&page_size=100')) {
+        return Promise.resolve(
+          jsonResponse({
+            items: [makeSummary({ id: 'project-page-one', title: 'Proyek Halaman Satu' })],
+            total: 2,
+          }),
+        )
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    await flush()
+    await openHistory(host)
+
+    expect(host.textContent).toContain('Proyek Halaman Satu')
+    expect(host.textContent).toContain('Proyek Halaman Cache')
+  })
+
   it('opens a server history row by project id and caches the detail', async () => {
     const detail = makeDetail(makeSummary({ id: 'project-open', title: 'Proyek Buka' }), {
       section_drafts: { sec_1: 'Konten server terbaru' },
@@ -264,13 +293,85 @@ describe('server hydration', () => {
     })
   })
 
-  it('autosaves section drafts with the known version and reloads on conflict', async () => {
+  it('seeds persisted section versions on open so edit, reopen, and edit keeps saving', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    const initialDetail = makeDetail(makeSummary({ id: 'project-draft', title: 'Proyek Draf' }), {
-      section_drafts: { sec_1: 'Isi awal' },
+    const summary = makeSummary({ id: 'project-loop', title: 'Proyek Loop' })
+    let serverVersion = 1
+    let serverContent = 'Isi awal'
+    const patchBodies: Record<string, unknown>[] = []
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/projects?page=1')) {
+        return Promise.resolve(jsonResponse({ items: [summary], total: 1 }))
+      }
+      if (url.endsWith('/projects/project-loop')) {
+        return Promise.resolve(
+          jsonResponse(
+            makeDetail(summary, {
+              section_drafts: { sec_1: serverContent },
+              section_versions: { sec_1: serverVersion },
+            }),
+          ),
+        )
+      }
+      if (url.includes('/projects/project-loop/sections/sec_1') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { content: string; version: number }
+        patchBodies.push(body)
+        serverVersion += 1
+        serverContent = body.content
+        return Promise.resolve(
+          jsonResponse({ section_id: 'sec_1', content: body.content, version: serverVersion }),
+        )
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }))
     })
-    const reloadedDetail = makeDetail(makeSummary({ id: 'project-draft', title: 'Proyek Draf' }), {
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    await flush()
+    await openHistory(host)
+    await openProjectRow(host, 'Proyek Loop')
+    await flush()
+
+    act(() => {
+      setInputValue(
+        host.querySelector('textarea.normal-editor') as HTMLTextAreaElement,
+        'Edit pertama',
+      )
+    })
+    await advance(700)
+
+    expect(patchBodies[0]).toEqual({ content: 'Edit pertama', version: 1 })
+
+    await openHistory(host)
+    await openProjectRow(host, 'Proyek Loop')
+    await flush()
+
+    expect((host.querySelector('textarea.normal-editor') as HTMLTextAreaElement).value).toBe(
+      'Edit pertama',
+    )
+
+    act(() => {
+      setInputValue(
+        host.querySelector('textarea.normal-editor') as HTMLTextAreaElement,
+        'Edit kedua',
+      )
+    })
+    await advance(700)
+
+    expect(patchBodies[1]).toEqual({ content: 'Edit kedua', version: 2 })
+  })
+
+  it('keeps typed text and retries once with the latest version on conflict', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const summary = makeSummary({ id: 'project-conflict', title: 'Proyek Konflik' })
+    const initialDetail = makeDetail(summary, {
+      section_drafts: { sec_1: 'Isi awal' },
+      section_versions: { sec_1: 1 },
+    })
+    const latestDetail = makeDetail(summary, {
       section_drafts: { sec_1: 'Isi dari server lain' },
+      section_versions: { sec_1: 2 },
     })
 
     const patchBodies: Record<string, unknown>[] = []
@@ -279,25 +380,98 @@ describe('server hydration', () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.includes('/projects?page=1')) {
-        return Promise.resolve(
-          jsonResponse({
-            items: [makeSummary({ id: 'project-draft', title: 'Proyek Draf' })],
-            total: 1,
-          }),
-        )
+        return Promise.resolve(jsonResponse({ items: [summary], total: 1 }))
       }
-      if (url.endsWith('/projects/project-draft')) {
+      if (url.endsWith('/projects/project-conflict')) {
         detailCalls += 1
-        return Promise.resolve(jsonResponse(detailCalls === 1 ? initialDetail : reloadedDetail))
+        return Promise.resolve(jsonResponse(detailCalls === 1 ? initialDetail : latestDetail))
       }
-      if (url.includes('/projects/project-draft/sections/sec_1') && init?.method === 'PATCH') {
+      if (url.includes('/projects/project-conflict/sections/sec_1') && init?.method === 'PATCH') {
         patchCalls += 1
-        patchBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>
+        patchBodies.push(body)
         if (patchCalls === 1) {
           return Promise.resolve(
-            jsonResponse({ section_id: 'sec_1', content: 'Draf baru', version: 1 }),
+            jsonResponse({ error_code: 'CONFLICT', message: 'Versi draf sudah berubah.' }, 409),
           )
         }
+        return Promise.resolve(
+          jsonResponse({ section_id: 'sec_1', content: body.content, version: 3 }),
+        )
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    await flush()
+    await openHistory(host)
+    await openProjectRow(host, 'Proyek Konflik')
+    await flush()
+
+    act(() => {
+      setInputValue(
+        host.querySelector('textarea.normal-editor') as HTMLTextAreaElement,
+        'Teks pengguna',
+      )
+    })
+    await advance(700)
+
+    expect(patchBodies).toEqual([
+      { content: 'Teks pengguna', version: 1 },
+      { content: 'Teks pengguna', version: 2 },
+    ])
+    expect((host.querySelector('textarea.normal-editor') as HTMLTextAreaElement).value).toBe(
+      'Teks pengguna',
+    )
+    expect(detailCalls).toBe(2)
+    expect(host.querySelector('.toast')?.textContent ?? '').not.toContain(
+      'Draf sudah diperbarui di server.',
+    )
+
+    act(() => {
+      setInputValue(
+        host.querySelector('textarea.normal-editor') as HTMLTextAreaElement,
+        'Teks lanjutan',
+      )
+    })
+    await advance(700)
+
+    expect(patchBodies[2]).toEqual({ content: 'Teks lanjutan', version: 3 })
+  })
+
+  it('keeps typed text and shows a safe notice when the conflict retry also fails', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const summary = makeSummary({ id: 'project-still-conflict', title: 'Proyek Tetap Konflik' })
+    const latestDetail = makeDetail(summary, {
+      section_drafts: { sec_1: 'Isi dari server lain' },
+      section_versions: { sec_1: 2 },
+    })
+    const patchBodies: Record<string, unknown>[] = []
+    let detailCalls = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/projects?page=1')) {
+        return Promise.resolve(jsonResponse({ items: [summary], total: 1 }))
+      }
+      if (url.endsWith('/projects/project-still-conflict')) {
+        detailCalls += 1
+        return Promise.resolve(
+          jsonResponse(
+            detailCalls === 1
+              ? makeDetail(summary, {
+                  section_drafts: { sec_1: 'Isi awal' },
+                  section_versions: { sec_1: 1 },
+                })
+              : latestDetail,
+          ),
+        )
+      }
+      if (
+        url.includes('/projects/project-still-conflict/sections/sec_1') &&
+        init?.method === 'PATCH'
+      ) {
+        patchBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
         return Promise.resolve(
           jsonResponse({ error_code: 'CONFLICT', message: 'Versi draf sudah berubah.' }, 409),
         )
@@ -309,33 +483,160 @@ describe('server hydration', () => {
     const host = mount(<App />)
     await flush()
     await openHistory(host)
-    await openProjectRow(host, 'Proyek Draf')
+    await openProjectRow(host, 'Proyek Tetap Konflik')
     await flush()
 
     act(() => {
       setInputValue(
         host.querySelector('textarea.normal-editor') as HTMLTextAreaElement,
-        'Draf baru',
+        'Teks yang harus dipertahankan',
       )
     })
     await advance(700)
 
-    expect(patchBodies[0]).toEqual({ content: 'Draf baru', version: 0 })
+    expect(patchBodies).toEqual([
+      { content: 'Teks yang harus dipertahankan', version: 1 },
+      { content: 'Teks yang harus dipertahankan', version: 2 },
+    ])
+    expect((host.querySelector('textarea.normal-editor') as HTMLTextAreaElement).value).toBe(
+      'Teks yang harus dipertahankan',
+    )
+    expect(host.querySelector('.toast')?.textContent).toContain('Draf sudah diperbarui di server.')
+    expect(host.querySelector('.toast')?.textContent).toContain('tetap tersimpan di editor')
+  })
 
+  it('keeps pending saves scoped to their own project when switching within the debounce window', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const summaryA = makeSummary({ id: 'project-a', title: 'Proyek A' })
+    const summaryB = makeSummary({ id: 'project-b', title: 'Proyek B' })
+    const slowPatchA = deferred<Response>()
+    let versionB = 5
+    let contentA = 'Awal A'
+    let contentB = 'Awal B'
+    const patchCalls: Array<{
+      projectId: string
+      body: { content: string; version: number }
+    }> = []
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/projects?page=1')) {
+        return Promise.resolve(jsonResponse({ items: [summaryA, summaryB], total: 2 }))
+      }
+      if (url.endsWith('/projects/project-a')) {
+        return Promise.resolve(
+          jsonResponse(
+            makeDetail(summaryA, {
+              section_drafts: { sec_1: contentA },
+              section_versions: { sec_1: 1 },
+            }),
+          ),
+        )
+      }
+      if (url.endsWith('/projects/project-b')) {
+        return Promise.resolve(
+          jsonResponse(
+            makeDetail(summaryB, {
+              section_drafts: { sec_1: contentB },
+              section_versions: { sec_1: versionB },
+            }),
+          ),
+        )
+      }
+      if (url.includes('/projects/project-a/sections/sec_1') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { content: string; version: number }
+        patchCalls.push({ projectId: 'project-a', body })
+        contentA = body.content
+        return slowPatchA.promise
+      }
+      if (url.includes('/projects/project-b/sections/sec_1') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body)) as { content: string; version: number }
+        patchCalls.push({ projectId: 'project-b', body })
+        versionB += 1
+        contentB = body.content
+        return Promise.resolve(
+          jsonResponse({ section_id: 'sec_1', content: body.content, version: versionB }),
+        )
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    await flush()
+    await openHistory(host)
+    await openProjectRow(host, 'Proyek A')
+    await flush()
+
+    act(() => {
+      setInputValue(host.querySelector('textarea.normal-editor') as HTMLTextAreaElement, 'Edit A')
+    })
+
+    await openHistory(host)
+    await openProjectRow(host, 'Proyek B')
+    await flush()
+
+    act(() => {
+      setInputValue(host.querySelector('textarea.normal-editor') as HTMLTextAreaElement, 'Edit B')
+    })
+    await advance(700)
+
+    expect(patchCalls).toHaveLength(2)
+    expect(patchCalls.find((call) => call.projectId === 'project-a')?.body).toEqual({
+      content: 'Edit A',
+      version: 1,
+    })
+    expect(patchCalls.find((call) => call.projectId === 'project-b')?.body).toEqual({
+      content: 'Edit B',
+      version: 5,
+    })
+
+    slowPatchA.resolve(jsonResponse({ section_id: 'sec_1', content: 'Edit A', version: 2 }))
+    await flush()
+
+    const nextVersionB = versionB
     act(() => {
       setInputValue(
         host.querySelector('textarea.normal-editor') as HTMLTextAreaElement,
-        'Draf kedua',
+        'Edit B kedua',
       )
     })
     await advance(700)
 
-    expect(patchBodies[1]).toEqual({ content: 'Draf kedua', version: 1 })
-    expect(host.querySelector('.toast')?.textContent).toContain('Draf sudah diperbarui di server.')
-    expect((host.querySelector('textarea.normal-editor') as HTMLTextAreaElement).value).toBe(
-      'Isi dari server lain',
-    )
-    expect(detailCalls).toBe(2)
+    const bCalls = patchCalls.filter((call) => call.projectId === 'project-b')
+    expect(bCalls[1]?.body).toEqual({ content: 'Edit B kedua', version: nextVersionB })
+  })
+
+  it('ignores repeated history row clicks while a project detail is loading', async () => {
+    const summary = makeSummary({ id: 'project-click', title: 'Proyek Klik' })
+    const detailDeferred = deferred<Response>()
+    let detailCalls = 0
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/projects?page=1')) {
+        return Promise.resolve(jsonResponse({ items: [summary], total: 1 }))
+      }
+      if (url.endsWith('/projects/project-click')) {
+        detailCalls += 1
+        return detailDeferred.promise
+      }
+      return Promise.resolve(new Response('{}', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const host = mount(<App />)
+    await flush()
+    await openHistory(host)
+
+    await openProjectRow(host, 'Proyek Klik')
+    await openProjectRow(host, 'Proyek Klik')
+
+    expect(detailCalls).toBe(1)
+
+    detailDeferred.resolve(jsonResponse(makeDetail(summary)))
+    await flush()
+
+    expect(host.querySelector('.workspace-page')).not.toBeNull()
   })
 
   it('clears the signed-in user cache when Clerk reports sign-out', async () => {

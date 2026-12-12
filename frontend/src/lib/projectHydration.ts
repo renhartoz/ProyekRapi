@@ -105,6 +105,7 @@ export function buildHistoryItem(
     result: detail ? detail.result : createPlaceholderResult(summary),
     downloadUrls: null,
     sectionDrafts,
+    sectionVersions: detail ? { ...detail.section_versions } : undefined,
     readmeDraft: detail?.readme_draft,
     textNotes: '',
     allowedFolders: '',
@@ -115,10 +116,20 @@ export function buildHistoryItem(
 export function mergeServerHistory(
   current: HistoryItem[],
   serverItems: HistoryItem[],
+  options: { keepCachedPage?: boolean } = {},
 ): HistoryItem[] {
   const serverKeys = new Set(serverItems.map((item) => item.projectId ?? item.id))
   const localOnly = current.filter(
     (item) => (item.origin ?? 'local') === 'local' && !serverKeys.has(item.projectId ?? item.id),
   )
-  return [...serverItems, ...localOnly]
+  if (!options.keepCachedPage) return [...serverItems, ...localOnly]
+
+  const seen = new Set([...serverItems, ...localOnly].map((item) => item.projectId ?? item.id))
+  const cachedPage = current.filter((item) => {
+    const key = item.projectId ?? item.id
+    if ((item.origin ?? 'server') !== 'server' || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return [...serverItems, ...cachedPage, ...localOnly]
 }

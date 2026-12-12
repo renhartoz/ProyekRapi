@@ -111,6 +111,7 @@ function toDetail(record: ProjectDetail): ProjectDetail {
       },
     },
     section_drafts: { ...record.section_drafts },
+    section_versions: { ...(record.section_versions ?? {}) },
     readme_draft: record.readme_draft,
     metrics: record.metrics ? { ...record.metrics } : null,
   }
@@ -210,7 +211,13 @@ export function createProjectCache(userId: string): ProjectCache {
         const merged: ProjectDetail = {
           ...toDetail(existing),
           section_drafts: { ...existing.section_drafts, ...sectionDrafts },
+          section_versions: { ...(existing.section_versions ?? {}) },
           readme_draft: readmeDraft ?? existing.readme_draft,
+        }
+        if (version !== undefined) {
+          for (const sectionId of Object.keys(sectionDrafts)) {
+            merged.section_versions[sectionId] = version
+          }
         }
         await store.put(buildDetailRecord(merged, version ?? existing.draft_version))
         await transaction.done

@@ -80,6 +80,8 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
 
 * **Method & URL:** `GET /api/v1/projects?page=1&page_size=20`
 
+`page_size` menerima nilai `1`–`100`. Klien riwayat saat ini meminta halaman pertama dengan `page_size=100` agar sebagian besar proyek tetap terlihat; pemuatan bertahap (load-more) untuk proyek ke-101 dan seterusnya baru direncanakan pada Phase 3. Baris cache yang tidak muncul pada halaman pertama tetap dipertahankan sebagai halaman tambahan selama `total` server lebih besar dari jumlah item yang dikembalikan.
+
 ```
 {
   "items": [
@@ -125,10 +127,13 @@ Alur async: klien membuat proyek (`202 Accepted`), memantau job, lalu mengambil 
     }
   },
   "section_drafts": { "sec_1": "Draf bagian" },
+  "section_versions": { "sec_1": 2 },
   "readme_draft": "# ProyekRapi AI",
   "metrics": { "duration_ms": 9000 }
 }
 ```
+
+`section_versions` berisi versi draf yang sedang tersimpan di server untuk setiap `section_id`. Klien wajib menyemainya saat membuka proyek (atau dari cache detail) dan memakai versi tersebut pada setiap `PATCH` draf, lalu memperbaruinya dari respons simpan. Bila server membalas `409`, klien mengambil detail terbaru untuk membaca versi baru, memperbarui versi bagian yang konflik saja, lalu mencoba menyimpan sekali lagi tanpa membuang teks yang sedang diketik pengguna. Bila percobaan kedua tetap konflik, tampilkan pemberitahuan aman dan pertahankan teks editor.
 
 #### D. Simpan Draf Bagian
 

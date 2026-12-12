@@ -578,6 +578,7 @@ describe('projectApi async flow', () => {
             summary,
             result: createValidProjectResponse(),
             section_drafts: { sec_1: 'Draf' },
+            section_versions: { sec_1: 2 },
             readme_draft: '# README',
             metrics: null,
           }),
@@ -592,12 +593,13 @@ describe('projectApi async flow', () => {
     expect(detail.summary).toEqual(summary)
     expect(detail.result.job_id).toBe('job_98765abc')
     expect(detail.section_drafts).toEqual({ sec_1: 'Draf' })
+    expect(detail.section_versions).toEqual({ sec_1: 2 })
     expect(detail.readme_draft).toBe('# README')
     expect(detail.metrics).toBeNull()
 
     const [listUrl] = fetchMock.mock.calls[0] as [string, RequestInit]
     const [detailUrl] = fetchMock.mock.calls[1] as [string, RequestInit]
-    expect(listUrl).toBe('http://localhost:8000/api/v1/projects?page=2')
+    expect(listUrl).toBe('http://localhost:8000/api/v1/projects?page=2&page_size=100')
     expect(detailUrl).toBe('http://localhost:8000/api/v1/projects/project-1')
   })
 

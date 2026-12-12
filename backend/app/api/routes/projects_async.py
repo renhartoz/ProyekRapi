@@ -305,6 +305,7 @@ async def get_project(
         summary=_summary(project),
         result=result,
         section_drafts={section.section_id: section.content for section in sections},
+        section_versions={section.section_id: section.version for section in sections},
         readme_draft=result.outputs.technical_readme,
         metrics=project.metrics,
     )
