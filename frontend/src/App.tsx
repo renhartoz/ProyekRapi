@@ -4,7 +4,7 @@ import { GeneratingView } from './features/generator/GeneratingView'
 import { OverviewView } from './features/overview/OverviewView'
 import { PortalViews } from './features/portal/PortalViews'
 import { WorkspaceView } from './features/workspace/WorkspaceView'
-import { useSessionUserId } from './lib/authSession'
+import { useAuthProfile, useSessionUserId } from './lib/authSession'
 import { convertRecordingToWav, validateAudioFile } from './lib/audio'
 import {
   deriveProjectTitle,
@@ -239,10 +239,14 @@ function App() {
   const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null)
   const [subscriptionsEnabled, setSubscriptionsEnabled] = useState(false)
   const [isBillingBusy, setIsBillingBusy] = useState(false)
-  const [profileName, setProfileName] = useState('Pengguna ProyekRapi')
-  const [profileEmail, setProfileEmail] = useState('pengguna@email.com')
+  const authProfile = useAuthProfile()
+  const [profileNameDraft, setProfileNameDraft] = useState<string | null>(null)
+  const [profileEmailDraft, setProfileEmailDraft] = useState<string | null>(null)
+  const [profileImageOverride, setProfileImageOverride] = useState<string | null>(null)
   const [profileRole, setProfileRole] = useState('')
-  const [profileImageUrl, setProfileImageUrl] = useState('')
+  const profileName = profileNameDraft ?? authProfile.name
+  const profileEmail = profileEmailDraft ?? authProfile.email
+  const profileImageUrl = profileImageOverride ?? authProfile.imageUrl
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [notifications, setNotifications] = useState<AppNotification[]>([])
 
@@ -536,15 +540,16 @@ function App() {
     const nextImageUrl = URL.createObjectURL(file)
     if (profileImageUrlRef.current) URL.revokeObjectURL(profileImageUrlRef.current)
     profileImageUrlRef.current = nextImageUrl
-    setProfileImageUrl(nextImageUrl)
+    setProfileImageOverride(nextImageUrl)
     setNotice('Foto profil diperbarui selama sesi prototype ini.')
   }
 
   const handleProfileImageError = () => {
-    if (!profileImageUrlRef.current) return
-    URL.revokeObjectURL(profileImageUrlRef.current)
-    profileImageUrlRef.current = ''
-    setProfileImageUrl('')
+    if (profileImageUrlRef.current) {
+      URL.revokeObjectURL(profileImageUrlRef.current)
+      profileImageUrlRef.current = ''
+    }
+    setProfileImageOverride('')
     setNotice('Foto profil gagal dimuat. Pilih berkas gambar lain.')
   }
 
@@ -1357,8 +1362,8 @@ function App() {
       onOpenNotification={openNotification}
       onMarkAllNotificationsRead={markAllNotificationsRead}
       onOpenHistoryItem={openHistoryItem}
-      onProfileNameChange={setProfileName}
-      onProfileEmailChange={setProfileEmail}
+      onProfileNameChange={setProfileNameDraft}
+      onProfileEmailChange={setProfileEmailDraft}
       onProfileRoleChange={setProfileRole}
       onProfileImageChange={handleProfileImageChange}
       onProfileImageError={handleProfileImageError}

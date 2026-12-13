@@ -23,6 +23,7 @@ vi.mock('@clerk/react', () => ({
     getToken: () => Promise.resolve('clerk-token'),
   }),
   useClerk: () => ({ signOut: () => Promise.resolve() }),
+  useUser: () => ({ isLoaded: true, isSignedIn: clerkMock.state.isSignedIn, user: null }),
   SignIn: () => null,
   SignUp: () => null,
 }))

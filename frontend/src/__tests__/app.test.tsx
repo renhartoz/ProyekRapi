@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
+import { AuthProfileContext } from '../lib/authSession'
 import type { ProjectResult, TemplateType } from '../types'
 
 function createSampleProjectResult(overrides: Partial<ProjectResult> = {}): ProjectResult {
@@ -173,6 +174,25 @@ describe('App boot', () => {
     expect(host.querySelector('h1')?.textContent).toBe('Halo, Pengguna')
     expect(host.querySelector('[aria-current="page"]')?.textContent).toContain('Ringkasan')
     expect(host.textContent).toContain('Lihat contoh ruang kerja')
+  })
+
+  it('hydrates profile fields from the signed-in auth profile', () => {
+    const host = mount(
+      <AuthProfileContext.Provider
+        value={{ name: 'Budi Santoso', email: 'budi@example.com', imageUrl: '' }}
+      >
+        <App />
+      </AuthProfileContext.Provider>,
+    )
+
+    act(() => {
+      findSidebarItem(host, 'Profil').click()
+    })
+
+    expect((host.querySelector('#profile-name') as HTMLInputElement).value).toBe('Budi Santoso')
+    expect((host.querySelector('#profile-email') as HTMLInputElement).value).toBe(
+      'budi@example.com',
+    )
   })
 })
 

@@ -1,7 +1,14 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import { ClerkProvider, useAuth, useClerk } from '@clerk/react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { ClerkProvider, useAuth, useClerk, useUser } from '@clerk/react'
 import { getAuthToken, setClerkTokenProvider } from '../../lib/auth'
-import { AuthSessionContext, DEFAULT_SESSION_USER_ID, SignOutContext } from '../../lib/authSession'
+import { resolveClerkProfile } from '../../lib/clerkProfile'
+import {
+  AuthProfileContext,
+  AuthSessionContext,
+  DEFAULT_AUTH_PROFILE,
+  DEFAULT_SESSION_USER_ID,
+  SignOutContext,
+} from '../../lib/authSession'
 import { createProjectCache } from '../../lib/projectCache'
 import { configureAuth } from '../../services/projectApi'
 import { SignInView } from './SignInView'
@@ -17,7 +24,9 @@ export function DevAuthGate({ children }: { children: ReactNode }) {
   return (
     <SignOutContext.Provider value={() => {}}>
       <AuthSessionContext.Provider value={DEFAULT_SESSION_USER_ID}>
-        {children}
+        <AuthProfileContext.Provider value={DEFAULT_AUTH_PROFILE}>
+          {children}
+        </AuthProfileContext.Provider>
       </AuthSessionContext.Provider>
     </SignOutContext.Provider>
   )
@@ -80,9 +89,11 @@ export function ClerkAuthGate({
 
 function ClerkAuthBridge({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn, getToken, userId } = useAuth()
+  const { user } = useUser()
   const clerk = useClerk()
   const previousUserIdRef = useRef<string | null>(null)
   const sessionUserId = userId?.trim() ? userId : DEFAULT_SESSION_USER_ID
+  const authProfile = useMemo(() => resolveClerkProfile(user), [user])
 
   useEffect(() => {
     setClerkTokenProvider(async () => (await getToken()) ?? null)
@@ -117,7 +128,9 @@ function ClerkAuthBridge({ children }: { children: ReactNode }) {
 
   return (
     <SignOutContext.Provider value={handleSignOut}>
-      <AuthSessionContext.Provider value={sessionUserId}>{children}</AuthSessionContext.Provider>
+      <AuthSessionContext.Provider value={sessionUserId}>
+        <AuthProfileContext.Provider value={authProfile}>{children}</AuthProfileContext.Provider>
+      </AuthSessionContext.Provider>
     </SignOutContext.Provider>
   )
 }
