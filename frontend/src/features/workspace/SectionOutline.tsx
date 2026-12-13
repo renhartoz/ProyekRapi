@@ -1,16 +1,28 @@
-import { Check, CircleAlert, Info } from 'lucide-react'
+import { Check, CircleAlert, Info, ShieldCheck } from 'lucide-react'
+import { Button } from '../../components/ui/button'
 import { cn } from '@/lib/utils'
 import { isSectionNeedsInputResolved, stripSectionPrefix } from '../../lib/projectHelpers'
-import type { BusinessSection } from '../../types'
+import type { BusinessSection, SectionAudit } from '../../types'
 
 export interface SectionOutlineProps {
   sections: BusinessSection[]
   activeSection: string
   sectionDrafts: Record<string, string>
+  sectionAudits: Record<string, SectionAudit>
+  isAuditing: boolean
+  isApiMode: boolean
   onSectionSelect: (sectionId: string) => void
+  onAuditAll: () => void
 }
 
-function resolveStatusLabel(section: BusinessSection, draft: string): string {
+function resolveStatusLabel(
+  section: BusinessSection,
+  draft: string,
+  audit: SectionAudit | undefined,
+): string {
+  if (audit?.fresh && audit.status === 'PASSED') return `Lulus audit · ${Math.round(audit.score)}%`
+  if (audit?.fresh && audit.status === 'FAILED') return 'Perlu perbaikan'
+  if (audit) return 'Audit kedaluwarsa'
   if (section.mode === 'AUTOMATE') return 'Terverifikasi otomatis'
   if (section.mode === 'AUGMENT') return 'Perlu tinjauan'
   return isSectionNeedsInputResolved(section, draft) ? 'Dilengkapi manual' : 'Menunggu klarifikasi'
@@ -20,28 +32,50 @@ export function SectionOutline({
   sections,
   activeSection,
   sectionDrafts,
+  sectionAudits,
+  isAuditing,
+  isApiMode,
   onSectionSelect,
+  onAuditAll,
 }: SectionOutlineProps) {
   return (
     <nav
       className="section-nav flex h-full min-h-0 min-w-0 flex-col gap-2 overflow-y-auto overflow-x-hidden p-3"
       aria-label="Bagian dokumen"
     >
+      <Button
+        className="audit-all-button w-full"
+        variant="outline"
+        size="sm"
+        type="button"
+        onClick={onAuditAll}
+        disabled={isAuditing || !isApiMode}
+      >
+        <ShieldCheck aria-hidden="true" />
+        {isAuditing ? 'Memeriksa semua...' : 'Periksa semua'}
+      </Button>
       {sections.map((section, index) => {
         const draft = sectionDrafts[section.section_id] ?? section.content
+        const audit = sectionAudits[section.section_id]
         const isResolved = isSectionNeedsInputResolved(section, draft)
         const isActive = section.section_id === activeSection
         const statusIconClass = cn(
           'size-4 shrink-0',
           isActive
             ? 'text-primary-foreground'
-            : section.mode === 'AUTOMATE'
+            : audit?.fresh && audit.status === 'PASSED'
               ? 'text-success'
-              : section.mode === 'AUGMENT'
-                ? 'text-warning'
-                : isResolved
-                  ? 'text-success'
-                  : 'text-destructive',
+              : audit?.fresh && audit.status === 'FAILED'
+                ? 'text-destructive'
+                : audit
+                  ? 'text-warning'
+                  : section.mode === 'AUTOMATE'
+                    ? 'text-success'
+                    : section.mode === 'AUGMENT'
+                      ? 'text-warning'
+                      : isResolved
+                        ? 'text-success'
+                        : 'text-destructive',
         )
         return (
           <button
@@ -72,10 +106,16 @@ export function SectionOutline({
                   isActive ? 'text-primary-foreground/80' : 'text-muted-foreground',
                 )}
               >
-                {resolveStatusLabel(section, draft)}
+                {resolveStatusLabel(section, draft, audit)}
               </small>
             </span>
-            {section.mode === 'AUTOMATE' ? (
+            {audit?.fresh && audit.status === 'PASSED' ? (
+              <Check className={statusIconClass} aria-hidden="true" />
+            ) : audit?.fresh && audit.status === 'FAILED' ? (
+              <CircleAlert className={statusIconClass} aria-hidden="true" />
+            ) : audit ? (
+              <Info className={statusIconClass} aria-hidden="true" />
+            ) : section.mode === 'AUTOMATE' ? (
               <Check className={statusIconClass} aria-hidden="true" />
             ) : section.mode === 'AUGMENT' ? (
               <Info className={statusIconClass} aria-hidden="true" />

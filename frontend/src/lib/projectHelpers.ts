@@ -208,6 +208,26 @@ export function buildClarificationNotes(
   return trimmedBase ? `${trimmedBase}\n\n${entry}` : entry
 }
 
+const CLARIFICATION_HEADING = '### Klarifikasi'
+
+export function appendClarificationBlock(draft: string, clarification: string): string {
+  const text = clarification.trim()
+  if (!text) return draft
+
+  const trimmed = draft.trimEnd()
+  const index = trimmed.lastIndexOf(CLARIFICATION_HEADING)
+  if (index !== -1) {
+    const after = trimmed.slice(index + CLARIFICATION_HEADING.length)
+    const hasLaterHeading = /(^|\n)#{1,6}\s/.test(after)
+    if (!hasLaterHeading) {
+      return `${trimmed}\n\n${text}`
+    }
+  }
+
+  if (!trimmed) return `${CLARIFICATION_HEADING}\n\n${text}`
+  return `${trimmed}\n\n${CLARIFICATION_HEADING}\n\n${text}`
+}
+
 export function isSectionNeedsInputResolved(section: BusinessSection, draft: string): boolean {
   if (section.mode !== 'NEEDS_INPUT') return true
 

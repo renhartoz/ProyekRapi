@@ -15,9 +15,8 @@ import { MarkdownPreview } from '../../components/MarkdownPreview'
 import { Alert, AlertDescription } from '../../components/ui/alert'
 import { Button } from '../../components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
-import { isSectionNeedsInputResolved } from '../../lib/projectHelpers'
 import { cn } from '@/lib/utils'
-import type { AutonomyMode, BusinessSection, DocumentTab } from '../../types'
+import type { AutonomyMode, BusinessSection, DocumentTab, SectionAudit } from '../../types'
 
 export interface DocumentEditorProps {
   sections: BusinessSection[]
@@ -29,28 +28,43 @@ export interface DocumentEditorProps {
   isExporting: boolean
   isSubmittingClarification: boolean
   isMockApi: boolean
-  isApiMode: boolean
+  isAuditing: boolean
+  sectionAudits: Record<string, SectionAudit>
   onTabChange: (tab: DocumentTab) => void
   onSectionSelect: (sectionId: string) => void
   onSectionDraftChange: (sectionId: string, value: string) => void
   onClarificationDraftChange: (sectionId: string, value: string) => void
   onReadmeChange: (value: string) => void
-  onRegenerateWithClarification: (sectionId: string, clarification: string) => void
+  onAuditSection: (sectionId: string) => void
+  onQuickFix: (sectionId: string, clarification: string) => void
 }
 
-function resolveModeBadgeText(section: BusinessSection, resolved: boolean): string {
+function resolveModeBadgeText(section: BusinessSection, audit: SectionAudit | undefined): string {
+  if (audit?.fresh) {
+    const label = audit.status === 'PASSED' ? 'Lulus audit' : 'Perlu perbaikan'
+    return `${Math.round(audit.score)}% · ${label}`
+  }
+  if (audit) {
+    return `${Math.round(audit.score)}% · Audit kedaluwarsa`
+  }
   if (section.mode === 'AUTOMATE') {
     return `${section.confidence_score}% · AUTOMATE · Terverifikasi otomatis`
   }
-  if (section.mode === 'NEEDS_INPUT' && resolved) {
-    return `${section.confidence_score}% · Dilengkapi manual`
+  if (section.mode === 'NEEDS_INPUT') {
+    return `${section.confidence_score}% · Menunggu audit`
   }
   return `${section.confidence_score}% · ${section.mode}`
 }
 
-function ModeBadgeIcon({ mode, resolved }: { mode: AutonomyMode; resolved: boolean }) {
+function ModeBadgeIcon({ mode, audit }: { mode: AutonomyMode; audit: SectionAudit | undefined }) {
+  if (audit?.fresh && audit.status === 'PASSED') {
+    return <ShieldCheck size={14} aria-hidden="true" />
+  }
+  if (audit?.fresh && audit.status === 'FAILED') {
+    return <CircleAlert size={14} aria-hidden="true" />
+  }
+  if (audit) return <Info size={14} aria-hidden="true" />
   if (mode === 'AUTOMATE') return <ShieldCheck size={14} aria-hidden="true" />
-  if (mode === 'NEEDS_INPUT' && resolved) return <Check size={14} aria-hidden="true" />
   if (mode === 'AUGMENT') return <Info size={14} aria-hidden="true" />
   return <CircleAlert size={14} aria-hidden="true" />
 }
@@ -65,13 +79,15 @@ export function DocumentEditor({
   isExporting,
   isSubmittingClarification,
   isMockApi,
-  isApiMode,
+  isAuditing,
+  sectionAudits,
   onTabChange,
   onSectionSelect,
   onSectionDraftChange,
   onClarificationDraftChange,
   onReadmeChange,
-  onRegenerateWithClarification,
+  onAuditSection,
+  onQuickFix,
 }: DocumentEditorProps) {
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit')
   const currentSection =
@@ -86,10 +102,9 @@ export function DocumentEditor({
   const currentClarification = currentSection
     ? (clarificationDrafts[currentSection.section_id] ?? '')
     : ''
-  const needsInputResolved = currentSection
-    ? isSectionNeedsInputResolved(currentSection, currentDraft)
-    : true
-  const showClarification = currentSection?.mode === 'NEEDS_INPUT' && !needsInputResolved
+  const currentAudit = currentSection ? sectionAudits[currentSection.section_id] : undefined
+  const auditPassed = Boolean(currentAudit?.fresh && currentAudit.status === 'PASSED')
+  const showClarification = currentSection?.mode === 'NEEDS_INPUT' && !auditPassed
 
   return (
     <Tabs
@@ -135,6 +150,17 @@ export function DocumentEditor({
               Pratinjau
             </Button>
           </div>
+          <Button
+            className="audit-section-button"
+            variant="outline"
+            size="sm"
+            type="button"
+            onClick={() => currentSection && onAuditSection(currentSection.section_id)}
+            disabled={!currentSection || isAuditing || isExporting}
+          >
+            <ShieldCheck aria-hidden="true" />
+            {isAuditing ? 'Memeriksa...' : 'Periksa bagian'}
+          </Button>
           <span className="autosave flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Check size={13} aria-hidden="true" />
             <span className="sr-only sm:not-sr-only">Tersimpan otomatis</span>
@@ -195,22 +221,65 @@ export function DocumentEditor({
                 <span
                   className={cn(
                     'score-badge inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-semibold',
-                    currentSection.mode === 'AUTOMATE'
-                      ? 'automate border-success/30 bg-success-muted text-success-muted-foreground'
-                      : currentSection.mode === 'AUGMENT'
-                        ? 'augment border-warning/30 bg-warning-muted text-warning-muted-foreground'
-                        : needsInputResolved
-                          ? 'needs-input-resolved border-success/30 bg-success-muted text-success-muted-foreground'
-                          : 'needs-input border-destructive/30 bg-destructive-muted text-destructive-muted-foreground',
+                    currentAudit?.fresh && currentAudit.status === 'PASSED'
+                      ? 'needs-input-resolved border-success/30 bg-success-muted text-success-muted-foreground'
+                      : currentAudit?.fresh && currentAudit.status === 'FAILED'
+                        ? 'needs-input border-destructive/30 bg-destructive-muted text-destructive-muted-foreground'
+                        : currentSection.mode === 'AUTOMATE'
+                          ? 'automate border-success/30 bg-success-muted text-success-muted-foreground'
+                          : currentSection.mode === 'AUGMENT'
+                            ? 'augment border-warning/30 bg-warning-muted text-warning-muted-foreground'
+                            : 'needs-input border-destructive/30 bg-destructive-muted text-destructive-muted-foreground',
                   )}
                 >
-                  <ModeBadgeIcon mode={currentSection.mode} resolved={needsInputResolved} />
-                  {resolveModeBadgeText(currentSection, needsInputResolved)}
+                  <ModeBadgeIcon mode={currentSection.mode} audit={currentAudit} />
+                  {resolveModeBadgeText(currentSection, currentAudit)}
                 </span>
               </div>
             </div>
 
-            {currentSection.mode === 'AUGMENT' && (
+            {currentAudit?.fresh && currentAudit.status === 'FAILED' && (
+              <div className="audit-findings flex flex-col gap-2 rounded-md border border-destructive/40 bg-destructive-muted/40 p-3 text-sm">
+                <div className="flex items-center gap-2">
+                  <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+                  <strong className="font-semibold">Audit belum lulus</strong>
+                </div>
+                <ul className="ml-5 list-disc space-y-1 text-muted-foreground">
+                  {currentAudit.findings.map((finding) => (
+                    <li key={`${finding.code}-${finding.message}`} data-severity={finding.severity}>
+                      {finding.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {currentAudit?.fresh && currentAudit.status === 'PASSED' && (
+              <div className="audit-passed flex items-start gap-2.5 rounded-md border border-border border-l-2 border-l-success bg-success-muted/40 p-3 text-sm">
+                <ShieldCheck className="size-4 shrink-0 text-success" aria-hidden="true" />
+                <div className="min-w-0">
+                  <strong className="font-semibold">Bagian lulus audit</strong>
+                  <p className="mt-0.5 text-muted-foreground">
+                    {currentAudit.review_note || 'Tidak ada temuan yang menghalangi ekspor.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {currentAudit && !currentAudit.fresh && (
+              <div className="audit-stale flex items-start gap-2.5 rounded-md border border-border border-l-2 border-l-warning bg-warning-muted/40 p-3 text-sm">
+                <Info className="size-4 shrink-0 text-warning" aria-hidden="true" />
+                <div className="min-w-0">
+                  <strong className="font-semibold">Audit kedaluwarsa</strong>
+                  <p className="mt-0.5 text-muted-foreground">
+                    Draf berubah setelah audit terakhir. Jalankan “Periksa bagian” lagi sebelum
+                    ekspor.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {currentSection.mode === 'AUGMENT' && !currentAudit && (
               <div className="review-banner flex items-start gap-2.5 rounded-md border border-border border-l-2 border-l-warning bg-warning-muted/40 p-3 text-sm">
                 <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
                 <div className="min-w-0">
@@ -224,7 +293,7 @@ export function DocumentEditor({
 
             {currentSection.mode === 'NEEDS_INPUT' ? (
               <>
-                {showClarification ? (
+                {showClarification && (
                   <div className="clarification-banner flex items-start gap-2.5 rounded-md border border-dashed border-destructive bg-destructive-muted/40 p-3 text-sm">
                     <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
                     <div className="min-w-0">
@@ -232,17 +301,6 @@ export function DocumentEditor({
                       <p className="mt-0.5 text-muted-foreground">
                         {currentSection.review_note ||
                           'Sistem membutuhkan informasi tambahan untuk menyelesaikan bagian ini.'}
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="clarification-resolved flex items-start gap-2.5 rounded-md border border-border border-l-2 border-l-success bg-success-muted/40 p-3 text-sm">
-                    <Check className="size-4 shrink-0 text-success" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <strong className="font-semibold">Bagian sudah dilengkapi manual</strong>
-                      <p className="mt-0.5 text-muted-foreground">
-                        Klarifikasi sudah diterapkan pada draf. Anda bisa langsung mengekspor
-                        dokumen.
                       </p>
                     </div>
                   </div>
@@ -270,7 +328,7 @@ export function DocumentEditor({
                       htmlFor={`clarification-${currentSection.section_id}`}
                       className="text-sm font-semibold"
                     >
-                      Jawaban klarifikasi untuk generate ulang
+                      Jawaban klarifikasi
                     </label>
                     <textarea
                       id={`clarification-${currentSection.section_id}`}
@@ -281,45 +339,26 @@ export function DocumentEditor({
                       }
                       placeholder="Tambahkan konteks yang dibutuhkan..."
                     />
-                    {isMockApi && (
-                      <Alert>
-                        <Info className="size-4" aria-hidden="true" />
-                        <AlertDescription>
-                          Mode demo: Anda dapat menyunting draf di atas secara langsung atau
-                          aktifkan API backend untuk menyusun ulang otomatis.
-                        </AlertDescription>
-                      </Alert>
-                    )}
-                    {isApiMode && (
-                      <Alert className="clarification-async-notice">
-                        <Info className="size-4" aria-hidden="true" />
-                        <AlertDescription>
-                          Generate ulang dari klarifikasi akan tersedia sebagai pekerjaan asinkron
-                          pada fase berikutnya. Untuk saat ini, sunting draf di atas secara
-                          langsung.
-                        </AlertDescription>
-                      </Alert>
-                    )}
+                    <Alert className="clarification-quick-fix-note">
+                      <Info className="size-4" aria-hidden="true" />
+                      <AlertDescription>
+                        {isMockApi
+                          ? 'Mode demo: klarifikasi ditambahkan ke draf; audit aktif saat API backend digunakan.'
+                          : 'Klarifikasi ditambahkan ke draf lalu bagian ini langsung diaudit.'}
+                      </AlertDescription>
+                    </Alert>
                     <Button
                       className="clarification-submit self-start"
                       type="button"
-                      onClick={() =>
-                        onRegenerateWithClarification(
-                          currentSection.section_id,
-                          currentClarification,
-                        )
-                      }
+                      onClick={() => onQuickFix(currentSection.section_id, currentClarification)}
                       disabled={
                         isExporting ||
                         isSubmittingClarification ||
-                        !currentClarification.trim() ||
-                        isMockApi ||
-                        isApiMode
+                        isAuditing ||
+                        !currentClarification.trim()
                       }
                     >
-                      {isSubmittingClarification
-                        ? 'Mengirim & menyusun ulang...'
-                        : 'Kirim klarifikasi & generate ulang'}
+                      {isSubmittingClarification ? 'Menerapkan...' : 'Terapkan klarifikasi'}
                     </Button>
                   </div>
                 )}

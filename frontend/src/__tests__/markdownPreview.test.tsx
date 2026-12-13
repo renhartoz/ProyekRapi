@@ -152,13 +152,15 @@ describe('DocumentEditor preview toggle', () => {
     isExporting: false,
     isSubmittingClarification: false,
     isMockApi: false,
-    isApiMode: true,
+    isAuditing: false,
+    sectionAudits: {},
     onTabChange: () => {},
     onSectionSelect: () => {},
     onSectionDraftChange: () => {},
     onClarificationDraftChange: () => {},
     onReadmeChange: () => {},
-    onRegenerateWithClarification: () => {},
+    onAuditSection: () => {},
+    onQuickFix: () => {},
   }
 
   it('switches between editing and previewing the active section', () => {

@@ -117,9 +117,13 @@ function workspaceProps(businessMetrics: ProjectMetrics | null): WorkspaceViewPr
     onClarificationDraftChange: vi.fn(),
     onReadmeChange: vi.fn(),
     isApiMode: true,
+    isAuditing: false,
+    sectionAudits: {},
     onToggleSafeFiles: vi.fn(),
     onExport: vi.fn(),
-    onRegenerateWithClarification: vi.fn(),
+    onAuditSection: vi.fn(),
+    onAuditAll: vi.fn(),
+    onQuickFix: vi.fn(),
     onNoticeChange: vi.fn(),
   }
 }

@@ -286,6 +286,7 @@ export interface HistoryItem {
   downloadUrls?: ExportProjectResult['download_urls'] | null
   sectionDrafts?: Record<string, string>
   sectionVersions?: Record<string, number>
+  sectionAudits?: Record<string, SectionAudit>
   readmeDraft?: string
   readmeVersion?: number
   textNotes?: string

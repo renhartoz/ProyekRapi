@@ -134,6 +134,29 @@ function asyncDetailResponse(
   })
 }
 
+function auditResponse(
+  sectionId: string,
+  status: 'PASSED' | 'FAILED',
+  score: number,
+  findings: Array<{ code: string; severity: 'error' | 'warning'; message: string }> = [],
+): Response {
+  return jsonResponse({
+    sections: [
+      {
+        section_id: sectionId,
+        status,
+        score,
+        mode: status === 'PASSED' ? 'AUGMENT' : 'NEEDS_INPUT',
+        review_note: '',
+        findings,
+        content_hash: 'sha256:audit',
+        checked_at: '2026-12-13T06:00:00Z',
+        fresh: true,
+      },
+    ],
+  })
+}
+
 async function submitGeneration(host: HTMLDivElement): Promise<void> {
   await act(async () => {
     ;(host.querySelector('.generate-button') as HTMLButtonElement).click()
@@ -224,6 +247,7 @@ describe('App end-to-end state coordination', () => {
       },
     })
 
+    let liveDraft = 'Butuh detail tambahan.'
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.endsWith('/projects') && init?.method === 'POST') {
@@ -232,26 +256,34 @@ describe('App end-to-end state coordination', () => {
       if (url.endsWith('/jobs/job_live_42')) {
         return asyncJobResponse('job_live_42', 'project_live_42')
       }
+      if (url.endsWith('/projects/project_live_42/sections/sec_3') && init?.method === 'PATCH') {
+        const payload = JSON.parse(String(init.body)) as { content: string }
+        liveDraft = payload.content
+        return jsonResponse({ section_id: 'sec_3', content: liveDraft, version: 1 })
+      }
+      if (url.endsWith('/projects/project_live_42/audit') && init?.method === 'POST') {
+        const passed = liveDraft.includes('Dampak proyek')
+        return passed
+          ? auditResponse('sec_3', 'PASSED', 84)
+          : auditResponse('sec_3', 'FAILED', 62, [
+              { code: 'TOO_SHORT', severity: 'error', message: 'Bagian terlalu pendek.' },
+            ])
+      }
+      if (url.endsWith('/projects/project_live_42/exports') && init?.method === 'POST') {
+        return jsonResponse({
+          download_urls: {
+            pdf_url: 'http://localhost:8000/api/v1/downloads/job_live_42_proposal.pdf',
+            readme_url: 'http://localhost:8000/api/v1/downloads/job_live_42_README.md',
+          },
+        })
+      }
       if (url.endsWith('/projects/project_live_42')) {
         return asyncDetailResponse(sampleResponse, {
           projectId: 'project_live_42',
           title: 'demo-app',
           templateType: 'NASA_SPACE_APPS',
+          sectionDrafts: { sec_3: liveDraft },
         })
-      }
-      if (url.endsWith('/projects/export')) {
-        return new Response(
-          JSON.stringify({
-            download_urls: {
-              pdf_url: 'http://localhost:8000/api/v1/downloads/job_live_42_proposal.pdf',
-              readme_url: 'http://localhost:8000/api/v1/downloads/job_live_42_README.md',
-            },
-          }),
-          {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          },
-        )
       }
       return new Response(new Blob(['file-bytes']), { status: 200 })
     })
@@ -300,9 +332,12 @@ describe('App end-to-end state coordination', () => {
     act(() => {
       ;(host.querySelector('.export-button') as HTMLButtonElement).click()
     })
-    expect(host.querySelector('.toast')?.textContent).toContain(
-      'Selesaikan semua klarifikasi sebelum mengekspor dokumen.',
-    )
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(host.querySelector('.toast')?.textContent).toContain('Audit belum lulus')
 
     const needsInputEditor = host.querySelector('textarea.augment-editor') as HTMLTextAreaElement
     act(() => {
@@ -349,21 +384,19 @@ describe('App end-to-end state coordination', () => {
       vi.useRealTimers()
     }
 
+    const auditCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith('/projects/project_live_42/audit'),
+    )
+    expect(auditCalls.length).toBeGreaterThanOrEqual(2)
     const exportCall = fetchMock.mock.calls.find(([url]) =>
-      String(url).endsWith('/projects/export'),
+      String(url).endsWith('/projects/project_live_42/exports'),
     )
     expect(exportCall).toBeDefined()
-    const exportPayload = JSON.parse(String(exportCall?.[1]?.body))
-    expect(exportPayload.template_type).toBe('NASA_SPACE_APPS')
-    expect(exportPayload.project_title).toBe('demo-app')
-    expect(exportPayload.business_sections[0].content).toBe(
-      'Dampak proyek adalah percepatan dokumentasi tim.',
-    )
     expect(clickedDownloads).toEqual(['Proposal.pdf', 'README.md'])
     expect(host.querySelector('.toast')?.textContent).toContain('Dokumen final siap diunduh.')
   })
 
-  it('disables clarification regeneration in API mode without calling the legacy route', async () => {
+  it('applies Quick Fix, audits the section, and never calls the legacy generate route', async () => {
     const initialResponse = createSampleProjectResult({
       job_id: 'job_clarify_1',
       status: 'COMPLETED',
@@ -390,6 +423,7 @@ describe('App end-to-end state coordination', () => {
       },
     })
 
+    let savedDraft = 'Butuh klarifikasi target pengguna.'
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url.endsWith('/projects') && init?.method === 'POST') {
@@ -397,6 +431,14 @@ describe('App end-to-end state coordination', () => {
       }
       if (url.endsWith('/jobs/job_clarify_1')) {
         return asyncJobResponse('job_clarify_1', 'project_clarify_1')
+      }
+      if (url.endsWith('/projects/project_clarify_1/sections/sec_1') && init?.method === 'PATCH') {
+        const payload = JSON.parse(String(init.body)) as { content: string }
+        savedDraft = payload.content
+        return jsonResponse({ section_id: 'sec_1', content: savedDraft, version: 1 })
+      }
+      if (url.endsWith('/projects/project_clarify_1/audit') && init?.method === 'POST') {
+        return auditResponse('sec_1', 'PASSED', 86)
       }
       if (url.endsWith('/projects/project_clarify_1')) {
         return asyncDetailResponse(initialResponse, {
@@ -430,19 +472,27 @@ describe('App end-to-end state coordination', () => {
     })
 
     const submitButton = host.querySelector('.clarification-submit') as HTMLButtonElement
-    expect(submitButton.disabled).toBe(true)
-    expect(host.querySelector('.clarification-async-notice')?.textContent).toContain(
-      'pekerjaan asinkron',
-    )
+    expect(submitButton.disabled).toBe(false)
+    expect(submitButton.textContent).toContain('Terapkan klarifikasi')
 
     await act(async () => {
       submitButton.click()
       await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
 
+    expect(savedDraft).toContain('### Klarifikasi')
+    expect(savedDraft).toContain('Pengguna utama adalah tim engineering internal.')
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).endsWith('/projects/project_clarify_1/audit'),
+      ),
+    ).toBe(true)
     expect(
       fetchMock.mock.calls.some(([input]) => String(input).endsWith('/projects/generate')),
     ).toBe(false)
+    expect(host.querySelector('.audit-passed')?.textContent).toContain('Bagian lulus audit')
   })
 
   it('shows mode-banner in CreateProjectView when VITE_API_MODE is mock', async () => {
@@ -538,7 +588,7 @@ describe('App end-to-end state coordination', () => {
     expect(host.querySelector('.form-error')?.textContent).toContain('Repositori tidak ditemukan.')
   })
 
-  it('keeps clarification disabled in API mode while export can still run', async () => {
+  it('blocks export until the audit passes, then exports through the project route', async () => {
     const initialResponse = createSampleProjectResult({
       job_id: 'job_mutual_1',
       outputs: {
@@ -565,6 +615,19 @@ describe('App end-to-end state coordination', () => {
       if (url.endsWith('/jobs/job_mutual_1')) {
         return Promise.resolve(asyncJobResponse('job_mutual_1', 'project_mutual_1'))
       }
+      if (url.endsWith('/projects/project_mutual_1/sections/sec_1') && init?.method === 'PATCH') {
+        return Promise.resolve(
+          jsonResponse({ section_id: 'sec_1', content: 'Ringkasan manual.', version: 1 }),
+        )
+      }
+      if (url.endsWith('/projects/project_mutual_1/audit') && init?.method === 'POST') {
+        return Promise.resolve(auditResponse('sec_1', 'PASSED', 85))
+      }
+      if (url.endsWith('/projects/project_mutual_1/exports')) {
+        return new Promise<Response>((resolve) => {
+          resolveExport = resolve
+        })
+      }
       if (url.endsWith('/projects/project_mutual_1')) {
         return Promise.resolve(
           asyncDetailResponse(initialResponse, {
@@ -573,11 +636,6 @@ describe('App end-to-end state coordination', () => {
             repoUrl: 'https://github.com/org/mutual',
           }),
         )
-      }
-      if (url.endsWith('/projects/export')) {
-        return new Promise<Response>((resolve) => {
-          resolveExport = resolve
-        })
       }
       return Promise.resolve(new Response(new Blob(['artifact']), { status: 200 }))
     })
@@ -616,47 +674,46 @@ describe('App end-to-end state coordination', () => {
       )
     })
 
-    expect(host.querySelector('.clarification-form')).toBeNull()
-    expect(host.querySelector('.clarification-resolved')?.textContent).toContain(
-      'Bagian sudah dilengkapi manual',
-    )
+    expect(host.querySelector('.clarification-form')).not.toBeNull()
     expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
 
-    vi.useFakeTimers()
-    try {
-      act(() => {
-        ;(host.querySelector('.export-button') as HTMLButtonElement).click()
-      })
+    await act(async () => {
+      ;(host.querySelector('.export-button') as HTMLButtonElement).click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
 
-      expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(true)
+    expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(true)
 
-      await act(async () => {
-        resolveExport(
-          new Response(
-            JSON.stringify({
-              download_urls: {
-                pdf_url: '/api/v1/downloads/job_mutual_2_proposal.pdf',
-                readme_url: '/api/v1/downloads/job_mutual_2_README.md',
-              },
-            }),
-            {
-              status: 200,
-              headers: { 'Content-Type': 'application/json' },
+    await act(async () => {
+      resolveExport(
+        new Response(
+          JSON.stringify({
+            download_urls: {
+              pdf_url: '/api/v1/downloads/job_mutual_2_proposal.pdf',
+              readme_url: '/api/v1/downloads/job_mutual_2_README.md',
             },
-          ),
-        )
-        await Promise.resolve()
-        await Promise.resolve()
-        await Promise.resolve()
-      })
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_300)
-      })
-    } finally {
-      vi.useRealTimers()
-    }
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
+      )
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
 
-    expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
+    await vi.waitFor(() => {
+      expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
+    })
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).endsWith('/projects/project_mutual_1/audit'),
+      ),
+    ).toBe(true)
   })
 
   it('stops acquired MediaStream tracks when unmounted while getUserMedia is pending', async () => {

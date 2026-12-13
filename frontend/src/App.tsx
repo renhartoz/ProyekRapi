@@ -7,9 +7,9 @@ import { WorkspaceView } from './features/workspace/WorkspaceView'
 import { useAuthProfile, useSessionUserId } from './lib/authSession'
 import { convertRecordingToWav, validateAudioFile } from './lib/audio'
 import {
+  appendClarificationBlock,
   deriveProjectTitle,
   downloadExportArtifacts,
-  isSectionNeedsInputResolved,
 } from './lib/projectHelpers'
 import {
   buildHistoryItem,
@@ -25,9 +25,10 @@ import mockResult from './mocks/projectResult'
 import { pollJob } from './lib/polling'
 import {
   ApiClientError,
+  auditProjectSections,
   cancelSubscription,
+  createExport,
   createProject,
-  exportProject,
   generateProject,
   getBillingPlans,
   getBillingStatus,
@@ -52,6 +53,7 @@ import type {
   ProjectDetail,
   ProjectMetrics,
   ProjectResult,
+  SectionAudit,
   TemplateType,
   Theme,
 } from './types'
@@ -72,9 +74,11 @@ const DRAFT_SAVE_FAILED_NOTICE =
   'Draf belum tersimpan ke server. Perubahan tetap terlihat selama sesi ini.'
 const README_CONFLICT_NOTICE =
   'README sudah diperbarui di server. Perubahan Anda tetap tersimpan di editor; periksa versi terbaru lalu coba simpan lagi.'
-const API_CLARIFICATION_NOTICE =
-  'Generate ulang dari klarifikasi belum tersedia di mode API. Fitur ini akan menjadi asinkron pada fase berikutnya; sunting draf di atas secara langsung untuk saat ini.'
 const DRAFT_SAVE_DEBOUNCE_MS = 700
+
+function isSectionAuditPassed(audit: SectionAudit | undefined): boolean {
+  return Boolean(audit?.fresh && audit.status === 'PASSED')
+}
 
 function createIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -214,12 +218,13 @@ function App() {
   const [syncGenerationNotice, setSyncGenerationNotice] = useState('')
   const [isExporting, setIsExporting] = useState(false)
   const [isSubmittingClarification, setIsSubmittingClarification] = useState(false)
+  const [isAuditing, setIsAuditing] = useState(false)
+  const [sectionAudits, setSectionAudits] = useState<Record<string, SectionAudit>>({})
   const [downloadUrls, setDownloadUrls] = useState<ExportProjectResult['download_urls'] | null>(
     null,
   )
   const [projectResult, setProjectResult] = useState<ProjectResult>(mockResult)
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null)
-  const [activeJobTemplate, setActiveJobTemplate] = useState<TemplateType>('GEMASTIK')
   const [activeJobTitle, setActiveJobTitle] = useState('ProyekRapi AI')
   const [showAllSafeFiles, setShowAllSafeFiles] = useState(false)
   const [activeTab, setActiveTab] = useState<DocumentTab>('business')
@@ -328,11 +333,6 @@ function App() {
   const openingHistoryRef = useRef(false)
 
   const unreadNotifications = notifications.filter((notification) => notification.unread).length
-  const hasPendingClarifications = projectResult.outputs.business_sections.some(
-    (section) =>
-      !isSectionNeedsInputResolved(section, sectionDrafts[section.section_id] ?? section.content),
-  )
-
   useEffect(() => {
     document.documentElement.dataset.theme = theme
     window.localStorage.setItem('proyeksi-rapi-theme', theme)
@@ -567,6 +567,7 @@ function App() {
       preferredSectionId?: string
       sectionDrafts?: Record<string, string>
       sectionVersions?: Record<string, number>
+      sectionAudits?: Record<string, SectionAudit>
       readmeDraft?: string
       readmeVersion?: number
       businessMetrics?: ProjectMetrics | null
@@ -590,11 +591,11 @@ function App() {
 
     setProjectResult(result)
     setActiveHistoryId(metadata.historyId)
-    setActiveJobTemplate(metadata.templateType)
     setActiveJobTitle(metadata.projectTitle)
     setShowAllSafeFiles(false)
     setDownloadUrls(null)
     setSectionDrafts(nextSectionDrafts)
+    setSectionAudits(metadata.sectionAudits ?? {})
     setClarificationDrafts(nextClarificationDrafts)
     setReadmeDraft(nextReadmeDraft)
     setActiveTab('business')
@@ -622,6 +623,7 @@ function App() {
       projectId: detail.summary.id,
       sectionDrafts: detail.section_drafts,
       sectionVersions: detail.section_versions,
+      sectionAudits: detail.section_audits,
       readmeDraft: detail.readme_draft,
       readmeVersion: detail.readme_version,
       businessMetrics: detail.business_metrics,
@@ -681,33 +683,36 @@ function App() {
 
     try {
       const saved = await saveSectionDraft(projectId, sectionId, content, version)
-      if (!isActiveRequest()) return
+      if (!isActiveRequest()) return false
       await persistSavedDraft(saved)
+      return true
     } catch (error) {
-      if (!isActiveRequest()) return
+      if (!isActiveRequest()) return false
       if (!(error instanceof ApiClientError) || error.status !== 409) {
         setNotice(DRAFT_SAVE_FAILED_NOTICE)
-        return
+        return false
       }
 
       // Reconciler: learn only the conflicted section's latest version, keep the
       // user's text, and retry once. Never replace the whole workspace here.
       const detail = await getProject(projectId).catch(() => null)
-      if (!isActiveRequest()) return
+      if (!isActiveRequest()) return false
       const latestVersion = detail?.section_versions[sectionId]
       if (latestVersion === undefined) {
         setNotice(DRAFT_CONFLICT_NOTICE)
-        return
+        return false
       }
 
       sectionVersionsRef.current[sectionId] = latestVersion
       try {
         const retried = await saveSectionDraft(projectId, sectionId, content, latestVersion)
-        if (!isActiveRequest()) return
+        if (!isActiveRequest()) return false
         await persistSavedDraft(retried)
+        return true
       } catch {
-        if (!isActiveRequest()) return
+        if (!isActiveRequest()) return false
         setNotice(DRAFT_CONFLICT_NOTICE)
+        return false
       }
     }
   }
@@ -964,7 +969,11 @@ function App() {
 
   const handleSectionDraftChange = (sectionId: string, value: string) => {
     const nextDrafts = { ...sectionDrafts, [sectionId]: value }
+    const nextAudits = sectionAudits[sectionId]
+      ? { ...sectionAudits, [sectionId]: { ...sectionAudits[sectionId], fresh: false } }
+      : sectionAudits
     setSectionDrafts(nextDrafts)
+    setSectionAudits(nextAudits)
     if (activeHistoryId) {
       const timestamp = formatSessionTimestamp()
       setHistory((items) =>
@@ -973,6 +982,7 @@ function App() {
             ? {
                 ...item,
                 sectionDrafts: nextDrafts,
+                sectionAudits: nextAudits,
                 hasDetail: true,
                 status: computeHistoryStatus(item.result, nextDrafts, Boolean(item.downloadUrls)),
                 updatedAt: timestamp,
@@ -1010,28 +1020,127 @@ function App() {
     }
   }
 
-  const handleRegenerateWithClarification = (_sectionId: string, clarification: string) => {
-    if (isExporting || isSubmittingClarification) return
-    const trimmedClarification = clarification.trim()
-    if (!trimmedClarification) {
+  const flushSectionDraft = async (
+    projectId: string,
+    sectionId: string,
+    content: string,
+  ): Promise<boolean> => {
+    const timerKey = `${projectId}:${sectionId}`
+    const timer = draftSaveTimersRef.current[timerKey]
+    if (timer) {
+      clearTimeout(timer)
+      delete draftSaveTimersRef.current[timerKey]
+    }
+    const version = sectionVersionsRef.current[sectionId] ?? 0
+    return saveDraftToServer(projectId, sectionId, content, version)
+  }
+
+  const handleAuditSections = async (
+    sectionIds?: string[],
+    overrides?: Record<string, string>,
+  ): Promise<Record<string, SectionAudit> | null> => {
+    if (isAuditing || isExporting) return null
+    if (isMockApi) {
+      setNotice('Mode demo: audit bagian tersedia setelah API backend diaktifkan.')
+      return null
+    }
+    const projectId = activeProjectIdRef.current
+    if (!projectId) {
+      setNotice('Simpan proyek ke server sebelum menjalankan audit.')
+      return null
+    }
+
+    const targets =
+      sectionIds ?? projectResult.outputs.business_sections.map((section) => section.section_id)
+    setIsAuditing(true)
+    try {
+      for (const sectionId of targets) {
+        const section = projectResult.outputs.business_sections.find(
+          (candidate) => candidate.section_id === sectionId,
+        )
+        if (!section) continue
+        const content = overrides?.[sectionId] ?? sectionDrafts[sectionId] ?? section.content
+        const saved = await flushSectionDraft(projectId, sectionId, content)
+        if (!saved) return null
+      }
+
+      const audits = await auditProjectSections(projectId, sectionIds)
+      const nextAudits = { ...sectionAudits }
+      for (const audit of audits) nextAudits[audit.section_id] = audit
+      setSectionAudits(nextAudits)
+      if (activeHistoryId) {
+        setHistory((items) =>
+          items.map((item) =>
+            item.id === activeHistoryId
+              ? { ...item, sectionAudits: nextAudits, updatedAt: formatSessionTimestamp() }
+              : item,
+          ),
+        )
+      }
+      return nextAudits
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Audit bagian gagal dijalankan.')
+      return null
+    } finally {
+      setIsAuditing(false)
+    }
+  }
+
+  const handleAuditSection = (sectionId: string) => {
+    void handleAuditSections([sectionId])
+  }
+
+  const handleAuditAll = () => {
+    void handleAuditSections()
+  }
+
+  const handleQuickFix = (sectionId: string, clarification: string) => {
+    const trimmed = clarification.trim()
+    if (!trimmed) {
       setNotice('Isi jawaban klarifikasi terlebih dahulu.')
       return
     }
-    setNotice(
-      isMockApi
-        ? 'Mode demo: sunting draf langsung di atas, atau aktifkan mode API untuk generate ulang.'
-        : API_CLARIFICATION_NOTICE,
+    const section = projectResult.outputs.business_sections.find(
+      (candidate) => candidate.section_id === sectionId,
     )
+    if (!section) return
+    const nextDraft = appendClarificationBlock(sectionDrafts[sectionId] ?? section.content, trimmed)
+    setClarificationDrafts((current) => ({ ...current, [sectionId]: '' }))
+    handleSectionDraftChange(sectionId, nextDraft)
+    if (isMockApi) {
+      setNotice('Mode demo: klarifikasi diterapkan ke draf. Audit aktif di mode API.')
+      return
+    }
+    void handleAuditSections([sectionId], { [sectionId]: nextDraft })
   }
 
   const handleExport = async () => {
-    if (isExporting || isSubmittingClarification) return
-    if (hasPendingClarifications) {
-      setNotice('Selesaikan semua klarifikasi sebelum mengekspor dokumen.')
-      return
-    }
+    if (isExporting || isSubmittingClarification || isAuditing) return
     if (isMockApi) {
       setNotice('Mode demo: ekspor tersedia setelah API backend diaktifkan.')
+      return
+    }
+    const projectId = activeProjectIdRef.current
+    if (!projectId) {
+      setNotice('Simpan proyek ke server sebelum mengekspor dokumen.')
+      return
+    }
+
+    const sectionIds = projectResult.outputs.business_sections.map((section) => section.section_id)
+    let audits = sectionAudits
+    if (sectionIds.some((sectionId) => !isSectionAuditPassed(audits[sectionId]))) {
+      const audited = await handleAuditSections()
+      if (!audited) return
+      audits = audited
+    }
+    const failingSections = sectionIds.filter(
+      (sectionId) => !isSectionAuditPassed(audits[sectionId]),
+    )
+    if (failingSections.length > 0) {
+      setActiveSection(failingSections[0])
+      setNotice(
+        `Audit belum lulus untuk bagian: ${failingSections.join(', ')}. Perbaiki lalu jalankan audit ulang.`,
+      )
       return
     }
 
@@ -1040,20 +1149,10 @@ function App() {
     setDownloadUrls(null)
     setIsExporting(true)
     try {
-      const result = await exportProject({
-        jobId: projectResult.job_id,
-        templateType: activeJobTemplate,
-        projectTitle: activeJobTitle,
-        technicalReadme: readmeDraft,
-        businessSections: projectResult.outputs.business_sections.map((section) => ({
-          section_id: section.section_id,
-          title: section.title,
-          content: sectionDrafts[section.section_id] ?? section.content,
-        })),
-      })
+      const downloadUrls = await createExport(projectId)
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
 
-      setDownloadUrls(result.download_urls)
+      setDownloadUrls(downloadUrls)
       const timestamp = formatSessionTimestamp()
       if (activeHistoryId) {
         setHistory((items) =>
@@ -1063,8 +1162,9 @@ function App() {
                   ...item,
                   status: 'Diekspor',
                   updatedAt: timestamp,
-                  downloadUrls: result.download_urls,
+                  downloadUrls,
                   sectionDrafts: { ...sectionDrafts },
+                  sectionAudits: { ...audits },
                   readmeDraft,
                 }
               : item,
@@ -1085,7 +1185,7 @@ function App() {
         ...items,
       ])
 
-      await downloadExportArtifacts(result.download_urls)
+      await downloadExportArtifacts(downloadUrls)
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
       setNotice('Dokumen final siap diunduh.')
     } catch (error) {
@@ -1106,9 +1206,9 @@ function App() {
     setActiveHistoryId(item.id)
     activeProjectIdRef.current = item.projectId ?? null
     sectionVersionsRef.current = { ...(item.sectionVersions ?? {}) }
-    setActiveJobTemplate(item.templateType)
     setActiveJobTitle(item.projectTitle)
     setSectionDrafts(normalizeSectionDrafts(item.sectionDrafts ?? createSectionDrafts(item.result)))
+    setSectionAudits(item.sectionAudits ?? {})
     setClarificationDrafts(createClarificationDrafts(item.result))
     setReadmeDraft(item.readmeDraft ?? item.result.outputs.technical_readme)
     readmeVersionRef.current = item.readmeVersion ?? 0
@@ -1266,6 +1366,8 @@ function App() {
       showAllSafeFiles={showAllSafeFiles}
       isExporting={isExporting}
       isSubmittingClarification={isSubmittingClarification}
+      isAuditing={isAuditing}
+      sectionAudits={sectionAudits}
       downloadUrls={downloadUrls}
       notice={notice}
       unreadCount={unreadNotifications}
@@ -1286,9 +1388,9 @@ function App() {
       isApiMode={!isMockApi}
       onToggleSafeFiles={() => setShowAllSafeFiles((expanded) => !expanded)}
       onExport={() => void handleExport()}
-      onRegenerateWithClarification={(sectionId, clarification) =>
-        void handleRegenerateWithClarification(sectionId, clarification)
-      }
+      onAuditSection={handleAuditSection}
+      onAuditAll={handleAuditAll}
+      onQuickFix={handleQuickFix}
       onNoticeChange={setNotice}
     />
   ) : page === 'create' ? (

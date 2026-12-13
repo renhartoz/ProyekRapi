@@ -4,7 +4,22 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConfidenceGauge } from '../components/ConfidenceGauge'
 import { WorkspaceView, type WorkspaceViewProps } from '../features/workspace/WorkspaceView'
-import type { ProjectResult } from '../types'
+import type { ProjectResult, SectionAudit } from '../types'
+
+function createAudit(overrides: Partial<SectionAudit> = {}): SectionAudit {
+  return {
+    section_id: 'sec_3',
+    status: 'PASSED',
+    score: 84,
+    mode: 'AUGMENT',
+    review_note: '',
+    findings: [],
+    content_hash: 'sha256:abc',
+    checked_at: '2026-12-13T06:00:00Z',
+    fresh: true,
+    ...overrides,
+  }
+}
 
 function createSampleProjectResult(overrides: Partial<ProjectResult> = {}): ProjectResult {
   return {
@@ -87,6 +102,8 @@ function workspaceProps(result: ProjectResult) {
     showAllSafeFiles: false,
     isExporting: false,
     isSubmittingClarification: false,
+    isAuditing: false,
+    sectionAudits: {} as Record<string, import('../types').SectionAudit>,
     downloadUrls: null,
     notice: '',
     unreadCount: 0,
@@ -105,7 +122,9 @@ function workspaceProps(result: ProjectResult) {
     isApiMode: false,
     onToggleSafeFiles: vi.fn(),
     onExport: vi.fn(),
-    onRegenerateWithClarification: vi.fn(),
+    onAuditSection: vi.fn(),
+    onAuditAll: vi.fn(),
+    onQuickFix: vi.fn(),
     onNoticeChange: vi.fn(),
   }
 }
@@ -326,7 +345,7 @@ describe('WorkspaceView editor', () => {
         clarificationDrafts={{ sec_3: 'Mahasiswa teknik informatika.' }}
         onSectionDraftChange={onSectionDraftChange}
         onClarificationDraftChange={onClarificationDraftChange}
-        onRegenerateWithClarification={onRegenerate}
+        onQuickFix={onRegenerate}
       />,
     )
 
@@ -363,7 +382,7 @@ describe('WorkspaceView editor', () => {
           clarificationDrafts={{ sec_3: 'Pengguna utama adalah mahasiswa informatika.' }}
           onSectionDraftChange={onSectionDraftChange}
           onClarificationDraftChange={onClarificationDraftChange}
-          onRegenerateWithClarification={onRegenerate}
+          onQuickFix={onRegenerate}
         />,
       )
     })
@@ -378,42 +397,93 @@ describe('WorkspaceView editor', () => {
     )
   })
 
-  it('hides the clarification form and shows a resolved banner after manual completion', () => {
+  it('hides the clarification form after a passing audit', () => {
     const result = createSampleProjectResult()
     const host = mount(
       <WorkspaceView
         {...workspaceProps(result)}
         activeSection="sec_3"
-        sectionDrafts={{ sec_3: 'Target utama adalah mahasiswa informatika.' }}
+        sectionAudits={{ sec_3: createAudit() }}
       />,
     )
 
     expect(host.querySelector('.clarification-form')).toBeNull()
-    expect(host.querySelector('.clarification-banner')).toBeNull()
-    expect(host.querySelector('.clarification-resolved')?.textContent).toContain(
-      'Bagian sudah dilengkapi manual',
-    )
-    expect(host.querySelector('.needs-input-resolved')).not.toBeNull()
-    expect(host.querySelector('.needs-input-resolved')?.textContent).toContain('Dilengkapi manual')
+    expect(host.querySelector('.audit-passed')?.textContent).toContain('Bagian lulus audit')
+    expect(host.querySelector('.score-badge')?.textContent).toContain('Lulus audit')
   })
 
-  it('disables clarification regeneration in API mode and explains the async follow-up', () => {
+  it('shows audit findings when the audit fails', () => {
     const result = createSampleProjectResult()
+    const host = mount(
+      <WorkspaceView
+        {...workspaceProps(result)}
+        activeSection="sec_3"
+        sectionAudits={{
+          sec_3: createAudit({
+            status: 'FAILED',
+            score: 62,
+            findings: [
+              { code: 'MISSING_TABLE', severity: 'error', message: 'Tabel target SDGs belum ada.' },
+            ],
+          }),
+        }}
+      />,
+    )
+
+    expect(host.querySelector('.audit-findings')?.textContent).toContain(
+      'Tabel target SDGs belum ada.',
+    )
+    expect(host.querySelector('.score-badge')?.textContent).toContain('Perlu perbaikan')
+    expect(host.querySelector('.clarification-form')).not.toBeNull()
+  })
+
+  it('treats a stale audit as needing a recheck', () => {
+    const result = createSampleProjectResult()
+    const host = mount(
+      <WorkspaceView
+        {...workspaceProps(result)}
+        activeSection="sec_3"
+        sectionAudits={{ sec_3: createAudit({ fresh: false }) }}
+      />,
+    )
+
+    expect(host.querySelector('.audit-stale')?.textContent).toContain('Audit kedaluwarsa')
+  })
+
+  it('enables Quick Fix when clarification text is present', () => {
+    const result = createSampleProjectResult()
+    const onQuickFix = vi.fn()
     const host = mount(
       <WorkspaceView
         {...workspaceProps(result)}
         activeSection="sec_3"
         clarificationDrafts={{ sec_3: 'Jawaban klarifikasi.' }}
-        isApiMode
+        onQuickFix={onQuickFix}
       />,
     )
 
     const submitButton = host.querySelector('.clarification-submit') as HTMLButtonElement
-    expect(submitButton.disabled).toBe(true)
-    expect(submitButton.textContent).toContain('Kirim klarifikasi & generate ulang')
-    expect(host.querySelector('.clarification-async-notice')?.textContent).toContain(
-      'pekerjaan asinkron',
+    expect(submitButton.disabled).toBe(false)
+    expect(submitButton.textContent).toContain('Terapkan klarifikasi')
+    act(() => {
+      submitButton.click()
+    })
+    expect(onQuickFix).toHaveBeenCalledWith('sec_3', 'Jawaban klarifikasi.')
+  })
+
+  it('runs an all-section audit from the outline', () => {
+    const result = createSampleProjectResult()
+    const onAuditAll = vi.fn()
+    const host = mount(
+      <WorkspaceView {...workspaceProps(result)} isApiMode onAuditAll={onAuditAll} />,
     )
+
+    const button = host.querySelector('.audit-all-button') as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    act(() => {
+      button.click()
+    })
+    expect(onAuditAll).toHaveBeenCalledTimes(1)
   })
 
   it('disables export and clarification actions across pending states', () => {

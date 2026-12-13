@@ -18,6 +18,7 @@ import type {
   Plan,
   ProjectMetrics,
   ProjectResult,
+  SectionAudit,
   Theme,
 } from '../../types'
 import { ContextPanel } from './ContextPanel'
@@ -35,6 +36,8 @@ export interface WorkspaceViewProps {
   showAllSafeFiles: boolean
   isExporting: boolean
   isSubmittingClarification: boolean
+  isAuditing: boolean
+  sectionAudits: Record<string, SectionAudit>
   downloadUrls: ExportProjectResult['download_urls'] | null
   notice: string
   unreadCount: number
@@ -54,7 +57,9 @@ export interface WorkspaceViewProps {
   isApiMode: boolean
   onToggleSafeFiles: () => void
   onExport: () => void
-  onRegenerateWithClarification: (sectionId: string, clarification: string) => void
+  onAuditSection: (sectionId: string) => void
+  onAuditAll: () => void
+  onQuickFix: (sectionId: string, clarification: string) => void
   onNoticeChange: (message: string) => void
 }
 
@@ -69,6 +74,8 @@ export function WorkspaceView({
   showAllSafeFiles,
   isExporting,
   isSubmittingClarification,
+  isAuditing,
+  sectionAudits,
   downloadUrls,
   notice,
   unreadCount,
@@ -87,7 +94,9 @@ export function WorkspaceView({
   isApiMode,
   onToggleSafeFiles,
   onExport,
-  onRegenerateWithClarification,
+  onAuditSection,
+  onAuditAll,
+  onQuickFix,
   onNoticeChange,
 }: WorkspaceViewProps) {
   const businessSections = projectResult.outputs.business_sections
@@ -188,7 +197,11 @@ export function WorkspaceView({
               sections={businessSections}
               activeSection={activeSection}
               sectionDrafts={sectionDrafts}
+              sectionAudits={sectionAudits}
+              isAuditing={isAuditing}
+              isApiMode={isApiMode}
               onSectionSelect={onSectionSelect}
+              onAuditAll={onAuditAll}
             />
           </nav>
 
@@ -230,7 +243,11 @@ export function WorkspaceView({
                     sections={businessSections}
                     activeSection={activeSection}
                     sectionDrafts={sectionDrafts}
+                    sectionAudits={sectionAudits}
+                    isAuditing={isAuditing}
+                    isApiMode={isApiMode}
                     onSectionSelect={onSectionSelect}
+                    onAuditAll={onAuditAll}
                   />
                 </SheetContent>
               </Sheet>
@@ -246,13 +263,15 @@ export function WorkspaceView({
               isExporting={isExporting}
               isSubmittingClarification={isSubmittingClarification}
               isMockApi={isMockApi}
-              isApiMode={isApiMode}
+              isAuditing={isAuditing}
+              sectionAudits={sectionAudits}
               onTabChange={onTabChange}
               onSectionSelect={onSectionSelect}
               onSectionDraftChange={onSectionDraftChange}
               onClarificationDraftChange={onClarificationDraftChange}
               onReadmeChange={onReadmeChange}
-              onRegenerateWithClarification={onRegenerateWithClarification}
+              onAuditSection={onAuditSection}
+              onQuickFix={onQuickFix}
             />
           </section>
         </div>

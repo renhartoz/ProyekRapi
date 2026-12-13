@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  appendClarificationBlock,
   buildClarificationNotes,
   deriveProjectTitle,
   downloadExportArtifacts,
@@ -457,5 +458,31 @@ describe('downloadFile and downloadExportArtifacts', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(clickedDownloads).toEqual(['Proposal.pdf', 'README.md'])
+  })
+})
+
+describe('appendClarificationBlock', () => {
+  it('appends one clarification block', () => {
+    expect(appendClarificationBlock('Isi asli.', 'Pengguna utama adalah mahasiswa.')).toBe(
+      'Isi asli.\n\n### Klarifikasi\n\nPengguna utama adalah mahasiswa.',
+    )
+  })
+
+  it('extends the existing trailing clarification block', () => {
+    const draft = 'Isi asli.\n\n### Klarifikasi\n\nPoin pertama.'
+    expect(appendClarificationBlock(draft, 'Poin kedua.')).toBe(
+      'Isi asli.\n\n### Klarifikasi\n\nPoin pertama.\n\nPoin kedua.',
+    )
+  })
+
+  it('creates a new block when a later heading follows the clarification', () => {
+    const draft = '### Klarifikasi\n\nPoin pertama.\n\n## Bagian lain\n\nIsi.'
+    expect(appendClarificationBlock(draft, 'Poin kedua.')).toBe(
+      `${draft}\n\n### Klarifikasi\n\nPoin kedua.`,
+    )
+  })
+
+  it('returns the draft unchanged for an empty clarification', () => {
+    expect(appendClarificationBlock('Isi.', '   ')).toBe('Isi.')
   })
 })
