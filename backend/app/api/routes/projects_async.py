@@ -415,6 +415,12 @@ async def audit_project_sections(
 
     if not selected:
         raise AppError(400, ErrorCode.INVALID_INPUT, "Tidak ada bagian untuk diaudit.")
+    if len(selected) > 6:
+        raise AppError(
+            400,
+            ErrorCode.INVALID_INPUT,
+            "Maksimal enam bagian dapat diaudit dalam satu permintaan.",
+        )
 
     spec = get_template_spec(_template_type(project.template_type))
     requirements = {section.section_id: section.required_artifacts for section in spec.sections}
@@ -461,8 +467,16 @@ async def audit_project_sections(
 
     now = datetime.now(UTC)
     audits: list[SectionAudit] = []
+    persisted: dict[str, dict[str, object]] = {}
     for section in selected:
-        score, note = evaluations.get(section.section_id, (0.0, ""))
+        evaluation = evaluations.get(section.section_id)
+        if evaluation is None:
+            raise AppError(
+                502,
+                ErrorCode.AUDIT_UNAVAILABLE,
+                "Audit model omitted a requested section.",
+            )
+        score, note = evaluation
         findings = deterministic[section.section_id]
         if not note:
             note = next(
@@ -477,9 +491,10 @@ async def audit_project_sections(
             findings,
             now,
         )
-        await repo.set_section_audit(project.id, section.section_id, audit.model_dump(mode="json"))
+        persisted[section.section_id] = audit.model_dump(mode="json")
         audits.append(audit)
 
+    await repo.set_section_audits(project.id, persisted)
     return ProjectAuditResponse(sections=audits)
 
 

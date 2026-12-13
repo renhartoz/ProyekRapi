@@ -713,3 +713,30 @@ async def test_audit_sections_rejects_invalid_score() -> None:
         )
 
     assert exc_info.value.error_code == ErrorCode.AUDIT_UNAVAILABLE
+
+
+@pytest.mark.asyncio
+async def test_audit_sections_maps_provider_failure_to_502(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.template_specs import get_template_spec
+
+    orchestrator = _audit_orchestrator("{}")
+
+    async def fail(**kwargs: object) -> str:
+        del kwargs
+        raise AppError(500, ErrorCode.INTERNAL_SERVER_ERROR, "provider failed")
+
+    monkeypatch.setattr(orchestrator, "_complete", fail)
+    spec = get_template_spec(TemplateType.GEMASTIK)
+
+    with pytest.raises(AppError) as exc_info:
+        await orchestrator.audit_sections(
+            spec=spec,
+            facts_markdown="",
+            business_context="",
+            metrics_markdown="",
+            drafts={"sec_1": "Isi."},
+            deterministic={},
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.error_code == ErrorCode.AUDIT_UNAVAILABLE

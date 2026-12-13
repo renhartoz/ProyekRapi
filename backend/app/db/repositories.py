@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import exists, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -324,6 +325,27 @@ class ProjectRepository:
                     review_note=None,
                     version=0,
                 )
+            )
+        try:
+            await self.session.commit()
+        except IntegrityError:
+            await self.session.rollback()
+
+    async def set_section_audits(
+        self,
+        project_id: uuid.UUID,
+        audits: dict[str, dict[str, object]],
+    ) -> None:
+        if not audits:
+            return
+        for section_id, audit in audits.items():
+            await self.session.execute(
+                update(ProjectSection)
+                .where(
+                    ProjectSection.project_id == project_id,
+                    ProjectSection.section_id == section_id,
+                )
+                .values(audit_result=audit, updated_at=func.now())
             )
         await self.session.commit()
 

@@ -104,6 +104,8 @@ export function DocumentEditor({
     : ''
   const currentAudit = currentSection ? sectionAudits[currentSection.section_id] : undefined
   const auditPassed = Boolean(currentAudit?.fresh && currentAudit.status === 'PASSED')
+  const auditWarnings =
+    currentAudit?.findings.filter((finding) => finding.severity === 'warning') ?? []
   const showClarification = currentSection?.mode === 'NEEDS_INPUT' && !auditPassed
 
   return (
@@ -150,17 +152,19 @@ export function DocumentEditor({
               Pratinjau
             </Button>
           </div>
-          <Button
-            className="audit-section-button"
-            variant="outline"
-            size="sm"
-            type="button"
-            onClick={() => currentSection && onAuditSection(currentSection.section_id)}
-            disabled={!currentSection || isAuditing || isExporting}
-          >
-            <ShieldCheck aria-hidden="true" />
-            {isAuditing ? 'Memeriksa...' : 'Periksa bagian'}
-          </Button>
+          {activeTab === 'business' && (
+            <Button
+              className="audit-section-button"
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={() => currentSection && onAuditSection(currentSection.section_id)}
+              disabled={!currentSection || isAuditing || isExporting}
+            >
+              <ShieldCheck aria-hidden="true" />
+              {isAuditing ? 'Memeriksa...' : 'Periksa bagian'}
+            </Button>
+          )}
           <span className="autosave flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Check size={13} aria-hidden="true" />
             <span className="sr-only sm:not-sr-only">Tersimpan otomatis</span>
@@ -244,13 +248,21 @@ export function DocumentEditor({
                   <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
                   <strong className="font-semibold">Audit belum lulus</strong>
                 </div>
-                <ul className="ml-5 list-disc space-y-1 text-muted-foreground">
-                  {currentAudit.findings.map((finding) => (
-                    <li key={`${finding.code}-${finding.message}`} data-severity={finding.severity}>
-                      {finding.message}
-                    </li>
-                  ))}
-                </ul>
+                {currentAudit.review_note && (
+                  <p className="text-muted-foreground">{currentAudit.review_note}</p>
+                )}
+                {currentAudit.findings.length > 0 && (
+                  <ul className="ml-5 list-disc space-y-1 text-muted-foreground">
+                    {currentAudit.findings.map((finding) => (
+                      <li
+                        key={`${finding.code}-${finding.message}`}
+                        data-severity={finding.severity}
+                      >
+                        {finding.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             )}
 
@@ -262,6 +274,13 @@ export function DocumentEditor({
                   <p className="mt-0.5 text-muted-foreground">
                     {currentAudit.review_note || 'Tidak ada temuan yang menghalangi ekspor.'}
                   </p>
+                  {auditWarnings.length > 0 && (
+                    <ul className="audit-warnings mt-1.5 ml-4 list-disc space-y-1 text-xs text-muted-foreground">
+                      {auditWarnings.map((finding) => (
+                        <li key={`${finding.code}-${finding.message}`}>{finding.message}</li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
             )}
@@ -316,6 +335,7 @@ export function DocumentEditor({
                         : 'needs-input-resolved border-b-2 border-b-success',
                     )}
                     value={currentDraft}
+                    readOnly={isAuditing}
                     onChange={(event) =>
                       onSectionDraftChange(currentSection.section_id, event.target.value)
                     }
@@ -374,6 +394,7 @@ export function DocumentEditor({
                     : 'normal-editor automate border-b-2 border-b-success',
                 )}
                 value={currentDraft}
+                readOnly={isAuditing}
                 onChange={(event) =>
                   onSectionDraftChange(currentSection.section_id, event.target.value)
                 }

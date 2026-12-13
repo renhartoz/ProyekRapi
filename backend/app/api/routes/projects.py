@@ -89,16 +89,33 @@ async def _enforce_legacy_audit_gate(
     current_user: CurrentUser,
 ) -> None:
     session_factory = getattr(request.app.state, "session_factory", None)
+    settings = getattr(request.app.state, "settings", None)
     if session_factory is None:
+        if settings is not None and settings.environment == "production":
+            raise AppError(
+                409,
+                ErrorCode.AUDIT_REQUIRED,
+                "Audit tidak dapat diverifikasi karena penyimpanan tidak tersedia.",
+            )
         return
     try:
         job_id = uuid.UUID(payload.job_id)
         user_id = uuid.UUID(current_user.id)
-    except ValueError:
-        return
+    except ValueError as exc:
+        raise AppError(
+            409,
+            ErrorCode.AUDIT_REQUIRED,
+            "Audit diperlukan sebelum ekspor.",
+        ) from exc
     async with session_factory() as session:
         job = await JobRepository(session).get_for_user(job_id, user_id)
-        if job is None or job.project_id is None:
+        if job is None:
+            raise AppError(
+                409,
+                ErrorCode.AUDIT_REQUIRED,
+                "Audit diperlukan sebelum ekspor.",
+            )
+        if job.project_id is None:
             return
         sections = await ProjectRepository(session).list_sections(job.project_id)
         if not sections:

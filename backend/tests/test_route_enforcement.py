@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -11,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.core.auth import DEV_USER_ID, CurrentUser
 from app.core.config import Settings
 from app.db.base import Base
-from app.db.repositories import UserRepository
+from app.db.repositories import JobRepository, ProjectRepository, UserRepository
 from app.main import create_app
 from app.schemas.project import (
     AutonomyMode,
@@ -21,6 +22,7 @@ from app.schemas.project import (
     SecurityReport,
 )
 from app.services.rate_limit import RateLimitResult
+from app.services.section_audit import build_section_audit
 
 
 class _RateLimiterStub:
@@ -129,13 +131,57 @@ async def _post_generate(app) -> httpx.Response:
         )
 
 
-async def _post_export(app) -> httpx.Response:
+async def _seed_audited_project(app) -> uuid.UUID:
+    async with app.state.session_factory() as session:
+        user = await UserRepository(session).upsert_dev_user(uuid.UUID(DEV_USER_ID), "dev_user")
+        repo = ProjectRepository(session)
+        project = await repo.create(user.id, "acme/demo", template_type="GEMASTIK")
+        job = await JobRepository(session).create(
+            user.id,
+            project_id=project.id,
+            template_type="GEMASTIK",
+            repo_url="https://github.com/acme/demo",
+            payload={"text_notes": "Catatan"},
+        )
+        result = {
+            "job_id": str(job.id),
+            "status": "COMPLETED",
+            "overall_confidence": 90.0,
+            "autonomy_mode": "AUGMENT",
+            "security_report": {
+                "scanned_files_count": 1,
+                "safe_files": [],
+                "blocked_sensitive_files": [],
+            },
+            "audio_transcript": "",
+            "outputs": {
+                "technical_readme": "# App",
+                "business_sections": [
+                    {
+                        "section_id": "sec_1",
+                        "title": "Bab 1",
+                        "content": "Isi",
+                        "confidence_score": 90.0,
+                        "mode": "AUGMENT",
+                        "review_note": None,
+                    }
+                ],
+            },
+        }
+        await repo.set_result(project.id, result, {"duration_ms": 1}, "COMPLETED")
+        await repo.replace_generated_sections(project.id, result["outputs"]["business_sections"])
+        audit = build_section_audit("sec_1", "Isi", 90.0, "", [], datetime.now(UTC))
+        await repo.set_section_audit(project.id, "sec_1", audit.model_dump(mode="json"))
+        return job.id
+
+
+async def _post_export(app, job_id: str = "job_enforced1") -> httpx.Response:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
         return await client.post(
             "/api/v1/projects/export",
             json={
-                "job_id": "job_enforced1",
+                "job_id": job_id,
                 "template_type": "GEMASTIK",
                 "project_title": "ProyekRapi AI",
                 "technical_readme": "# ProyekRapi AI",
@@ -254,7 +300,8 @@ async def test_export_consumes_export_after_success(tmp_path: Path) -> None:
     app.state.rate_limiter = limiter
     app.state.entitlements = entitlements
 
-    resp = await _post_export(app)
+    job_id = await _seed_audited_project(app)
+    resp = await _post_export(app, str(job_id))
 
     assert resp.status_code == 200
     assert (
@@ -295,7 +342,8 @@ async def test_export_dev_auth_with_db_records_usage_without_500(tmp_path: Path)
     )
     app.state.rate_limiter = _RateLimiterStub(allowed=True)
 
-    resp = await _post_export(app)
+    job_id = await _seed_audited_project(app)
+    resp = await _post_export(app, str(job_id))
 
     assert resp.status_code == 200
     summary = await app.state.entitlements.usage(_dev_user())
@@ -318,7 +366,8 @@ async def test_export_returns_urls_when_usage_recording_fails(tmp_path: Path) ->
     app.state.rate_limiter = _RateLimiterStub(allowed=True)
     app.state.entitlements.consume_export = AsyncMock(side_effect=RuntimeError("db unavailable"))
 
-    resp = await _post_export(app)
+    job_id = await _seed_audited_project(app)
+    resp = await _post_export(app, str(job_id))
 
     assert resp.status_code == 200
     assert (

@@ -327,6 +327,7 @@ function App() {
   const profileImageUrlRef = useRef('')
   const activeProjectIdRef = useRef<string | null>(null)
   const sectionVersionsRef = useRef<Record<string, number>>({})
+  const sectionDraftsRef = useRef<Record<string, string>>(sectionDrafts)
   const readmeVersionRef = useRef(0)
   const draftSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const readmeSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -594,6 +595,7 @@ function App() {
     setActiveJobTitle(metadata.projectTitle)
     setShowAllSafeFiles(false)
     setDownloadUrls(null)
+    sectionDraftsRef.current = nextSectionDrafts
     setSectionDrafts(nextSectionDrafts)
     setSectionAudits(metadata.sectionAudits ?? {})
     setClarificationDrafts(nextClarificationDrafts)
@@ -751,31 +753,34 @@ function App() {
 
     try {
       const saved = await saveReadmeDraft(projectId, content, version)
-      if (!isActiveRequest()) return
+      if (!isActiveRequest()) return false
       await persistSavedReadme(projectId, saved.content, saved.version)
+      return true
     } catch (error) {
-      if (!isActiveRequest()) return
+      if (!isActiveRequest()) return false
       if (!(error instanceof ApiClientError) || error.status !== 409) {
         setNotice(DRAFT_SAVE_FAILED_NOTICE)
-        return
+        return false
       }
 
       const detail = await getProject(projectId).catch(() => null)
-      if (!isActiveRequest()) return
+      if (!isActiveRequest()) return false
       const latestVersion = detail?.readme_version
       if (latestVersion === undefined) {
         setNotice(README_CONFLICT_NOTICE)
-        return
+        return false
       }
 
       readmeVersionRef.current = latestVersion
       try {
         const retried = await saveReadmeDraft(projectId, content, latestVersion)
-        if (!isActiveRequest()) return
+        if (!isActiveRequest()) return false
         await persistSavedReadme(projectId, retried.content, retried.version)
+        return true
       } catch {
-        if (!isActiveRequest()) return
+        if (!isActiveRequest()) return false
         setNotice(README_CONFLICT_NOTICE)
+        return false
       }
     }
   }
@@ -969,6 +974,7 @@ function App() {
 
   const handleSectionDraftChange = (sectionId: string, value: string) => {
     const nextDrafts = { ...sectionDrafts, [sectionId]: value }
+    sectionDraftsRef.current = nextDrafts
     const nextAudits = sectionAudits[sectionId]
       ? { ...sectionAudits, [sectionId]: { ...sectionAudits[sectionId], fresh: false } }
       : sectionAudits
@@ -1035,6 +1041,25 @@ function App() {
     return saveDraftToServer(projectId, sectionId, content, version)
   }
 
+  const flushReadmeDraft = async (projectId: string): Promise<boolean> => {
+    if (readmeSaveTimerRef.current) {
+      clearTimeout(readmeSaveTimerRef.current)
+      readmeSaveTimerRef.current = null
+    }
+    return saveReadmeToServer(projectId, readmeDraft, readmeVersionRef.current)
+  }
+
+  const flushAllDrafts = async (projectId: string): Promise<boolean> => {
+    const readmeSaved = await flushReadmeDraft(projectId)
+    if (!readmeSaved) return false
+    for (const section of projectResult.outputs.business_sections) {
+      const content = sectionDraftsRef.current[section.section_id] ?? section.content
+      const saved = await flushSectionDraft(projectId, section.section_id, content)
+      if (!saved) return false
+    }
+    return true
+  }
+
   const handleAuditSections = async (
     sectionIds?: string[],
     overrides?: Record<string, string>,
@@ -1052,6 +1077,7 @@ function App() {
 
     const targets =
       sectionIds ?? projectResult.outputs.business_sections.map((section) => section.section_id)
+    const auditedContents: Record<string, string> = {}
     setIsAuditing(true)
     try {
       for (const sectionId of targets) {
@@ -1059,14 +1085,20 @@ function App() {
           (candidate) => candidate.section_id === sectionId,
         )
         if (!section) continue
-        const content = overrides?.[sectionId] ?? sectionDrafts[sectionId] ?? section.content
+        const content =
+          overrides?.[sectionId] ?? sectionDraftsRef.current[sectionId] ?? section.content
+        auditedContents[sectionId] = content
         const saved = await flushSectionDraft(projectId, sectionId, content)
         if (!saved) return null
       }
 
       const audits = await auditProjectSections(projectId, sectionIds)
       const nextAudits = { ...sectionAudits }
-      for (const audit of audits) nextAudits[audit.section_id] = audit
+      for (const audit of audits) {
+        const changed =
+          sectionDraftsRef.current[audit.section_id] !== auditedContents[audit.section_id]
+        nextAudits[audit.section_id] = changed ? { ...audit, fresh: false } : audit
+      }
       setSectionAudits(nextAudits)
       if (activeHistoryId) {
         setHistory((items) =>
@@ -1126,6 +1158,8 @@ function App() {
       return
     }
 
+    const flushed = await flushAllDrafts(projectId)
+    if (!flushed) return
     const sectionIds = projectResult.outputs.business_sections.map((section) => section.section_id)
     let audits = sectionAudits
     if (sectionIds.some((sectionId) => !isSectionAuditPassed(audits[sectionId]))) {
@@ -1207,7 +1241,11 @@ function App() {
     activeProjectIdRef.current = item.projectId ?? null
     sectionVersionsRef.current = { ...(item.sectionVersions ?? {}) }
     setActiveJobTitle(item.projectTitle)
-    setSectionDrafts(normalizeSectionDrafts(item.sectionDrafts ?? createSectionDrafts(item.result)))
+    const nextDrafts = normalizeSectionDrafts(
+      item.sectionDrafts ?? createSectionDrafts(item.result),
+    )
+    sectionDraftsRef.current = nextDrafts
+    setSectionDrafts(nextDrafts)
     setSectionAudits(item.sectionAudits ?? {})
     setClarificationDrafts(createClarificationDrafts(item.result))
     setReadmeDraft(item.readmeDraft ?? item.result.outputs.technical_readme)

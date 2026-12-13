@@ -1,13 +1,12 @@
 import { Check, CircleAlert, Info, ShieldCheck } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { cn } from '@/lib/utils'
-import { isSectionNeedsInputResolved, stripSectionPrefix } from '../../lib/projectHelpers'
+import { stripSectionPrefix } from '../../lib/projectHelpers'
 import type { BusinessSection, SectionAudit } from '../../types'
 
 export interface SectionOutlineProps {
   sections: BusinessSection[]
   activeSection: string
-  sectionDrafts: Record<string, string>
   sectionAudits: Record<string, SectionAudit>
   isAuditing: boolean
   isApiMode: boolean
@@ -15,23 +14,18 @@ export interface SectionOutlineProps {
   onAuditAll: () => void
 }
 
-function resolveStatusLabel(
-  section: BusinessSection,
-  draft: string,
-  audit: SectionAudit | undefined,
-): string {
+function resolveStatusLabel(section: BusinessSection, audit: SectionAudit | undefined): string {
   if (audit?.fresh && audit.status === 'PASSED') return `Lulus audit · ${Math.round(audit.score)}%`
   if (audit?.fresh && audit.status === 'FAILED') return 'Perlu perbaikan'
   if (audit) return 'Audit kedaluwarsa'
   if (section.mode === 'AUTOMATE') return 'Terverifikasi otomatis'
   if (section.mode === 'AUGMENT') return 'Perlu tinjauan'
-  return isSectionNeedsInputResolved(section, draft) ? 'Dilengkapi manual' : 'Menunggu klarifikasi'
+  return 'Menunggu audit'
 }
 
 export function SectionOutline({
   sections,
   activeSection,
-  sectionDrafts,
   sectionAudits,
   isAuditing,
   isApiMode,
@@ -55,9 +49,7 @@ export function SectionOutline({
         {isAuditing ? 'Memeriksa semua...' : 'Periksa semua'}
       </Button>
       {sections.map((section, index) => {
-        const draft = sectionDrafts[section.section_id] ?? section.content
         const audit = sectionAudits[section.section_id]
-        const isResolved = isSectionNeedsInputResolved(section, draft)
         const isActive = section.section_id === activeSection
         const statusIconClass = cn(
           'size-4 shrink-0',
@@ -73,9 +65,7 @@ export function SectionOutline({
                     ? 'text-success'
                     : section.mode === 'AUGMENT'
                       ? 'text-warning'
-                      : isResolved
-                        ? 'text-success'
-                        : 'text-destructive',
+                      : 'text-destructive',
         )
         return (
           <button
@@ -106,7 +96,7 @@ export function SectionOutline({
                   isActive ? 'text-primary-foreground/80' : 'text-muted-foreground',
                 )}
               >
-                {resolveStatusLabel(section, draft, audit)}
+                {resolveStatusLabel(section, audit)}
               </small>
             </span>
             {audit?.fresh && audit.status === 'PASSED' ? (
@@ -119,8 +109,6 @@ export function SectionOutline({
               <Check className={statusIconClass} aria-hidden="true" />
             ) : section.mode === 'AUGMENT' ? (
               <Info className={statusIconClass} aria-hidden="true" />
-            ) : isResolved ? (
-              <Check className={statusIconClass} aria-hidden="true" />
             ) : (
               <CircleAlert className={statusIconClass} aria-hidden="true" />
             )}

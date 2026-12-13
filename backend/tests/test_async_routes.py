@@ -885,3 +885,103 @@ async def test_legacy_export_blocks_tampered_content(tmp_path: Path) -> None:
 
     assert resp.status_code == 409
     assert resp.json()["error_code"] == "AUDIT_REQUIRED"
+
+
+@pytest.mark.asyncio
+async def test_legacy_export_rejects_unknown_job_id(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects/export",
+            json={
+                "job_id": str(uuid.uuid4()),
+                "template_type": "GEMASTIK",
+                "project_title": "acme/demo",
+                "technical_readme": "# Demo",
+                "business_sections": [
+                    {"section_id": "sec_1", "title": "Bab 1", "content": "Isi palsu."}
+                ],
+            },
+        )
+
+    assert resp.status_code == 409
+    assert resp.json()["error_code"] == "AUDIT_REQUIRED"
+
+
+@pytest.mark.asyncio
+async def test_legacy_export_allows_matching_audited_content(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, job_id = await _seed_project(app, with_result=True)
+    content = await _seed_passing_audit(app, project_id)
+    publish = AsyncMock(
+        return_value=DownloadUrls(
+            pdf_url="https://storage.example.com/proposal.pdf",
+            readme_url="https://storage.example.com/README.md",
+        )
+    )
+    app.state.export_storage.publish = publish
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects/export",
+            json={
+                "job_id": str(job_id),
+                "template_type": "GEMASTIK",
+                "project_title": "acme/demo",
+                "technical_readme": "# Demo",
+                "business_sections": [
+                    {"section_id": "sec_1", "title": "Bab 1", "content": content}
+                ],
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["download_urls"]["pdf_url"].endswith("proposal.pdf")
+
+
+@pytest.mark.asyncio
+async def test_audit_endpoint_rejects_unknown_section(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    _mock_audit(app)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            f"/api/v1/projects/{project_id}/audit",
+            json={"section_ids": ["missing_section"]},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["error_code"] == "NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_audit_failure_preserves_prior_passing_audit(tmp_path: Path) -> None:
+    from app.core.exceptions import AppError, ErrorCode
+
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    await _seed_passing_audit(app, project_id)
+    async with app.state.session_factory() as session:
+        before = await ProjectRepository(session).get_section(project_id, "sec_1")
+        assert before is not None
+        prior = dict(before.audit_result or {})
+
+    _mock_audit(app)
+    app.state.llm.audit_sections.side_effect = AppError(
+        502, ErrorCode.AUDIT_UNAVAILABLE, "Audit model unavailable."
+    )
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/audit", json={})
+
+    assert resp.status_code == 502
+    async with app.state.session_factory() as session:
+        after = await ProjectRepository(session).get_section(project_id, "sec_1")
+        assert after is not None
+        assert after.audit_result == prior

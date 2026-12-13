@@ -196,7 +196,6 @@ export function WorkspaceView({
             <SectionOutline
               sections={businessSections}
               activeSection={activeSection}
-              sectionDrafts={sectionDrafts}
               sectionAudits={sectionAudits}
               isAuditing={isAuditing}
               isApiMode={isApiMode}
@@ -242,7 +241,6 @@ export function WorkspaceView({
                   <SectionOutline
                     sections={businessSections}
                     activeSection={activeSection}
-                    sectionDrafts={sectionDrafts}
                     sectionAudits={sectionAudits}
                     isAuditing={isAuditing}
                     isApiMode={isApiMode}

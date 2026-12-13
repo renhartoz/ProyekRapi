@@ -269,6 +269,10 @@ describe('App end-to-end state coordination', () => {
               { code: 'TOO_SHORT', severity: 'error', message: 'Bagian terlalu pendek.' },
             ])
       }
+      if (url.endsWith('/projects/project_live_42/readme') && init?.method === 'PATCH') {
+        const payload = JSON.parse(String(init.body)) as { content: string }
+        return jsonResponse({ content: payload.content, version: 1 })
+      }
       if (url.endsWith('/projects/project_live_42/exports') && init?.method === 'POST') {
         return jsonResponse({
           download_urls: {
@@ -394,6 +398,12 @@ describe('App end-to-end state coordination', () => {
     expect(exportCall).toBeDefined()
     expect(clickedDownloads).toEqual(['Proposal.pdf', 'README.md'])
     expect(host.querySelector('.toast')?.textContent).toContain('Dokumen final siap diunduh.')
+
+    act(() => {
+      const editor = host.querySelector('textarea.augment-editor') as HTMLTextAreaElement | null
+      if (editor) setInputValue(editor, 'Dampak proyek berubah setelah audit.')
+    })
+    expect(host.querySelector('.audit-stale')?.textContent).toContain('Audit kedaluwarsa')
   })
 
   it('applies Quick Fix, audits the section, and never calls the legacy generate route', async () => {
@@ -622,6 +632,10 @@ describe('App end-to-end state coordination', () => {
       }
       if (url.endsWith('/projects/project_mutual_1/audit') && init?.method === 'POST') {
         return Promise.resolve(auditResponse('sec_1', 'PASSED', 85))
+      }
+      if (url.endsWith('/projects/project_mutual_1/readme') && init?.method === 'PATCH') {
+        const payload = JSON.parse(String(init.body)) as { content: string }
+        return Promise.resolve(jsonResponse({ content: payload.content, version: 1 }))
       }
       if (url.endsWith('/projects/project_mutual_1/exports')) {
         return new Promise<Response>((resolve) => {
