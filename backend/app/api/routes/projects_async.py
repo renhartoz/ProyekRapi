@@ -48,6 +48,7 @@ from app.services.entitlements import EntitlementService
 from app.services.fact_pack import facts_to_markdown
 from app.services.jobs import JobDispatcher
 from app.services.section_audit import (
+    audit_gate_failures,
     build_section_audit,
     deterministic_findings,
     is_audit_fresh,
@@ -567,31 +568,37 @@ async def export_project(
         raise AppError(409, ErrorCode.CONFLICT, "Project result is not available yet.")
 
     result = ProjectResult.model_validate(project.result)
-    sections = await repo.list_sections(project.id)
-    export_sections = (
-        [
-            ExportBusinessSection(
-                section_id=section.section_id,
-                title=section.title,
-                content=section.content,
-            )
-            for section in sections
-        ]
-        if sections
-        else [
-            ExportBusinessSection(
-                section_id=section.section_id,
-                title=section.title,
-                content=section.content,
-            )
-            for section in result.outputs.business_sections
-        ]
+    await repo.ensure_section_rows(
+        project.id,
+        [section.model_dump(mode="json") for section in result.outputs.business_sections],
     )
+    sections = await repo.list_sections(project.id)
+    failures = audit_gate_failures(
+        [(section.section_id, section.content, section.audit_result) for section in sections]
+    )
+    if failures:
+        raise AppError(
+            409,
+            ErrorCode.AUDIT_REQUIRED,
+            f"Audit diperlukan sebelum ekspor untuk bagian: {', '.join(failures)}.",
+        )
+    export_sections = [
+        ExportBusinessSection(
+            section_id=section.section_id,
+            title=section.title,
+            content=section.content,
+        )
+        for section in sections
+    ]
     export_request = ExportProjectRequest(
         job_id=result.job_id,
         template_type=_template_type(project.template_type),
         project_title=project.title,
-        technical_readme=result.outputs.technical_readme,
+        technical_readme=(
+            project.readme_draft
+            if project.readme_draft is not None
+            else result.outputs.technical_readme
+        ),
         business_sections=export_sections,
     )
 

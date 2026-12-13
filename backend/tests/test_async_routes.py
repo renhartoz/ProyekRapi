@@ -626,6 +626,7 @@ async def test_missing_section_returns_not_found(tmp_path: Path) -> None:
 async def test_export_returns_signed_urls_and_consumes_quota(tmp_path: Path) -> None:
     app, engine = await _make_app(tmp_path)
     project_id, job_id = await _seed_project(app, with_result=True)
+    await _seed_passing_audit(app, project_id)
     publish = AsyncMock(
         return_value=DownloadUrls(
             pdf_url="https://storage.example.com/proposal.pdf?sig=1",
@@ -774,3 +775,113 @@ async def test_audit_endpoint_keeps_prior_audit_on_llm_failure(tmp_path: Path) -
         section = await ProjectRepository(session).get_section(project_id, "sec_1")
         assert section is not None
         assert section.audit_result is None
+
+
+async def _seed_passing_audit(
+    app: FastAPI, project_id: uuid.UUID, content: str | None = None
+) -> str:
+    from app.services.section_audit import build_section_audit
+
+    async with app.state.session_factory() as session:
+        repo = ProjectRepository(session)
+        section = await repo.get_section(project_id, "sec_1")
+        assert section is not None
+        if content is not None:
+            section.content = content
+            await session.commit()
+        audit = build_section_audit(
+            "sec_1",
+            section.content,
+            88.0,
+            "",
+            [],
+            datetime.now(UTC),
+        )
+        await repo.set_section_audit(project_id, "sec_1", audit.model_dump(mode="json"))
+        return section.content
+
+
+@pytest.mark.asyncio
+async def test_export_blocks_when_audit_missing(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/exports")
+
+    assert resp.status_code == 409
+    assert resp.json()["error_code"] == "AUDIT_REQUIRED"
+    assert "sec_1" in resp.json()["message"]
+
+
+@pytest.mark.asyncio
+async def test_export_blocks_when_audit_is_stale(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    await _seed_passing_audit(app, project_id)
+    async with app.state.session_factory() as session:
+        repo = ProjectRepository(session)
+        section = await repo.get_section(project_id, "sec_1")
+        assert section is not None
+        section.content = "Isi berubah."
+        await session.commit()
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/exports")
+
+    assert resp.status_code == 409
+    assert resp.json()["error_code"] == "AUDIT_REQUIRED"
+
+
+@pytest.mark.asyncio
+async def test_export_uses_saved_readme_draft(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    await _seed_passing_audit(app, project_id)
+    async with app.state.session_factory() as session:
+        repo = ProjectRepository(session)
+        project = await repo.get_for_user(project_id, uuid.UUID(DEV_USER_ID))
+        assert project is not None
+        await repo.update_readme_draft(project_id, project.user_id, "# README manual", 0)
+
+    publish = AsyncMock(
+        return_value=DownloadUrls(
+            pdf_url="https://storage.example.com/proposal.pdf",
+            readme_url="https://storage.example.com/README.md",
+        )
+    )
+    app.state.export_storage.publish = publish
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/exports")
+
+    assert resp.status_code == 200
+    assert publish.await_args.args[0].technical_readme == "# README manual"
+
+
+@pytest.mark.asyncio
+async def test_legacy_export_blocks_tampered_content(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, job_id = await _seed_project(app, with_result=True)
+    await _seed_passing_audit(app, project_id)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            "/api/v1/projects/export",
+            json={
+                "job_id": str(job_id),
+                "template_type": "GEMASTIK",
+                "project_title": "acme/demo",
+                "technical_readme": "# Demo",
+                "business_sections": [
+                    {"section_id": "sec_1", "title": "Bab 1", "content": "Isi palsu."}
+                ],
+            },
+        )
+
+    assert resp.status_code == 409
+    assert resp.json()["error_code"] == "AUDIT_REQUIRED"

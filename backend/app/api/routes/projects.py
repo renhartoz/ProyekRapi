@@ -1,5 +1,6 @@
 import logging
 import re
+import uuid
 from pathlib import Path
 from typing import Annotated
 
@@ -16,6 +17,7 @@ from app.api.deps import (
 from app.core.auth import CurrentUser, get_current_user
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
+from app.db.repositories import JobRepository, ProjectRepository
 from app.schemas.project import (
     ExportProjectRequest,
     ExportProjectResponse,
@@ -24,6 +26,7 @@ from app.schemas.project import (
 )
 from app.services.entitlements import EntitlementService
 from app.services.pipeline import ProjectPipeline
+from app.services.section_audit import audit_gate_failures
 from app.services.storage import ExportStorage
 
 DOWNLOAD_FILENAME_PATTERN: re.Pattern[str] = re.compile(
@@ -80,6 +83,46 @@ async def generate_project(
     return response
 
 
+async def _enforce_legacy_audit_gate(
+    request: Request,
+    payload: ExportProjectRequest,
+    current_user: CurrentUser,
+) -> None:
+    session_factory = getattr(request.app.state, "session_factory", None)
+    if session_factory is None:
+        return
+    try:
+        job_id = uuid.UUID(payload.job_id)
+        user_id = uuid.UUID(current_user.id)
+    except ValueError:
+        return
+    async with session_factory() as session:
+        job = await JobRepository(session).get_for_user(job_id, user_id)
+        if job is None or job.project_id is None:
+            return
+        sections = await ProjectRepository(session).list_sections(job.project_id)
+        if not sections:
+            return
+        stored = {section.section_id: section for section in sections}
+        submitted = {section.section_id: section for section in payload.business_sections}
+        failures: list[str] = []
+        for section_id, section in submitted.items():
+            stored_section = stored.get(section_id)
+            if stored_section is None:
+                failures.append(section_id)
+                continue
+            failures.extend(
+                audit_gate_failures([(section_id, section.content, stored_section.audit_result)])
+            )
+        failures.extend(section_id for section_id in stored if section_id not in submitted)
+        if failures:
+            raise AppError(
+                409,
+                ErrorCode.AUDIT_REQUIRED,
+                f"Audit diperlukan sebelum ekspor untuk bagian: {', '.join(failures)}.",
+            )
+
+
 @router.post("/projects/export")
 async def export_project(
     request: Request,
@@ -89,6 +132,7 @@ async def export_project(
     _quota: Annotated[None, Depends(require_export_quota)],
     entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
 ) -> ExportProjectResponse:
+    await _enforce_legacy_audit_gate(request, payload, current_user)
     export_storage: ExportStorage = request.app.state.export_storage
     download_urls = await export_storage.publish(payload, current_user)
     try:
