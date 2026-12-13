@@ -11,3 +11,5 @@ backend/data/
 exports/
 chroma_db/
 *.pyc
+
+.superpowers/
