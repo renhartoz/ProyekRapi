@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     inngest_signing_key: str = ""
     job_stale_seconds: int = 300
     job_max_seconds: int = 180
+    job_concurrency: int = 5
 
     sentry_dsn: str = ""
     sentry_traces_sample_rate: float = 0.1

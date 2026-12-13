@@ -599,4 +599,14 @@ def test_inngest_function_caps_concurrent_project_jobs() -> None:
     config = functions[0].get_config("https://api.example.com/api/inngest")
 
     assert config.main.concurrency is not None
-    assert [(item.limit, item.scope) for item in config.main.concurrency] == [(10, "fn")]
+    assert [(item.limit, item.scope) for item in config.main.concurrency] == [(5, "fn")]
+
+
+def test_inngest_concurrency_is_configurable() -> None:
+    settings = Settings(_env_file=None, job_concurrency=3)
+    _, functions = build_inngest_bundle(settings, None, MagicMock())
+
+    config = functions[0].get_config("https://api.example.com/api/inngest")
+
+    assert config.main.concurrency is not None
+    assert [item.limit for item in config.main.concurrency] == [3]

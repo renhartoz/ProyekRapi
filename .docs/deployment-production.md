@@ -77,9 +77,11 @@ fit the 768-dimensional column. The Qwen3-Embedding-8B route uses Vercel AI Gate
 existing 768-dimensional schema), authenticates with `AI_GATEWAY_API_KEY` or the Vercel
 `VERCEL_OIDC_TOKEN`, and is covered by the AI Gateway free monthly credits. The free
 Gateway tier is rate-limited (roughly 10 embedding requests per minute in our smoke
-test); supporting 10 concurrent generations requires purchased AI Gateway credits,
+test); supporting 10 simultaneous generations requires purchased AI Gateway credits,
 which unlock the higher paid-tier limits. In a 10-worker × 10-batch smoke test, the paid
-tier completed 100/100 requests in about 15 seconds.
+tier completed 100/100 requests in about 15 seconds. Inngest then caps actual concurrent
+jobs at `JOB_CONCURRENCY` (default 5, matching the current Inngest plan limit); additional
+jobs queue and are processed in waves.
 The vector store also validates every embedding length before insert and fails the job
 with `INTERNAL_SERVER_ERROR` on a dimension mismatch. Chroma remains a development-only
 fallback (`ENVIRONMENT=development`), never a production store. The
@@ -250,6 +252,7 @@ The backend also sends its own `Content-Security-Policy` header via
 | `INNGEST_EVENT_KEY` | yes | `""` | Inngest event key for `proyekrapi/job.requested` |
 | `INNGEST_SIGNING_KEY` | yes | `""` | Inngest serve signing key |
 | `JOB_STALE_SECONDS` | no | `300` | reclaim RUNNING jobs older than this |
+| `JOB_CONCURRENCY` | no | `5` | Inngest function concurrency; must not exceed the Inngest plan limit |
 | `RATE_LIMIT_ENABLED` | yes | `true` | disable only outside prod |
 | `MONTHLY_PROJECT_LIMIT` | no | `20` | `pro` plan project quota |
 | `MONTHLY_EXPORT_LIMIT` | no | `100` | `pro` plan export quota |

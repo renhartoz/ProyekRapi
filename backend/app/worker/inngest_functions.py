@@ -28,7 +28,7 @@ def build_inngest_bundle(
         fn_id="project-job-requested",
         name="Project job requested",
         trigger=TriggerEvent(event=JOB_REQUESTED_EVENT),
-        concurrency=[Concurrency(limit=10, scope="fn")],
+        concurrency=[Concurrency(limit=settings.job_concurrency, scope="fn")],
         retries=3,
         timeouts=Timeouts(finish=timedelta(seconds=settings.job_max_seconds + 30)),
     )
