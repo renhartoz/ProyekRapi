@@ -13,3 +13,5 @@ chroma_db/
 *.pyc
 
 .superpowers/
+
+node_modules/
