@@ -44,9 +44,7 @@ class UserRepository:
         return user
 
     async def get_by_clerk_id(self, clerk_user_id: str) -> User | None:
-        return await self.session.scalar(
-            select(User).where(User.clerk_user_id == clerk_user_id)
-        )
+        return await self.session.scalar(select(User).where(User.clerk_user_id == clerk_user_id))
 
     async def upsert_dev_user(
         self,
@@ -375,13 +373,9 @@ class BillingRepository:
             select(BillingInvoice).where(BillingInvoice.external_id == external_id)
         )
 
-    async def get_invoice_by_provider_id(
-        self, provider_invoice_id: str
-    ) -> BillingInvoice | None:
+    async def get_invoice_by_provider_id(self, provider_invoice_id: str) -> BillingInvoice | None:
         return await self.session.scalar(
-            select(BillingInvoice).where(
-                BillingInvoice.provider_invoice_id == provider_invoice_id
-            )
+            select(BillingInvoice).where(BillingInvoice.provider_invoice_id == provider_invoice_id)
         )
 
     async def get_invoice_by_idempotency(

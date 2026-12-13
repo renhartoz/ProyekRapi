@@ -104,9 +104,9 @@ async def cancel_subscription(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
 ) -> CancelResponse:
-    status, cancel_at_period_end, period_end = await _service(
-        request, entitlements
-    ).cancel(current_user)
+    status, cancel_at_period_end, period_end = await _service(request, entitlements).cancel(
+        current_user
+    )
     return CancelResponse(
         status=status,
         cancel_at_period_end=cancel_at_period_end,

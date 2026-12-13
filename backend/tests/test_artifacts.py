@@ -51,9 +51,7 @@ def _requirements(
 ) -> tuple[ArtifactRequirement, ...]:
     spec = get_template_spec(template_type)
     return next(
-        section.required_artifacts
-        for section in spec.sections
-        if section.section_id == section_id
+        section.required_artifacts for section in spec.sections if section.section_id == section_id
     )
 
 
@@ -83,7 +81,7 @@ def test_extract_mermaid_blocks_and_structural_validation() -> None:
 
 
 def test_mermaid_extraction_handles_nesting_crlf_and_tilde_fences() -> None:
-    nested = '````\n```mermaid\nflowchart LR\n  A --> B\n```\n````'
+    nested = "````\n```mermaid\nflowchart LR\n  A --> B\n```\n````"
     tilde = "~~~mermaid\r\nflowchart LR\r\n  A --> B\r\n~~~"
 
     assert extract_mermaid_blocks(nested) == []
@@ -277,8 +275,7 @@ def test_business_prompt_lists_required_artifacts_and_syntax_examples() -> None:
     user_prompt = str(messages[1]["content"])
 
     expected_gemastik_4 = (
-        "required_artifacts: table: Tabel tumpukan teknologi; "
-        "mermaid: Diagram arsitektur sistem"
+        "required_artifacts: table: Tabel tumpukan teknologi; mermaid: Diagram arsitektur sistem"
     )
     assert expected_gemastik_4 in user_prompt
     assert "required_artifacts: table: Tabel dampak terukur" in user_prompt
@@ -351,9 +348,7 @@ async def test_pipeline_applies_validation_without_rewriting_content(tmp_path) -
         ],
     )
     mock_llm = MagicMock()
-    mock_llm.generate_outputs = AsyncMock(
-        return_value=(fake_outputs, 95.0, AutonomyMode.AUTOMATE)
-    )
+    mock_llm.generate_outputs = AsyncMock(return_value=(fake_outputs, 95.0, AutonomyMode.AUTOMATE))
     pipeline = ProjectPipeline(
         settings=Settings(
             _env_file=None,

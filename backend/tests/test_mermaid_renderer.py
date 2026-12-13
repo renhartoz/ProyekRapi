@@ -12,13 +12,7 @@ def _write_cli(path: Path, body: str) -> Path:
     return script
 
 
-_PNG = (
-    b"\x89PNG\r\n\x1a\n"
-    b"\x00\x00\x00\rIHDR"
-    b"\x00\x00\x00\x01"
-    b"\x00\x00\x00\x01"
-    b"\x08\x06\x00\x00\x00"
-)
+_PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00"
 
 
 def _image_script() -> str:
@@ -27,7 +21,7 @@ def _image_script() -> str:
         'while [ "$#" -gt 0 ]; do\n'
         '  case "$1" in\n'
         '    -o) out="$2"; shift 2 ;;\n'
-        '    *) shift ;;\n'
+        "    *) shift ;;\n"
         "  esac\n"
         "done\n"
         'cat "$PNG_SOURCE" > "$out"\n'
@@ -62,7 +56,7 @@ def test_render_rejects_non_png_output(tmp_path: Path) -> None:
         'while [ "$#" -gt 0 ]; do\n'
         '  case "$1" in\n'
         '    -o) out="$2"; shift 2 ;;\n'
-        '    *) shift ;;\n'
+        "    *) shift ;;\n"
         "  esac\n"
         "done\n"
         'printf "NOTPNG" > "$out"\n',

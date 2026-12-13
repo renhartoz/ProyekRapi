@@ -75,9 +75,7 @@ def verify_svix_signature(
     expected = base64.b64encode(
         hmac.new(_secret_bytes(secret), signed, hashlib.sha256).digest()
     ).decode()
-    candidates = [
-        part.split(",", 1)[1] for part in signature.split() if part.startswith("v1,")
-    ]
+    candidates = [part.split(",", 1)[1] for part in signature.split() if part.startswith("v1,")]
     if not any(hmac.compare_digest(expected, candidate) for candidate in candidates):
         raise AppError(401, ErrorCode.INVALID_WEBHOOK, "Invalid Svix signature.")
 
@@ -139,9 +137,7 @@ async def anonymize_user(
     await session.execute(delete(Project).where(Project.user_id == user.id))
     await session.execute(delete(Job).where(Job.user_id == user.id))
     await session.execute(delete(UsageEvent).where(UsageEvent.user_id == user.id))
-    subscription = await session.scalar(
-        select(Subscription).where(Subscription.user_id == user.id)
-    )
+    subscription = await session.scalar(select(Subscription).where(Subscription.user_id == user.id))
     if subscription is not None:
         subscription.plan = "free"
         subscription.status = "canceled"
@@ -153,15 +149,11 @@ async def anonymize_user(
     )
     for invoice in invoices:
         invoice.invoice_url = "redacted"
-    events = await session.scalars(
-        select(PaymentEvent).where(PaymentEvent.user_id == user.id)
-    )
+    events = await session.scalars(select(PaymentEvent).where(PaymentEvent.user_id == user.id))
     for event in events:
         payload = event.payload if isinstance(event.payload, dict) else {}
         event.payload = {
-            key: payload[key]
-            for key in ("id", "status", "amount", "currency")
-            if key in payload
+            key: payload[key] for key in ("id", "status", "amount", "currency") if key in payload
         }
     user.email = None
     user.name = "Deleted user"

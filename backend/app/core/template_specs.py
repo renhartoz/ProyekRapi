@@ -163,9 +163,7 @@ TEMPLATE_SPECS: dict[TemplateType, TemplateSpec] = {
                     "Jelaskan arsitektur sistem, dependensi, basis data, dan "
                     "keputusan teknis utama dalam repositori."
                 ),
-                required_artifacts=(
-                    ArtifactRequirement(kind="mermaid", label="Diagram modul"),
-                ),
+                required_artifacts=(ArtifactRequirement(kind="mermaid", label="Diagram modul"),),
             ),
             SectionSpec(
                 section_id="sec_3",

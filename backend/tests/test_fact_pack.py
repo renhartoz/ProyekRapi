@@ -74,14 +74,7 @@ def test_pyproject_manifest_detection() -> None:
 
 
 def test_requirements_manifest_detection() -> None:
-    content = (
-        "# runtime\n"
-        "Flask==3.0.0\n"
-        "pytest>=8.0\n"
-        "-r base.txt\n"
-        "psycopg[binary]>=3.2\n"
-        "\n"
-    )
+    content = "# runtime\nFlask==3.0.0\npytest>=8.0\n-r base.txt\npsycopg[binary]>=3.2\n\n"
 
     tech_stack, _ = _manifest_facts("requirements.txt", content)
 
@@ -185,15 +178,15 @@ def test_endpoint_detection_dedupes_and_annotates_source() -> None:
         "from fastapi import FastAPI\n"
         "app = FastAPI()\n"
         "\n"
-        "@app.get(\"/health\")\n"
+        '@app.get("/health")\n'
         "def health() -> dict[str, str]:\n"
         "    return {}\n"
         "\n"
-        "@router.post(\"/items\")\n"
+        '@router.post("/items")\n'
         "def create_item() -> dict[str, str]:\n"
         "    return {}\n"
         "\n"
-        "@app.route(\"/legacy\", methods=[\"GET\", \"POST\"])\n"
+        '@app.route("/legacy", methods=["GET", "POST"])\n'
         "def legacy() -> dict[str, str]:\n"
         "    return {}\n"
     )

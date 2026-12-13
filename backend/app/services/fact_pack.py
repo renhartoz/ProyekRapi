@@ -439,9 +439,7 @@ def _flask_methods(content: str, match: re.Match[str]) -> list[str]:
     methods_match = _FLASK_METHODS_PATTERN.search(line)
     if methods_match is None:
         return ["GET"]
-    methods = [
-        found.upper() for found in _QUOTED_METHOD_PATTERN.findall(methods_match.group(1))
-    ]
+    methods = [found.upper() for found in _QUOTED_METHOD_PATTERN.findall(methods_match.group(1))]
     return methods or ["GET"]
 
 

@@ -349,9 +349,7 @@ describe('downloadFile and downloadExportArtifacts', () => {
   })
 
   it('downloads a file via blob object URL and schedules URL revocation', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(new Response(new Blob(['pdf-content']), { status: 200 }))
+    const fetchMock = vi.fn().mockResolvedValue(new Response('pdf-content', { status: 200 }))
     const createObjectUrlSpy = vi.fn().mockReturnValue('blob:mock-1')
     const revokeObjectUrlSpy = vi.fn()
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
@@ -422,9 +420,9 @@ describe('downloadFile and downloadExportArtifacts', () => {
   it('staggers PDF and README downloads sequentially', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.endsWith('.pdf')) {
-        return new Response(new Blob(['pdf']), { status: 200 })
+        return new Response('pdf', { status: 200 })
       }
-      return new Response(new Blob(['# README']), { status: 200 })
+      return new Response('# README', { status: 200 })
     })
     const clickedDownloads: string[] = []
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (

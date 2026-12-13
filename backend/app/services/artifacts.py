@@ -22,9 +22,7 @@ __all__ = [
     "validate_numeric_claims",
 ]
 
-_FENCE_PATTERN: re.Pattern[str] = re.compile(
-    r"^[ \t]{0,3}(?P<fence>`{3,}|~{3,})(?P<info>[^`\n]*)$"
-)
+_FENCE_PATTERN: re.Pattern[str] = re.compile(r"^[ \t]{0,3}(?P<fence>`{3,}|~{3,})(?P<info>[^`\n]*)$")
 _DELIMITER_CELL_PATTERN: re.Pattern[str] = re.compile(r"^:?-+:?$")
 _MERMAID_HEADER_PATTERN: re.Pattern[str] = re.compile(
     r"^[ \t]*(?:graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?"
@@ -274,11 +272,7 @@ def _parse_number(raw: str) -> float | None:
 def _supported_percentages(metrics: ProjectMetrics | None) -> set[float]:
     if metrics is None:
         return set()
-    return {
-        float(metric.value)
-        for metric in metrics.impact_metrics
-        if metric.unit.strip() == "%"
-    }
+    return {float(metric.value) for metric in metrics.impact_metrics if metric.unit.strip() == "%"}
 
 
 def _supported_currency(metrics: ProjectMetrics | None) -> set[float]:
@@ -307,7 +301,7 @@ def validate_numeric_claims(
         claim = match.group(0).strip()
         if claim in seen:
             continue
-        numeric = _parse_number(claim[: -1].strip())
+        numeric = _parse_number(claim[:-1].strip())
         if numeric is not None and numeric in percentages:
             continue
         seen.add(claim)
@@ -378,18 +372,14 @@ def _validation_details(
         budget -= len(labels)
         joined = ", ".join(labels)
         details.append(
-            f"Diagram tidak valid: {joined}."
-            if is_indonesian
-            else f"Invalid diagrams: {joined}."
+            f"Diagram tidak valid: {joined}." if is_indonesian else f"Invalid diagrams: {joined}."
         )
 
     if unsupported and budget > 0:
         claims = list(unsupported[:budget])
         joined = ", ".join(claims)
         details.append(
-            f"Angka tanpa sumber: {joined}."
-            if is_indonesian
-            else f"Unsourced numbers: {joined}."
+            f"Angka tanpa sumber: {joined}." if is_indonesian else f"Unsourced numbers: {joined}."
         )
 
     return details
@@ -407,11 +397,7 @@ def apply_section_validation(
     if not validation.missing and not validation.invalid and not unsupported:
         return section.model_copy()
 
-    mode = (
-        section.mode
-        if section.mode == AutonomyMode.NEEDS_INPUT
-        else AutonomyMode.AUGMENT
-    )
+    mode = section.mode if section.mode == AutonomyMode.NEEDS_INPUT else AutonomyMode.AUGMENT
     base_note = _validation_base_note(language)
     details = _validation_details(validation, unsupported, language)
     validation_note = " ".join([base_note, *details]).strip()

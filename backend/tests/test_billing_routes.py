@@ -131,9 +131,7 @@ async def test_checkout_is_idempotent_and_uses_server_price(
     assert second.status_code == 200
     assert first.json()["invoice_id"] == second.json()["invoice_id"]
     async with app.state.session_factory() as session:
-        invoice = await session.scalar(
-            select(BillingInvoice).where(BillingInvoice.plan == "pro")
-        )
+        invoice = await session.scalar(select(BillingInvoice).where(BillingInvoice.plan == "pro"))
         assert invoice is not None
         assert invoice.amount == 99000
         assert invoice.status == "PENDING"
@@ -692,9 +690,7 @@ async def test_webhook_rejects_bad_token_and_amount_mismatch(
         )
     assert checkout.status_code == 200
     async with app.state.session_factory() as session:
-        invoice = await session.scalar(
-            select(BillingInvoice).where(BillingInvoice.plan == "pro")
-        )
+        invoice = await session.scalar(select(BillingInvoice).where(BillingInvoice.plan == "pro"))
         assert invoice is not None
         provider_id = invoice.provider_invoice_id
     async with _client(app) as client:

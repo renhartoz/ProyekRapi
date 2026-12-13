@@ -63,9 +63,7 @@ def _artifact_content(requirements: tuple[ArtifactRequirement, ...]) -> str:
             )
         else:
             diagrams += 1
-            blocks.append(
-                f"```mermaid\nflowchart LR\n  Client{diagrams} --> API{diagrams}\n```"
-            )
+            blocks.append(f"```mermaid\nflowchart LR\n  Client{diagrams} --> API{diagrams}\n```")
     return "\n\n".join(blocks)
 
 
@@ -153,9 +151,7 @@ def test_unsupported_metric_downgrades_and_supported_metric_passes() -> None:
         _section(content),
         section_spec.required_artifacts,
         facts,
-        ProjectMetrics(
-            impact_metrics=[ImpactMetric(value=40, unit="%", source="survei awal")]
-        ),
+        ProjectMetrics(impact_metrics=[ImpactMetric(value=40, unit="%", source="survei awal")]),
         spec.language,
     )
 

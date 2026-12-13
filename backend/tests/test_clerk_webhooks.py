@@ -171,9 +171,7 @@ async def test_clerk_user_deleted_anonymizes_and_removes_personal_data(tmp_path:
         )
         assert invoice is not None
         assert invoice.invoice_url == "redacted"
-        event = await session.scalar(
-            select(PaymentEvent).where(PaymentEvent.user_id == user_id)
-        )
+        event = await session.scalar(select(PaymentEvent).where(PaymentEvent.user_id == user_id))
         assert event is not None
         assert event.payload is not None
         assert "payer_email" not in event.payload

@@ -25,6 +25,7 @@ from app.services.xendit import XenditClient
 
 logger = logging.getLogger(__name__)
 
+
 def _add_month(start: datetime) -> datetime:
     year = start.year + (start.month // 12)
     month = start.month % 12 + 1
@@ -194,11 +195,7 @@ class BillingService:
             repo = BillingRepository(session)
             if plan == Plan.PROJECT_PACK.value:
                 subscription = await repo.get_subscription(user_id)
-                period_end = (
-                    subscription.current_period_end
-                    if subscription is not None
-                    else None
-                )
+                period_end = subscription.current_period_end if subscription is not None else None
                 if period_end is not None and period_end.tzinfo is None:
                     period_end = period_end.replace(tzinfo=UTC)
                 if (
@@ -260,10 +257,7 @@ class BillingService:
             if recovered is not None and (
                 recovered.status.upper() != "PENDING"
                 or recovered.amount != amount
-                or (
-                    recovered.expires_at is not None
-                    and recovered.expires_at <= datetime.now(UTC)
-                )
+                or (recovered.expires_at is not None and recovered.expires_at <= datetime.now(UTC))
             ):
                 await self._mark_invoice(invoice_id, "FAILED")
                 raise AppError(
@@ -438,9 +432,7 @@ class BillingService:
                 period_end = existing.current_period_end
                 if period_end is not None and period_end.tzinfo is None:
                     period_end = period_end.replace(tzinfo=UTC)
-                if existing.status == "active" and (
-                    period_end is None or period_end > now
-                ):
+                if existing.status == "active" and (period_end is None or period_end > now):
                     user.plan = Plan.PRO.value
                     start = now if period_end is None else max(now, period_end)
                     await repo.upsert_subscription(
@@ -493,9 +485,7 @@ class BillingService:
             raise AppError(400, ErrorCode.INVALID_WEBHOOK, "Malformed webhook payload.")
         data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
         reference = data.get("reference_id") or payload.get("reference_id")
-        provider_plan_id = (
-            data.get("recurring_plan_id") or data.get("plan_id") or data.get("id")
-        )
+        provider_plan_id = data.get("recurring_plan_id") or data.get("plan_id") or data.get("id")
         async with self._session_factory() as session:
             repo = BillingRepository(session)
             if await repo.get_event("xendit", event_id) is not None:
@@ -508,9 +498,7 @@ class BillingService:
                     subscription = None
             if subscription is None and isinstance(provider_plan_id, str):
                 subscription = await session.scalar(
-                    select(Subscription).where(
-                        Subscription.provider_plan_id == provider_plan_id
-                    )
+                    select(Subscription).where(Subscription.provider_plan_id == provider_plan_id)
                 )
             if subscription is None and isinstance(reference, str):
                 try:

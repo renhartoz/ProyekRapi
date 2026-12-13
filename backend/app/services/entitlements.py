@@ -154,9 +154,7 @@ class EntitlementService:
         if plan is Plan.PROJECT_PACK and self.session_factory is not None:
             async with self.session_factory() as session:
                 subscription = await session.scalar(
-                    select(Subscription).where(
-                        Subscription.user_id == self._user_id(user)
-                    )
+                    select(Subscription).where(Subscription.user_id == self._user_id(user))
                 )
                 if subscription is not None:
                     start = subscription.current_period_start or subscription.created_at
