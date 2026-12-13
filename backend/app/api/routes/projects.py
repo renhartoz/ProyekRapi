@@ -26,7 +26,7 @@ from app.schemas.project import (
 )
 from app.services.entitlements import EntitlementService
 from app.services.pipeline import ProjectPipeline
-from app.services.section_audit import audit_gate_failures
+from app.services.section_audit import format_section_ref, is_audit_fresh
 from app.services.storage import ExportStorage
 
 DOWNLOAD_FILENAME_PATTERN: re.Pattern[str] = re.compile(
@@ -87,6 +87,7 @@ async def _enforce_legacy_audit_gate(
     request: Request,
     payload: ExportProjectRequest,
     current_user: CurrentUser,
+    acknowledge_unverified: bool,
 ) -> None:
     session_factory = getattr(request.app.state, "session_factory", None)
     settings = getattr(request.app.state, "settings", None)
@@ -126,21 +127,27 @@ async def _enforce_legacy_audit_gate(
             )
         stored = {section.section_id: section for section in sections}
         submitted = {section.section_id: section for section in payload.business_sections}
-        failures: list[str] = []
+        hard_failures: list[str] = []
+        unverified: list[str] = []
         for section_id, section in submitted.items():
             stored_section = stored.get(section_id)
-            if stored_section is None:
-                failures.append(section_id)
+            if stored_section is None or stored_section.audit_result is None:
+                hard_failures.append(section_id)
                 continue
-            failures.extend(
-                audit_gate_failures([(section_id, section.content, stored_section.audit_result)])
+            if not is_audit_fresh(stored_section.audit_result, section.content):
+                hard_failures.append(section_id)
+                continue
+            if stored_section.audit_result.get("status") != "PASSED":
+                unverified.append(section_id)
+        hard_failures.extend(section_id for section_id in stored if section_id not in submitted)
+        if hard_failures or (unverified and not acknowledge_unverified):
+            labels = ", ".join(
+                format_section_ref(section_id) for section_id in [*hard_failures, *unverified]
             )
-        failures.extend(section_id for section_id in stored if section_id not in submitted)
-        if failures:
             raise AppError(
                 409,
                 ErrorCode.AUDIT_REQUIRED,
-                f"Audit diperlukan sebelum ekspor untuk bagian: {', '.join(failures)}.",
+                f"Audit diperlukan sebelum ekspor untuk bagian: {labels}.",
             )
 
 
@@ -152,8 +159,14 @@ async def export_project(
     _rate_limit: Annotated[None, Depends(enforce_export_rate_limit)],
     _quota: Annotated[None, Depends(require_export_quota)],
     entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
+    acknowledge_unverified: bool = False,
 ) -> ExportProjectResponse:
-    await _enforce_legacy_audit_gate(request, payload, current_user)
+    await _enforce_legacy_audit_gate(
+        request,
+        payload,
+        current_user,
+        acknowledge_unverified,
+    )
     export_storage: ExportStorage = request.app.state.export_storage
     download_urls = await export_storage.publish(payload, current_user)
     try:

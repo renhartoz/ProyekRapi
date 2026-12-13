@@ -812,7 +812,8 @@ async def test_export_blocks_when_audit_missing(tmp_path: Path) -> None:
 
     assert resp.status_code == 409
     assert resp.json()["error_code"] == "AUDIT_REQUIRED"
-    assert "sec_1" in resp.json()["message"]
+    assert "Bab 1" in resp.json()["message"]
+    assert "sec_1" not in resp.json()["message"]
 
 
 @pytest.mark.asyncio
@@ -872,6 +873,7 @@ async def test_legacy_export_blocks_tampered_content(tmp_path: Path) -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
         resp = await client.post(
             "/api/v1/projects/export",
+            params={"acknowledge_unverified": "true"},
             json={
                 "job_id": str(job_id),
                 "template_type": "GEMASTIK",
@@ -1010,3 +1012,29 @@ async def test_audit_reuses_fresh_result_without_calling_llm(tmp_path: Path) -> 
     assert first.json()["sections"][0]["score"] == 85.0
     assert second.json()["sections"][0]["score"] == 85.0
     assert mock.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_export_allows_acknowledged_unverified_sections(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    publish = AsyncMock(
+        return_value=DownloadUrls(
+            pdf_url="https://storage.example.com/proposal.pdf",
+            readme_url="https://storage.example.com/README.md",
+        )
+    )
+    app.state.export_storage.publish = publish
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        blocked = await client.post(f"/api/v1/projects/{project_id}/exports")
+        allowed = await client.post(
+            f"/api/v1/projects/{project_id}/exports",
+            params={"acknowledge_unverified": "true"},
+        )
+
+    assert blocked.status_code == 409
+    assert "Bab 1" in blocked.json()["message"]
+    assert allowed.status_code == 200
+    assert publish.await_count == 1

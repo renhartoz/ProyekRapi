@@ -9,6 +9,7 @@ from app.services.section_audit import (
     build_section_audit,
     content_hash,
     deterministic_findings,
+    format_section_ref,
     is_audit_fresh,
     strip_clarification_block,
 )
@@ -124,3 +125,9 @@ def test_audit_gate_reports_missing_stale_and_failed_sections() -> None:
     assert audit_gate_failures([("sec_1", content, stale)]) == ["sec_1"]
     assert audit_gate_failures([("sec_1", content, failed)]) == ["sec_1"]
     assert audit_gate_failures([("sec_1", content, None)]) == ["sec_1"]
+
+
+def test_format_section_ref_uses_bab_labels() -> None:
+    assert format_section_ref("sec_1") == "Bab 1"
+    assert format_section_ref("sec_12") == "Bab 12"
+    assert format_section_ref("custom") == "custom"

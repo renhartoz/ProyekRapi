@@ -51,6 +51,7 @@ from app.services.section_audit import (
     audit_gate_failures,
     build_section_audit,
     deterministic_findings,
+    format_section_ref,
     is_audit_fresh,
 )
 from app.services.storage import ExportStorage
@@ -593,6 +594,7 @@ async def export_project(
     _quota: Annotated[None, Depends(require_export_quota)],
     entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
     session: Annotated[AsyncSession, Depends(get_session)],
+    acknowledge_unverified: bool = False,
 ) -> ExportProjectResponse:
     repo = ProjectRepository(session)
     project = await repo.get_for_user(project_id, _user_id(current_user))
@@ -616,11 +618,12 @@ async def export_project(
     failures = audit_gate_failures(
         [(section.section_id, section.content, section.audit_result) for section in sections]
     )
-    if failures:
+    if failures and not acknowledge_unverified:
+        labels = ", ".join(format_section_ref(section_id) for section_id in failures)
         raise AppError(
             409,
             ErrorCode.AUDIT_REQUIRED,
-            f"Audit diperlukan sebelum ekspor untuk bagian: {', '.join(failures)}.",
+            f"Audit diperlukan sebelum ekspor untuk bagian: {labels}.",
         )
     export_sections = [
         ExportBusinessSection(

@@ -14,12 +14,20 @@ CLARIFICATION_HEADING = "### Klarifikasi"
 MIN_SECTION_WORDS = 60
 
 _PLACEHOLDER_PATTERN = re.compile(r"\b(?:TODO|TBD)\b|\(EMPTY\)|lorem ipsum", re.IGNORECASE)
+_SECTION_REF_PATTERN = re.compile(r"^sec_(\d+)$")
 _WORD_PATTERN = re.compile(r"\b[\w-]+\b", re.UNICODE)
 _EMPTY_FACTS = RepoFacts(repo="", language="")
 
 
 def canonical_content(content: str) -> str:
     return content.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def format_section_ref(section_id: str) -> str:
+    match = _SECTION_REF_PATTERN.fullmatch(section_id.strip())
+    if match is None:
+        return section_id
+    return f"Bab {match.group(1)}"
 
 
 def content_hash(content: str) -> str:
