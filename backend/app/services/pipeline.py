@@ -156,6 +156,10 @@ class ProjectPipeline:
         )
         self._pending_facts = {}
 
+    @property
+    def llm(self) -> LLMOrchestrator:
+        return self._llm
+
     def _remember_facts(self, job_id: UUID, facts: RepoFacts) -> None:
         self._pending_facts[job_id] = facts
         while len(self._pending_facts) > _MAX_PENDING_FACTS:

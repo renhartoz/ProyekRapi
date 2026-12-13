@@ -302,6 +302,49 @@ class ProjectRepository:
             return None
         return await self.get_section(project_id, section_id)
 
+    async def ensure_section_rows(
+        self,
+        project_id: uuid.UUID,
+        sections: list[dict[str, object]],
+    ) -> None:
+        existing = await self.list_sections(project_id)
+        existing_ids = {section.section_id for section in existing}
+        for item in sections:
+            section_id = str(item["section_id"])
+            if section_id in existing_ids:
+                continue
+            self.session.add(
+                ProjectSection(
+                    project_id=project_id,
+                    section_id=section_id,
+                    title=str(item["title"]),
+                    content=str(item.get("content", "")),
+                    confidence_score=None,
+                    mode=None,
+                    review_note=None,
+                    version=0,
+                )
+            )
+        await self.session.commit()
+
+    async def set_section_audit(
+        self,
+        project_id: uuid.UUID,
+        section_id: str,
+        audit: dict[str, object],
+    ) -> None:
+        result = await self.session.execute(
+            select(ProjectSection).where(
+                ProjectSection.project_id == project_id,
+                ProjectSection.section_id == section_id,
+            )
+        )
+        section = result.scalar_one_or_none()
+        if section is None:
+            return
+        section.audit_result = audit
+        await self.session.commit()
+
     async def replace_generated_sections(
         self,
         project_id: uuid.UUID,

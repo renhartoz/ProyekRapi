@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query, Request
@@ -8,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import (
+    enforce_audit_rate_limit,
     enforce_export_rate_limit,
     enforce_generate_rate_limit,
     get_entitlements,
@@ -16,10 +18,13 @@ from app.api.deps import (
 )
 from app.core.auth import CurrentUser, get_current_user
 from app.core.exceptions import AppError, ErrorCode
-from app.db.models import Job, Project
+from app.core.template_specs import get_template_spec
+from app.db.models import Job, Project, ProjectSection
 from app.db.repositories import JobRepository, ProjectRepository
 from app.mcp_server.github_api import parse_github_url
-from app.schemas.metrics import ProjectMetrics
+from app.schemas.audit import ProjectAuditRequest, ProjectAuditResponse, SectionAudit
+from app.schemas.facts import RepoFacts
+from app.schemas.metrics import ProjectMetrics, metrics_to_markdown
 from app.schemas.project import (
     ExportBusinessSection,
     ExportProjectRequest,
@@ -40,7 +45,13 @@ from app.schemas.projects import (
     UpdateSectionDraftRequest,
 )
 from app.services.entitlements import EntitlementService
+from app.services.fact_pack import facts_to_markdown
 from app.services.jobs import JobDispatcher
+from app.services.section_audit import (
+    build_section_audit,
+    deterministic_findings,
+    is_audit_fresh,
+)
 from app.services.storage import ExportStorage
 
 logger = logging.getLogger(__name__)
@@ -87,6 +98,23 @@ def _stored_business_metrics(project: Project) -> ProjectMetrics | None:
     except ValidationError:
         logger.warning("Ignoring malformed business metrics for project_id=%s", project.id)
         return None
+
+
+def _section_audit_map(sections: list[ProjectSection]) -> dict[str, SectionAudit]:
+    audits: dict[str, SectionAudit] = {}
+    for section in sections:
+        if section.audit_result is None:
+            continue
+        try:
+            audits[section.section_id] = SectionAudit.model_validate(
+                {
+                    **section.audit_result,
+                    "fresh": is_audit_fresh(section.audit_result, section.content),
+                }
+            )
+        except ValidationError:
+            logger.warning("Ignoring malformed audit for project_section=%s", section.section_id)
+    return audits
 
 
 def _usage_event_id(job: Job) -> uuid.UUID | None:
@@ -321,6 +349,10 @@ async def get_project(
         raise AppError(409, ErrorCode.CONFLICT, "Project result is not available yet.")
 
     result = ProjectResult.model_validate(project.result)
+    await repo.ensure_section_rows(
+        project.id,
+        [section.model_dump(mode="json") for section in result.outputs.business_sections],
+    )
     sections = await repo.list_sections(project.id)
     latest_job_ids = await repo.latest_job_ids([project.id])
     return ProjectDetail(
@@ -328,6 +360,7 @@ async def get_project(
         result=result,
         section_drafts={section.section_id: section.content for section in sections},
         section_versions={section.section_id: section.version for section in sections},
+        section_audits=_section_audit_map(sections),
         readme_draft=(
             project.readme_draft
             if project.readme_draft is not None
@@ -337,6 +370,116 @@ async def get_project(
         metrics=project.metrics,
         business_metrics=_stored_business_metrics(project),
     )
+
+
+@router.post("/projects/{project_id}/audit")
+async def audit_project_sections(
+    project_id: uuid.UUID,
+    payload: ProjectAuditRequest,
+    request: Request,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    _rate_limit: Annotated[None, Depends(enforce_audit_rate_limit)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ProjectAuditResponse:
+    repo = ProjectRepository(session)
+    project = await repo.get_for_user(project_id, _user_id(current_user))
+    if project is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
+    if project.result is None:
+        raise AppError(409, ErrorCode.CONFLICT, "Project result is not available yet.")
+
+    result = ProjectResult.model_validate(project.result)
+    await repo.ensure_section_rows(
+        project.id,
+        [section.model_dump(mode="json") for section in result.outputs.business_sections],
+    )
+    sections = await repo.list_sections(project.id)
+    by_id = {section.section_id: section for section in sections}
+
+    requested = payload.section_ids or []
+    if requested:
+        unique_ids = list(dict.fromkeys(requested))
+        if len(unique_ids) > 6:
+            raise AppError(
+                400,
+                ErrorCode.INVALID_INPUT,
+                "Maksimal enam bagian dapat diaudit dalam satu permintaan.",
+            )
+        missing = [section_id for section_id in unique_ids if section_id not in by_id]
+        if missing:
+            raise AppError(404, ErrorCode.NOT_FOUND, "Section not found.")
+        selected = [by_id[section_id] for section_id in unique_ids]
+    else:
+        selected = sections
+
+    if not selected:
+        raise AppError(400, ErrorCode.INVALID_INPUT, "Tidak ada bagian untuk diaudit.")
+
+    spec = get_template_spec(_template_type(project.template_type))
+    requirements = {section.section_id: section.required_artifacts for section in spec.sections}
+    facts: RepoFacts | None = None
+    if project.facts is not None:
+        try:
+            facts = RepoFacts.model_validate(project.facts)
+        except ValidationError:
+            logger.warning("Ignoring malformed facts for project_id=%s", project.id)
+    metrics = _stored_business_metrics(project)
+
+    latest_job_id = (await repo.latest_job_ids([project.id])).get(project.id)
+    notes = ""
+    if latest_job_id is not None:
+        job = await JobRepository(session).get_by_id(latest_job_id)
+        if job is not None and isinstance(job.payload, dict):
+            raw_notes = job.payload.get("text_notes")
+            if isinstance(raw_notes, str):
+                notes = raw_notes
+    business_context = "\n\n".join(
+        part.strip() for part in (result.audio_transcript, notes) if part.strip()
+    )
+
+    drafts = {section.section_id: section.content for section in selected}
+    deterministic = {
+        section.section_id: deterministic_findings(
+            section.section_id,
+            section.content,
+            requirements.get(section.section_id, ()),
+            metrics,
+            facts is not None,
+        )
+        for section in selected
+    }
+
+    evaluations = await request.app.state.llm.audit_sections(
+        spec=spec,
+        facts_markdown=facts_to_markdown(facts) if facts is not None else "",
+        business_context=business_context,
+        metrics_markdown=metrics_to_markdown(metrics),
+        drafts=drafts,
+        deterministic=deterministic,
+    )
+
+    now = datetime.now(UTC)
+    audits: list[SectionAudit] = []
+    for section in selected:
+        score, note = evaluations.get(section.section_id, (0.0, ""))
+        findings = deterministic[section.section_id]
+        if not note:
+            note = next(
+                (finding["message"] for finding in findings if finding.get("severity") == "error"),
+                "",
+            )
+        audit = build_section_audit(
+            section.section_id,
+            section.content,
+            score,
+            note,
+            findings,
+            now,
+        )
+        await repo.set_section_audit(project.id, section.section_id, audit.model_dump(mode="json"))
+        audits.append(audit)
+
+    return ProjectAuditResponse(sections=audits)
 
 
 @router.patch("/projects/{project_id}/sections/{section_id}")

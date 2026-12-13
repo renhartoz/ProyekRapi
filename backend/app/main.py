@@ -78,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings=resolved_settings,
         session_factory=application.state.session_factory,
     )
+    application.state.llm = application.state.pipeline.llm
     application.state.exporter = DocumentExporter(settings=resolved_settings)
     application.state.export_storage = ExportStorage(
         settings=resolved_settings,

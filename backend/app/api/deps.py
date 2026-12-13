@@ -16,6 +16,8 @@ EXPORT_RATE_LIMIT = 20
 EXPORT_RATE_WINDOW_SECONDS = 60
 BILLING_RATE_LIMIT = 5
 BILLING_RATE_WINDOW_SECONDS = 60
+AUDIT_RATE_LIMIT = 20
+AUDIT_RATE_WINDOW_SECONDS = 60
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
@@ -88,6 +90,19 @@ async def enforce_export_rate_limit(
         "export",
         EXPORT_RATE_LIMIT,
         EXPORT_RATE_WINDOW_SECONDS,
+    )
+
+
+async def enforce_audit_rate_limit(
+    request: Request,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> None:
+    await _check_rate_limit(
+        request,
+        current_user,
+        "audit",
+        AUDIT_RATE_LIMIT,
+        AUDIT_RATE_WINDOW_SECONDS,
     )
 
 

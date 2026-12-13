@@ -666,3 +666,111 @@ async def test_inngest_serve_endpoint_responds(tmp_path: Path) -> None:
     assert resp.status_code == 200
     assert resp.json()["function_count"] == 1
     await engine.dispose()
+
+
+def _mock_audit(app: FastAPI) -> AsyncMock:
+    mock = AsyncMock(return_value={"sec_1": (85.0, "Baik.")})
+    app.state.llm = type("LLM", (), {"audit_sections": mock})()
+    return mock
+
+
+@pytest.mark.asyncio
+async def test_audit_endpoint_persists_verdict(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    async with app.state.session_factory() as session:
+        section = await ProjectRepository(session).get_section(project_id, "sec_1")
+        assert section is not None
+        section.content = "Kalimat bukti proyek. " * 80
+        await session.commit()
+    _mock_audit(app)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/audit", json={})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["sections"][0]["section_id"] == "sec_1"
+    assert body["sections"][0]["status"] == "PASSED"
+    assert body["sections"][0]["score"] == 85.0
+    assert body["sections"][0]["fresh"] is True
+
+    async with app.state.session_factory() as session:
+        section = await ProjectRepository(session).get_section(project_id, "sec_1")
+        assert section is not None
+        assert section.audit_result is not None
+        assert section.audit_result["status"] == "PASSED"
+
+
+@pytest.mark.asyncio
+async def test_audit_endpoint_materializes_missing_sections(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=False)
+    async with app.state.session_factory() as session:
+        repo = ProjectRepository(session)
+        result = _generate_result(str(uuid.uuid4())).model_dump(mode="json")
+        result["job_id"] = str(uuid.uuid4())
+        await repo.set_result(project_id, result, {"duration_ms": 1}, "COMPLETED")
+    _mock_audit(app)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/audit", json={})
+
+    assert resp.status_code == 200
+    async with app.state.session_factory() as session:
+        assert await ProjectRepository(session).get_section(project_id, "sec_1") is not None
+
+
+@pytest.mark.asyncio
+async def test_audit_endpoint_rejects_more_than_six_sections(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    _mock_audit(app)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(
+            f"/api/v1/projects/{project_id}/audit",
+            json={"section_ids": [f"sec_{index}" for index in range(7)]},
+        )
+
+    assert resp.status_code == 400
+    assert resp.json()["error_code"] == "INVALID_INPUT"
+
+
+@pytest.mark.asyncio
+async def test_audit_endpoint_rejects_foreign_project(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, clerk_user_id="other_user", with_result=True)
+    _mock_audit(app)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/audit", json={})
+
+    assert resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_audit_endpoint_keeps_prior_audit_on_llm_failure(tmp_path: Path) -> None:
+    from app.core.exceptions import AppError, ErrorCode
+
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    _mock_audit(app)
+    app.state.llm.audit_sections.side_effect = AppError(
+        502, ErrorCode.AUDIT_UNAVAILABLE, "Audit model unavailable."
+    )
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/audit", json={})
+
+    assert resp.status_code == 502
+    assert resp.json()["error_code"] == "AUDIT_UNAVAILABLE"
+    async with app.state.session_factory() as session:
+        section = await ProjectRepository(session).get_section(project_id, "sec_1")
+        assert section is not None
+        assert section.audit_result is None
