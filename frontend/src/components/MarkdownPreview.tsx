@@ -2,6 +2,7 @@ import { isValidElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import rehypeRaw from 'rehype-raw'
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
+import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { normalizeMarkdownNewlines } from '../lib/markdown'
 import { MermaidDiagram } from './MermaidDiagram'
@@ -133,7 +134,7 @@ export function MarkdownPreview({ content, className }: MarkdownPreviewProps) {
         .join(' ')}
     >
       <Markdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={[rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA]]}
         components={components}
       >

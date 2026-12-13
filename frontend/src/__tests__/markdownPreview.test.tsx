@@ -119,6 +119,14 @@ describe('MarkdownPreview', () => {
     expect(host.querySelector('img')).toBeNull()
   })
 
+  it('renders a single newline as a line break', () => {
+    const host = mount(<MarkdownPreview content={'Baris satu\nBaris dua'} />)
+
+    expect(host.querySelector('br')).not.toBeNull()
+    expect(host.textContent).toContain('Baris satu')
+    expect(host.textContent).toContain('Baris dua')
+  })
+
   it('renders underline HTML while stripping unsafe HTML', () => {
     const host = mount(<MarkdownPreview content={'<u>bergaris</u><script>alert(1)</script>'} />)
 
