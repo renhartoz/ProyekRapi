@@ -16,10 +16,14 @@ describe('applyMarkdownCommand', () => {
     expect(applyMarkdownCommand('abc', 0, 3, 'strikethrough').value).toBe('~~abc~~')
   })
 
-  it('inserts a placeholder when there is no selection', () => {
-    const result = applyMarkdownCommand('abc', 1, 1, 'bold')
-    expect(result.value).toBe('a**teks**bc')
+  it('inserts a placeholder when there is no selection or word', () => {
+    const result = applyMarkdownCommand('', 0, 0, 'bold')
+    expect(result.value).toBe('**teks**')
     expect(result.value.slice(result.selectionStart, result.selectionEnd)).toBe('teks')
+  })
+
+  it('wraps the word under the caret when there is no selection', () => {
+    expect(applyMarkdownCommand('abc', 1, 1, 'bold').value).toBe('**abc**')
   })
 
   it('prefixes selected lines with a bullet', () => {
@@ -62,5 +66,37 @@ describe('markdownCommandFromKey', () => {
   it('ignores alt combinations and plain keys', () => {
     expect(markdownCommandFromKey({ ...base, key: 'b', ctrlKey: true, altKey: true })).toBeNull()
     expect(markdownCommandFromKey({ ...base, key: 'b' })).toBeNull()
+  })
+})
+
+describe('applyMarkdownCommand toggles existing formatting', () => {
+  it('removes bold when the selection is already bold', () => {
+    const value = '**bold**'
+    expect(applyMarkdownCommand(value, 0, value.length, 'bold').value).toBe('bold')
+  })
+
+  it('removes italic, underline, and strikethrough wrappers', () => {
+    expect(applyMarkdownCommand('*miring*', 0, 8, 'italic').value).toBe('miring')
+    expect(applyMarkdownCommand('<u>garis</u>', 0, 13, 'underline').value).toBe('garis')
+    expect(applyMarkdownCommand('~~coret~~', 0, 10, 'strikethrough').value).toBe('coret')
+  })
+
+  it('toggles from inside surrounding markers', () => {
+    expect(applyMarkdownCommand('**bold**', 2, 6, 'bold').value).toBe('bold')
+  })
+
+  it('keeps italic when bold is removed from combined formatting', () => {
+    const value = '***both***'
+    expect(applyMarkdownCommand(value, 0, value.length, 'bold').value).toBe('*both*')
+  })
+
+  it('keeps bold when italic is removed from combined formatting', () => {
+    const value = '***both***'
+    expect(applyMarkdownCommand(value, 0, value.length, 'italic').value).toBe('**both**')
+  })
+
+  it('adds bold or italic without losing the other', () => {
+    expect(applyMarkdownCommand('**bold**', 0, 8, 'italic').value).toBe('***bold***')
+    expect(applyMarkdownCommand('*miring*', 0, 8, 'bold').value).toBe('***miring***')
   })
 })

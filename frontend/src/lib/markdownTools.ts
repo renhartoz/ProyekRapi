@@ -6,11 +6,95 @@ export interface MarkdownEdit {
   selectionEnd: number
 }
 
-const WRAPPERS: Record<Exclude<MarkdownCommand, 'bullet'>, [string, string]> = {
-  bold: ['**', '**'],
-  italic: ['*', '*'],
-  underline: ['<u>', '</u>'],
-  strikethrough: ['~~', '~~'],
+type WrapperStyle = Exclude<MarkdownCommand, 'bullet'>
+
+interface WrapperDefinition {
+  style: WrapperStyle
+  open: string
+  close: string
+}
+
+const WRAPPER_DEFINITIONS: WrapperDefinition[] = [
+  { style: 'bold', open: '**', close: '**' },
+  { style: 'italic', open: '*', close: '*' },
+  { style: 'underline', open: '<u>', close: '</u>' },
+  { style: 'strikethrough', open: '~~', close: '~~' },
+]
+
+interface ParsedWrapper {
+  content: string
+  styles: WrapperStyle[]
+}
+
+function wordBounds(value: string, start: number, end: number): [number, number] {
+  if (start !== end) return [start, end]
+  let left = start
+  let right = end
+  while (left > 0 && !/\s/.test(value[left - 1])) left -= 1
+  while (right < value.length && !/\s/.test(value[right])) right += 1
+  return [left, right]
+}
+
+function expandSurroundingWrapper(value: string, start: number, end: number): [number, number] {
+  const candidates = [
+    { open: '***', close: '***' },
+    ...WRAPPER_DEFINITIONS.map(({ open, close }) => ({ open, close })),
+  ]
+  for (const { open, close } of candidates) {
+    if (
+      start >= open.length &&
+      value.slice(start - open.length, start) === open &&
+      value.slice(end, end + close.length) === close
+    ) {
+      return [start - open.length, end + close.length]
+    }
+  }
+  return [start, end]
+}
+
+function parseWrapper(text: string): ParsedWrapper {
+  if (text.startsWith('***') && text.endsWith('***') && text.length >= 6) {
+    return { content: text.slice(3, -3), styles: ['bold', 'italic'] }
+  }
+  if (text.startsWith('**') && text.endsWith('**') && text.length >= 4) {
+    return { content: text.slice(2, -2), styles: ['bold'] }
+  }
+  if (text.startsWith('*') && text.endsWith('*') && text.length >= 2) {
+    return { content: text.slice(1, -1), styles: ['italic'] }
+  }
+  if (text.startsWith('~~') && text.endsWith('~~') && text.length >= 4) {
+    return { content: text.slice(2, -2), styles: ['strikethrough'] }
+  }
+  if (text.startsWith('<u>') && text.endsWith('</u>') && text.length >= 7) {
+    return { content: text.slice(3, -4), styles: ['underline'] }
+  }
+  return { content: text, styles: [] }
+}
+
+function buildWrapped(
+  content: string,
+  styles: WrapperStyle[],
+): { text: string; prefixLength: number } {
+  const active = new Set(styles)
+  let text = content
+  let prefixLength = 0
+  if (active.has('italic')) {
+    text = `*${text}*`
+    prefixLength += 1
+  }
+  if (active.has('bold')) {
+    text = `**${text}**`
+    prefixLength += 2
+  }
+  if (active.has('strikethrough')) {
+    text = `~~${text}~~`
+    prefixLength += 2
+  }
+  if (active.has('underline')) {
+    text = `<u>${text}</u>`
+    prefixLength += 3
+  }
+  return { text, prefixLength }
 }
 
 export interface MarkdownShortcutEvent {
@@ -60,13 +144,29 @@ export function applyMarkdownCommand(
     }
   }
 
-  const [open, close] = WRAPPERS[command]
-  const selected = value.slice(start, end)
-  const text = selected || PLACEHOLDER
-  const nextValue = value.slice(0, start) + open + text + close + value.slice(end)
+  const [wordStart, wordEnd] = wordBounds(value, start, end)
+  const [expandedStart, expandedEnd] = expandSurroundingWrapper(value, wordStart, wordEnd)
+  const selected = value.slice(expandedStart, expandedEnd)
+  const parsed = selected ? parseWrapper(selected) : { content: '', styles: [] }
+
+  if (!parsed.content) {
+    const built = buildWrapped(PLACEHOLDER, [command])
+    const nextValue = value.slice(0, expandedStart) + built.text + value.slice(expandedEnd)
+    return {
+      value: nextValue,
+      selectionStart: expandedStart + built.prefixLength,
+      selectionEnd: expandedStart + built.prefixLength + PLACEHOLDER.length,
+    }
+  }
+
+  const styles = parsed.styles.includes(command)
+    ? parsed.styles.filter((style) => style !== command)
+    : [...parsed.styles, command]
+  const built = buildWrapped(parsed.content, styles)
+  const nextValue = value.slice(0, expandedStart) + built.text + value.slice(expandedEnd)
   return {
     value: nextValue,
-    selectionStart: start + open.length,
-    selectionEnd: start + open.length + text.length,
+    selectionStart: expandedStart + built.prefixLength,
+    selectionEnd: expandedStart + built.prefixLength + parsed.content.length,
   }
 }
