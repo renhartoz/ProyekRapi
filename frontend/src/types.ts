@@ -112,6 +112,7 @@ export interface ProjectDetail {
   section_drafts: Record<string, string>
   section_versions: Record<string, number>
   section_audits: Record<string, SectionAudit>
+  section_contexts: Record<string, string>
   readme_draft: string
   readme_version: number
   metrics: Record<string, unknown> | null
@@ -287,6 +288,7 @@ export interface HistoryItem {
   sectionDrafts?: Record<string, string>
   sectionVersions?: Record<string, number>
   sectionAudits?: Record<string, SectionAudit>
+  sectionContexts?: Record<string, string>
   readmeDraft?: string
   readmeVersion?: number
   textNotes?: string

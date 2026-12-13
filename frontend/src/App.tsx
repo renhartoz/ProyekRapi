@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { MarkdownPreview } from './components/MarkdownPreview'
 import { Button } from './components/ui/button'
 import {
   Dialog,
@@ -46,7 +47,9 @@ import {
   HISTORY_PAGE_SIZE,
   isMockApi,
   listProjects,
+  rewriteSection,
   saveReadmeDraft,
+  saveSectionContext,
   saveSectionDraft,
   startCheckout,
 } from './services/projectApi'
@@ -230,6 +233,12 @@ function App() {
   const [isSubmittingClarification, setIsSubmittingClarification] = useState(false)
   const [isAuditing, setIsAuditing] = useState(false)
   const [sectionAudits, setSectionAudits] = useState<Record<string, SectionAudit>>({})
+  const [sectionContexts, setSectionContexts] = useState<Record<string, string>>({})
+  const [isRewriting, setIsRewriting] = useState(false)
+  const [rewritePreview, setRewritePreview] = useState<{
+    sectionId: string
+    content: string
+  } | null>(null)
   const [pendingExportWarning, setPendingExportWarning] = useState<string[] | null>(null)
   const [downloadUrls, setDownloadUrls] = useState<ExportProjectResult['download_urls'] | null>(
     null,
@@ -339,6 +348,8 @@ function App() {
   const activeProjectIdRef = useRef<string | null>(null)
   const sectionVersionsRef = useRef<Record<string, number>>({})
   const sectionDraftsRef = useRef<Record<string, string>>(sectionDrafts)
+  const sectionContextsRef = useRef<Record<string, string>>(sectionContexts)
+  const contextSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const readmeVersionRef = useRef(0)
   const draftSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const readmeSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -580,6 +591,7 @@ function App() {
       sectionDrafts?: Record<string, string>
       sectionVersions?: Record<string, number>
       sectionAudits?: Record<string, SectionAudit>
+      sectionContexts?: Record<string, string>
       readmeDraft?: string
       readmeVersion?: number
       businessMetrics?: ProjectMetrics | null
@@ -609,6 +621,8 @@ function App() {
     sectionDraftsRef.current = nextSectionDrafts
     setSectionDrafts(nextSectionDrafts)
     setSectionAudits(metadata.sectionAudits ?? {})
+    sectionContextsRef.current = metadata.sectionContexts ?? {}
+    setSectionContexts(metadata.sectionContexts ?? {})
     setClarificationDrafts(nextClarificationDrafts)
     setReadmeDraft(nextReadmeDraft)
     setActiveTab('business')
@@ -637,6 +651,7 @@ function App() {
       sectionDrafts: detail.section_drafts,
       sectionVersions: detail.section_versions,
       sectionAudits: detail.section_audits,
+      sectionContexts: detail.section_contexts,
       readmeDraft: detail.readme_draft,
       readmeVersion: detail.readme_version,
       businessMetrics: detail.business_metrics,
@@ -1015,6 +1030,110 @@ function App() {
     }
   }
 
+  const saveContextToServer = async (
+    projectId: string,
+    sectionId: string,
+    context: string,
+  ): Promise<boolean> => {
+    try {
+      await saveSectionContext(projectId, sectionId, context)
+      return true
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Konteks bagian gagal disimpan.')
+      return false
+    }
+  }
+
+  const scheduleContextSave = (projectId: string, sectionId: string, context: string) => {
+    const timerKey = `${projectId}:${sectionId}`
+    const existing = contextSaveTimersRef.current[timerKey]
+    if (existing) clearTimeout(existing)
+    contextSaveTimersRef.current[timerKey] = setTimeout(() => {
+      delete contextSaveTimersRef.current[timerKey]
+      void saveContextToServer(projectId, sectionId, context)
+    }, DRAFT_SAVE_DEBOUNCE_MS)
+  }
+
+  const handleSectionContextChange = (sectionId: string, value: string) => {
+    const next = { ...sectionContexts, [sectionId]: value }
+    sectionContextsRef.current = next
+    setSectionContexts(next)
+    if (activeHistoryId) {
+      setHistory((items) =>
+        items.map((item) =>
+          item.id === activeHistoryId
+            ? {
+                ...item,
+                sectionContexts: next,
+                updatedAt: formatSessionTimestamp(),
+              }
+            : item,
+        ),
+      )
+    }
+    const projectId = activeProjectIdRef.current
+    if (!isMockApi && projectId) {
+      scheduleContextSave(projectId, sectionId, value)
+    }
+  }
+
+  const handleRewriteSection = async (sectionId: string) => {
+    if (isRewriting) return
+    if (isMockApi) {
+      setNotice('Mode demo: tulis ulang AI tersedia setelah API backend diaktifkan.')
+      return
+    }
+    const projectId = activeProjectIdRef.current
+    if (!projectId) {
+      setNotice('Simpan proyek ke server sebelum menulis ulang.')
+      return
+    }
+    const section = projectResult.outputs.business_sections.find(
+      (candidate) => candidate.section_id === sectionId,
+    )
+    if (!section) return
+    const content = sectionDraftsRef.current[sectionId] ?? section.content
+    if (!content.trim()) {
+      setNotice('Isi bagian terlebih dahulu sebelum menulis ulang.')
+      return
+    }
+
+    const timerKey = `${projectId}:${sectionId}`
+    const timer = contextSaveTimersRef.current[timerKey]
+    if (timer) {
+      clearTimeout(timer)
+      delete contextSaveTimersRef.current[timerKey]
+    }
+
+    setIsRewriting(true)
+    try {
+      const saved = await flushSectionDraft(projectId, sectionId, content)
+      if (!saved) return
+      const contextSaved = await saveContextToServer(
+        projectId,
+        sectionId,
+        sectionContextsRef.current[sectionId] ?? '',
+      )
+      if (!contextSaved) return
+      const result = await rewriteSection(projectId, sectionId)
+      setRewritePreview({ sectionId: result.section_id || sectionId, content: result.content })
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Bagian gagal ditulis ulang.')
+    } finally {
+      setIsRewriting(false)
+    }
+  }
+
+  const applyRewritePreview = () => {
+    const preview = rewritePreview
+    if (!preview) return
+    setRewritePreview(null)
+    handleSectionDraftChange(preview.sectionId, preview.content)
+    if (!isMockApi) {
+      void handleAuditSections([preview.sectionId], { [preview.sectionId]: preview.content })
+    }
+  }
+
   const handleReadmeChange = (value: string) => {
     setReadmeDraft(value)
     if (activeHistoryId) {
@@ -1271,6 +1390,8 @@ function App() {
     sectionDraftsRef.current = nextDrafts
     setSectionDrafts(nextDrafts)
     setSectionAudits(item.sectionAudits ?? {})
+    sectionContextsRef.current = item.sectionContexts ?? {}
+    setSectionContexts(item.sectionContexts ?? {})
     setClarificationDrafts(createClarificationDrafts(item.result))
     setReadmeDraft(item.readmeDraft ?? item.result.outputs.technical_readme)
     readmeVersionRef.current = item.readmeVersion ?? 0
@@ -1429,7 +1550,9 @@ function App() {
       isExporting={isExporting}
       isSubmittingClarification={isSubmittingClarification}
       isAuditing={isAuditing}
+      isRewriting={isRewriting}
       sectionAudits={sectionAudits}
+      sectionContexts={sectionContexts}
       downloadUrls={downloadUrls}
       notice={notice}
       unreadCount={unreadNotifications}
@@ -1453,6 +1576,8 @@ function App() {
       onAuditSection={handleAuditSection}
       onAuditAll={handleAuditAll}
       onQuickFix={handleQuickFix}
+      onSectionContextChange={handleSectionContextChange}
+      onRewriteSection={handleRewriteSection}
       onNoticeChange={setNotice}
     />
   ) : page === 'create' ? (
@@ -1539,6 +1664,32 @@ function App() {
   return (
     <>
       {activeView}
+      <Dialog
+        open={rewritePreview !== null}
+        onOpenChange={(open) => {
+          if (!open) setRewritePreview(null)
+        }}
+      >
+        <DialogContent className="rewrite-preview-dialog sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Pratinjau tulis ulang AI</DialogTitle>
+            <DialogDescription>
+              Periksa hasilnya. Draf saat ini belum berubah sampai Anda menekan Terapkan.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[50vh] overflow-y-auto rounded-md border border-border p-3">
+            <MarkdownPreview content={rewritePreview?.content ?? ''} />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRewritePreview(null)}>
+              Batal
+            </Button>
+            <Button className="apply-rewrite-button" onClick={applyRewritePreview}>
+              Terapkan
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={pendingExportWarning !== null}
         onOpenChange={(open) => {

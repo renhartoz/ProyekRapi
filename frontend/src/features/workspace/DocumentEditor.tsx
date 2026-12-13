@@ -10,6 +10,7 @@ import {
   Info,
   Pencil,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react'
 import { MarkdownPreview } from '../../components/MarkdownPreview'
 import { Alert, AlertDescription } from '../../components/ui/alert'
@@ -30,7 +31,9 @@ export interface DocumentEditorProps {
   isSubmittingClarification: boolean
   isMockApi: boolean
   isAuditing: boolean
+  isRewriting: boolean
   sectionAudits: Record<string, SectionAudit>
+  sectionContexts: Record<string, string>
   onTabChange: (tab: DocumentTab) => void
   onSectionSelect: (sectionId: string) => void
   onSectionDraftChange: (sectionId: string, value: string) => void
@@ -38,6 +41,8 @@ export interface DocumentEditorProps {
   onReadmeChange: (value: string) => void
   onAuditSection: (sectionId: string) => void
   onQuickFix: (sectionId: string, clarification: string) => void
+  onSectionContextChange: (sectionId: string, value: string) => void
+  onRewriteSection: (sectionId: string) => void
 }
 
 function resolveModeBadgeText(section: BusinessSection, audit: SectionAudit | undefined): string {
@@ -81,7 +86,9 @@ export function DocumentEditor({
   isSubmittingClarification,
   isMockApi,
   isAuditing,
+  isRewriting,
   sectionAudits,
+  sectionContexts,
   onTabChange,
   onSectionSelect,
   onSectionDraftChange,
@@ -89,6 +96,8 @@ export function DocumentEditor({
   onReadmeChange,
   onAuditSection,
   onQuickFix,
+  onSectionContextChange,
+  onRewriteSection,
 }: DocumentEditorProps) {
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit')
   const currentSection =
@@ -154,17 +163,30 @@ export function DocumentEditor({
             </Button>
           </div>
           {activeTab === 'business' && (
-            <Button
-              className="audit-section-button"
-              variant="outline"
-              size="sm"
-              type="button"
-              onClick={() => currentSection && onAuditSection(currentSection.section_id)}
-              disabled={!currentSection || isAuditing || isExporting}
-            >
-              <ShieldCheck aria-hidden="true" />
-              {isAuditing ? 'Memeriksa...' : 'Periksa bagian'}
-            </Button>
+            <>
+              <Button
+                className="audit-section-button"
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => currentSection && onAuditSection(currentSection.section_id)}
+                disabled={!currentSection || isAuditing || isExporting}
+              >
+                <ShieldCheck aria-hidden="true" />
+                {isAuditing ? 'Memeriksa...' : 'Periksa bagian'}
+              </Button>
+              <Button
+                className="rewrite-section-button"
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => currentSection && onRewriteSection(currentSection.section_id)}
+                disabled={!currentSection || isRewriting || isAuditing || !currentDraft.trim()}
+              >
+                <Sparkles aria-hidden="true" />
+                {isRewriting ? 'Menulis ulang...' : 'Tulis ulang dengan AI'}
+              </Button>
+            </>
           )}
           <span className="autosave flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
             <Check size={13} aria-hidden="true" />
@@ -307,6 +329,25 @@ export function DocumentEditor({
                 </div>
               </div>
             )}
+
+            <details className="section-context rounded-md border border-border p-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                Bahan tambahan · referensi, data, klarifikasi
+              </summary>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Tambahkan bukti atau konteks untuk bagian ini. Bahan ini dipakai saat menulis ulang
+                dan diaudit, tetapi tidak ikut diekspor.
+              </p>
+              <textarea
+                id={`section-context-${currentSection.section_id}`}
+                className="mt-2 max-w-full min-h-[96px] w-full resize-y rounded-md border border-input bg-background p-3 text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                value={sectionContexts[currentSection.section_id] ?? ''}
+                onChange={(event) =>
+                  onSectionContextChange(currentSection.section_id, event.target.value)
+                }
+                placeholder="Contoh: Referensi laporan internal, data pengguna, atau klarifikasi..."
+              />
+            </details>
 
             {currentSection.mode === 'AUGMENT' && !currentAudit && (
               <div className="review-banner flex items-start gap-2.5 rounded-md border border-border border-l-2 border-l-warning bg-warning-muted/40 p-3 text-sm">

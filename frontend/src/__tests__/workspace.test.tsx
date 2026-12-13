@@ -103,7 +103,9 @@ function workspaceProps(result: ProjectResult) {
     isExporting: false,
     isSubmittingClarification: false,
     isAuditing: false,
+    isRewriting: false,
     sectionAudits: {} as Record<string, import('../types').SectionAudit>,
+    sectionContexts: {},
     downloadUrls: null,
     notice: '',
     unreadCount: 0,
@@ -124,6 +126,8 @@ function workspaceProps(result: ProjectResult) {
     onExport: vi.fn(),
     onAuditSection: vi.fn(),
     onAuditAll: vi.fn(),
+    onSectionContextChange: vi.fn(),
+    onRewriteSection: vi.fn(),
     onQuickFix: vi.fn(),
     onNoticeChange: vi.fn(),
   }
@@ -652,5 +656,47 @@ describe('ConfidenceGauge', () => {
       root?.render(<ConfidenceGauge score={Number.NaN} />)
     })
     expect(host.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
+  })
+})
+
+describe('WorkspaceView AI rewrite controls', () => {
+  it('edits the per-section context', () => {
+    const result = createSampleProjectResult()
+    const onSectionContextChange = vi.fn()
+    const host = mount(
+      <WorkspaceView
+        {...workspaceProps(result)}
+        activeSection="sec_3"
+        sectionContexts={{ sec_3: 'Referensi awal.' }}
+        onSectionContextChange={onSectionContextChange}
+      />,
+    )
+
+    const contextInput = host.querySelector('#section-context-sec_3') as HTMLTextAreaElement
+    expect(contextInput.value).toBe('Referensi awal.')
+    act(() => {
+      setInputValue(contextInput, 'Referensi baru.')
+    })
+    expect(onSectionContextChange).toHaveBeenCalledWith('sec_3', 'Referensi baru.')
+  })
+
+  it('starts an AI rewrite for the active section', () => {
+    const result = createSampleProjectResult()
+    const onRewriteSection = vi.fn()
+    const host = mount(
+      <WorkspaceView
+        {...workspaceProps(result)}
+        activeSection="sec_3"
+        sectionDrafts={{ sec_3: 'Draf yang perlu dirapikan.' }}
+        onRewriteSection={onRewriteSection}
+      />,
+    )
+
+    const button = host.querySelector('.rewrite-section-button') as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    act(() => {
+      button.click()
+    })
+    expect(onRewriteSection).toHaveBeenCalledWith('sec_3')
   })
 })

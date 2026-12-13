@@ -848,3 +848,47 @@ describe('auditProjectSections', () => {
     await expect(auditProjectSections('project_1')).rejects.toThrow()
   })
 })
+
+describe('section context and rewrite', () => {
+  it('saves section context', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ section_id: 'sec_1', context: 'Referensi.' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { saveSectionContext } = await import('../services/projectApi')
+    await expect(saveSectionContext('project_1', 'sec_1', 'Referensi.')).resolves.toBe('Referensi.')
+
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe(
+      'http://localhost:8000/api/v1/projects/project_1/sections/sec_1/context',
+    )
+    expect(requestInit.method).toBe('PATCH')
+    expect(JSON.parse(String(requestInit.body))).toEqual({ context: 'Referensi.' })
+  })
+
+  it('requests an AI rewrite', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ section_id: 'sec_1', content: 'Draf baru.' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { rewriteSection } = await import('../services/projectApi')
+    await expect(rewriteSection('project_1', 'sec_1')).resolves.toEqual({
+      section_id: 'sec_1',
+      content: 'Draf baru.',
+    })
+
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe(
+      'http://localhost:8000/api/v1/projects/project_1/sections/sec_1/rewrite',
+    )
+    expect(requestInit.method).toBe('POST')
+  })
+})

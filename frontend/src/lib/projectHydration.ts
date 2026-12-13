@@ -112,6 +112,7 @@ export function buildHistoryItem(
     sectionDrafts,
     sectionVersions: detail ? { ...detail.section_versions } : undefined,
     sectionAudits: detail ? { ...detail.section_audits } : undefined,
+    sectionContexts: detail ? { ...detail.section_contexts } : undefined,
     readmeDraft: detail?.readme_draft,
     readmeVersion: detail?.readme_version,
     textNotes: '',

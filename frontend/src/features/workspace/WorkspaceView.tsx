@@ -37,7 +37,9 @@ export interface WorkspaceViewProps {
   isExporting: boolean
   isSubmittingClarification: boolean
   isAuditing: boolean
+  isRewriting: boolean
   sectionAudits: Record<string, SectionAudit>
+  sectionContexts: Record<string, string>
   downloadUrls: ExportProjectResult['download_urls'] | null
   notice: string
   unreadCount: number
@@ -60,6 +62,8 @@ export interface WorkspaceViewProps {
   onAuditSection: (sectionId: string) => void
   onAuditAll: () => void
   onQuickFix: (sectionId: string, clarification: string) => void
+  onSectionContextChange: (sectionId: string, value: string) => void
+  onRewriteSection: (sectionId: string) => void
   onNoticeChange: (message: string) => void
 }
 
@@ -75,7 +79,9 @@ export function WorkspaceView({
   isExporting,
   isSubmittingClarification,
   isAuditing,
+  isRewriting,
   sectionAudits,
+  sectionContexts,
   downloadUrls,
   notice,
   unreadCount,
@@ -97,6 +103,8 @@ export function WorkspaceView({
   onAuditSection,
   onAuditAll,
   onQuickFix,
+  onSectionContextChange,
+  onRewriteSection,
   onNoticeChange,
 }: WorkspaceViewProps) {
   const businessSections = projectResult.outputs.business_sections
@@ -262,7 +270,9 @@ export function WorkspaceView({
               isSubmittingClarification={isSubmittingClarification}
               isMockApi={isMockApi}
               isAuditing={isAuditing}
+              isRewriting={isRewriting}
               sectionAudits={sectionAudits}
+              sectionContexts={sectionContexts}
               onTabChange={onTabChange}
               onSectionSelect={onSectionSelect}
               onSectionDraftChange={onSectionDraftChange}
@@ -270,6 +280,8 @@ export function WorkspaceView({
               onReadmeChange={onReadmeChange}
               onAuditSection={onAuditSection}
               onQuickFix={onQuickFix}
+              onSectionContextChange={onSectionContextChange}
+              onRewriteSection={onRewriteSection}
             />
           </section>
         </div>

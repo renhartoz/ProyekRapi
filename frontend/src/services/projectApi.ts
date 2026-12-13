@@ -380,6 +380,7 @@ function normalizeProjectDetail(raw: unknown): ProjectDetail {
     section_drafts: normalizeDraftMap(record.section_drafts),
     section_versions: normalizeVersionMap(record.section_versions),
     section_audits: normalizeSectionAuditMap(record.section_audits),
+    section_contexts: normalizeDraftMap(record.section_contexts),
     readme_draft: optionalStringField(record, 'readme_draft'),
     readme_version: normalizeVersionField(record, 'readme_version'),
     metrics: normalizeMetrics(record.metrics),
@@ -474,6 +475,38 @@ export async function auditProjectSections(
   const record = requireRecord(raw, 'hasil audit')
   if (!Array.isArray(record.sections)) throw invalidResponse('sections audit')
   return record.sections.map(normalizeSectionAudit)
+}
+
+export async function saveSectionContext(
+  projectId: string,
+  sectionId: string,
+  context: string,
+): Promise<string> {
+  const raw = await request(
+    `/projects/${encodeURIComponent(projectId)}/sections/${encodeURIComponent(sectionId)}/context`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ context }),
+    },
+  )
+  const record = requireRecord(raw, 'konteks bagian')
+  return optionalStringField(record, 'context')
+}
+
+export async function rewriteSection(
+  projectId: string,
+  sectionId: string,
+): Promise<{ section_id: string; content: string }> {
+  const raw = await request(
+    `/projects/${encodeURIComponent(projectId)}/sections/${encodeURIComponent(sectionId)}/rewrite`,
+    { method: 'POST' },
+  )
+  const record = requireRecord(raw, 'hasil tulis ulang')
+  return {
+    section_id: requireStringField(record, 'section_id'),
+    content: requireStringField(record, 'content'),
+  }
 }
 
 export async function saveSectionDraft(
