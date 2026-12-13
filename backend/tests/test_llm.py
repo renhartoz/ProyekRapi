@@ -631,9 +631,7 @@ async def test_orchestrator_fails_over_to_fallback_on_primary_rate_limit() -> No
 def _audit_orchestrator(payload: str) -> LLMOrchestrator:
     async def fake_create(**kwargs: object) -> object:
         del kwargs
-        return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content=payload))]
-        )
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=payload))])
 
     mock_client = SimpleNamespace(
         chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(side_effect=fake_create)))

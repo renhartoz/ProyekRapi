@@ -573,6 +573,12 @@ async def export_project(
         [section.model_dump(mode="json") for section in result.outputs.business_sections],
     )
     sections = await repo.list_sections(project.id)
+    if not sections:
+        raise AppError(
+            409,
+            ErrorCode.AUDIT_REQUIRED,
+            "Proyek tidak memiliki bagian yang dapat diaudit.",
+        )
     failures = audit_gate_failures(
         [(section.section_id, section.content, section.audit_result) for section in sections]
     )

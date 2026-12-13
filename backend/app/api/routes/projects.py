@@ -102,7 +102,11 @@ async def _enforce_legacy_audit_gate(
             return
         sections = await ProjectRepository(session).list_sections(job.project_id)
         if not sections:
-            return
+            raise AppError(
+                409,
+                ErrorCode.AUDIT_REQUIRED,
+                "Proyek tidak memiliki bagian yang dapat diaudit.",
+            )
         stored = {section.section_id: section for section in sections}
         submitted = {section.section_id: section for section in payload.business_sections}
         failures: list[str] = []
