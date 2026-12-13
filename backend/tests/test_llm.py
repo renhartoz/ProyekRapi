@@ -626,3 +626,92 @@ async def test_orchestrator_fails_over_to_fallback_on_primary_rate_limit() -> No
     assert overall == 91.0
     assert mode == AutonomyMode.AUTOMATE
     assert "openai/gpt-oss-120b" in called_models
+
+
+def _audit_orchestrator(payload: str) -> LLMOrchestrator:
+    async def fake_create(**kwargs: object) -> object:
+        del kwargs
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=payload))]
+        )
+
+    mock_client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(side_effect=fake_create)))
+    )
+    return LLMOrchestrator(
+        settings=Settings(_env_file=None, groq_api_key="gsk_test"),
+        client=mock_client,
+    )
+
+
+@pytest.mark.asyncio
+async def test_audit_sections_returns_score_and_note() -> None:
+    from app.core.template_specs import get_template_spec
+
+    spec = get_template_spec(TemplateType.GEMASTIK)
+    payload = json.dumps(
+        {
+            "evaluations": [
+                {"section_id": "sec_1", "confidence_score": 88.5, "review_note": "Baik."},
+                {"section_id": "sec_5", "confidence_score": 62.0, "review_note": "Tabel kurang."},
+            ]
+        }
+    )
+    result = await _audit_orchestrator(payload).audit_sections(
+        spec=spec,
+        facts_markdown="## Facts",
+        business_context="Konteks",
+        metrics_markdown="## Metrics",
+        drafts={"sec_1": "Isi satu.", "sec_5": "Isi lima."},
+        deterministic={
+            "sec_5": [{"code": "MISSING_TABLE", "severity": "error", "message": "Hilang"}]
+        },
+    )
+
+    assert result["sec_1"] == (88.5, "Baik.")
+    assert result["sec_5"] == (62.0, "Tabel kurang.")
+
+
+@pytest.mark.asyncio
+async def test_audit_sections_rejects_missing_evaluation() -> None:
+    from app.core.template_specs import get_template_spec
+
+    spec = get_template_spec(TemplateType.GEMASTIK)
+    payload = json.dumps(
+        {"evaluations": [{"section_id": "sec_1", "confidence_score": 88.0, "review_note": ""}]}
+    )
+
+    with pytest.raises(AppError) as exc_info:
+        await _audit_orchestrator(payload).audit_sections(
+            spec=spec,
+            facts_markdown="",
+            business_context="",
+            metrics_markdown="",
+            drafts={"sec_1": "Isi satu.", "sec_5": "Isi lima."},
+            deterministic={},
+        )
+
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.error_code == ErrorCode.AUDIT_UNAVAILABLE
+
+
+@pytest.mark.asyncio
+async def test_audit_sections_rejects_invalid_score() -> None:
+    from app.core.template_specs import get_template_spec
+
+    spec = get_template_spec(TemplateType.GEMASTIK)
+    payload = json.dumps(
+        {"evaluations": [{"section_id": "sec_1", "confidence_score": 120, "review_note": ""}]}
+    )
+
+    with pytest.raises(AppError) as exc_info:
+        await _audit_orchestrator(payload).audit_sections(
+            spec=spec,
+            facts_markdown="",
+            business_context="",
+            metrics_markdown="",
+            drafts={"sec_1": "Isi satu."},
+            deterministic={},
+        )
+
+    assert exc_info.value.error_code == ErrorCode.AUDIT_UNAVAILABLE
