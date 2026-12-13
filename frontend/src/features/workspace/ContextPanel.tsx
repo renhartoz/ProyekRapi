@@ -60,8 +60,8 @@ export function ContextPanel({
         </Badge>
       </div>
 
-      <div className="context-panel-scroll flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-        <section className="security-card flex min-w-0 items-start gap-3 overflow-hidden rounded-md border border-border border-l-2 border-l-success p-3">
+      <div className="context-panel-scroll flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto pr-1">
+        <section className="security-card flex min-w-0 shrink-0 items-start gap-3 rounded-md border border-border border-l-2 border-l-success p-3">
           <span className="security-icon flex size-8 shrink-0 items-center justify-center rounded-md border border-success bg-success-muted text-success-muted-foreground">
             <ShieldCheck className="size-4" aria-hidden="true" />
           </span>
@@ -75,7 +75,7 @@ export function ContextPanel({
           </div>
         </section>
 
-        <section className="context-section flex min-w-0 flex-col gap-2 overflow-hidden rounded-md border border-border p-3">
+        <section className="context-section flex min-w-0 shrink-0 flex-col gap-2 rounded-md border border-border p-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="flex items-center gap-1.5 text-sm font-semibold">
               <FolderGit className="size-4 text-primary" aria-hidden="true" />
@@ -129,6 +129,7 @@ export function ContextPanel({
         <Accordion
           type="single"
           collapsible
+          className="shrink-0"
           value={blockedOpen ? 'blocked' : ''}
           onValueChange={(value) => setBlockedOpen(value === 'blocked')}
         >
@@ -169,6 +170,7 @@ export function ContextPanel({
         <Accordion
           type="single"
           collapsible
+          className="shrink-0"
           value={transcriptOpen ? 'transcript' : ''}
           onValueChange={(value) => setTranscriptOpen(value === 'transcript')}
         >
@@ -198,7 +200,7 @@ export function ContextPanel({
         </Accordion>
 
         {businessMetrics && (
-          <section className="business-metrics-card flex min-w-0 flex-col gap-2 overflow-hidden rounded-md border border-border p-3">
+          <section className="business-metrics-card flex min-w-0 shrink-0 flex-col gap-2 rounded-md border border-border p-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="flex items-center gap-1.5 text-sm font-semibold">
                 <TrendingUp className="size-4 text-primary" aria-hidden="true" />
