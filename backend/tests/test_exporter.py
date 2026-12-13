@@ -508,3 +508,20 @@ async def test_download_route_rejects_path_traversal_filename(tmp_path: Path) ->
         resp = await client.get("/api/v1/downloads/..%2F..%2F.env")
         assert resp.status_code in {400, 404}
         assert "error_code" in resp.json()
+
+
+def test_render_clean_html_turns_single_newlines_into_breaks() -> None:
+    rendered = render_clean_html("Baris satu\nBaris dua")
+
+    assert "<br" in rendered
+    assert "Baris satu" in rendered
+    assert "Baris dua" in rendered
+
+
+def test_render_clean_html_preserves_underline_and_normalizes_br() -> None:
+    rendered = render_clean_html("<u>bergaris</u><br>baris kedua<script>alert(1)</script>")
+
+    assert "<u>bergaris</u>" in rendered
+    assert "<br" in rendered
+    assert "<script>" not in rendered
+    assert "&lt;script&gt;" in rendered

@@ -28,6 +28,9 @@ LIST_ITEM_PATTERN = re.compile(r"^\s*(?:[-*+]|\d+\.)\s+")
 FENCE_PATTERN = re.compile(r"^\s*(?:```|~~~)")
 BLOCKQUOTE_PREFIX_PATTERN = re.compile(r"^([ ]{0,3}(?:&gt;[ ]?)+)")
 CODE_ELEMENT_PATTERN = re.compile(r"(<code\b[^>]*>)(.*?)(</code>)", re.DOTALL)
+SAFE_BREAK_PATTERN = re.compile(r"<br\s*/?>", re.IGNORECASE)
+SAFE_UNDERLINE_PATTERN = re.compile(r"<u>(.*?)</u>", re.IGNORECASE | re.DOTALL)
+UNDERLINE_TOKEN_TEMPLATE = "{prefix}U{index}Z"
 HTML_TOKEN_PATTERN = re.compile(
     r"(<pre\b[^>]*>.*?</pre>|<code\b[^>]*>.*?</code>|<[^>]+>)",
     re.DOTALL,
@@ -155,6 +158,29 @@ def _restore_blockquote_markers(escaped_text: str) -> str:
     return "\n".join(restored)
 
 
+def _normalize_safe_inline_tags(
+    text: str,
+    token_prefix: str,
+) -> tuple[str, list[str]]:
+    normalized = SAFE_BREAK_PATTERN.sub("  \n", text)
+    underlines: list[str] = []
+
+    def replace_underline(match: re.Match[str]) -> str:
+        index = len(underlines)
+        underlines.append(html.escape(match.group(1), quote=False))
+        return UNDERLINE_TOKEN_TEMPLATE.format(prefix=token_prefix, index=index)
+
+    return SAFE_UNDERLINE_PATTERN.sub(replace_underline, normalized), underlines
+
+
+def _restore_underline_tags(rendered_html: str, token_prefix: str, underlines: list[str]) -> str:
+    restored = rendered_html
+    for index, text in enumerate(underlines):
+        token = UNDERLINE_TOKEN_TEMPLATE.format(prefix=token_prefix, index=index)
+        restored = restored.replace(token, f"<u>{text}</u>")
+    return restored
+
+
 def _unescape_code_elements(rendered_html: str) -> str:
     return CODE_ELEMENT_PATTERN.sub(
         lambda match: f"{match.group(1)}{html.unescape(match.group(2))}{match.group(3)}",
@@ -262,13 +288,18 @@ def render_clean_html(
     token_prefix = uuid4().hex.upper()
     without_mermaid, mermaid_sources = _extract_mermaid_blocks(text, token_prefix)
     normalized = _normalize_markdown_lists(without_mermaid)
-    escaped = _restore_blockquote_markers(html.escape(normalized, quote=False))
-    rendered = markdown.markdown(escaped, extensions=["fenced_code", "tables", "sane_lists"])
+    safe_inline, underlines = _normalize_safe_inline_tags(normalized, token_prefix)
+    escaped = _restore_blockquote_markers(html.escape(safe_inline, quote=False))
+    rendered = markdown.markdown(
+        escaped,
+        extensions=["fenced_code", "tables", "sane_lists", "nl2br"],
+    )
     unescaped_code = _unescape_code_elements(rendered)
     sanitized_links = UNSAFE_HREF_PATTERN.sub('href="#"', unescaped_code)
     cleaned = _strip_residual_markdown_markers(sanitized_links)
+    restored = _restore_underline_tags(cleaned, token_prefix, underlines)
     return _inject_mermaid_figures(
-        cleaned,
+        restored,
         mermaid_sources,
         mermaid_renderer,
         language,
