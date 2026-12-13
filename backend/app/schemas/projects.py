@@ -4,6 +4,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from app.schemas.audit import SectionAudit
 from app.schemas.metrics import ProjectMetrics
 from app.schemas.project import ProjectResult, TemplateType
 
@@ -85,6 +86,7 @@ class ProjectDetail(BaseModel):
     readme_version: int = Field(default=0, ge=0)
     metrics: dict[str, object] | None = None
     business_metrics: ProjectMetrics | None = None
+    section_audits: dict[str, SectionAudit] = Field(default_factory=dict)
 
 
 class UpdateSectionDraftRequest(BaseModel):

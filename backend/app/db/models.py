@@ -93,6 +93,7 @@ class ProjectSection(TimestampMixin, Base):
     confidence_score: Mapped[float | None] = mapped_column(Float)
     mode: Mapped[str | None] = mapped_column(String(32))
     review_note: Mapped[str | None] = mapped_column(Text)
+    audit_result: Mapped[dict[str, object] | None] = mapped_column(JSON)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
