@@ -776,3 +776,53 @@ describe('projectApi async flow', () => {
     expect(requestInit.method).toBe('POST')
   })
 })
+
+describe('auditProjectSections', () => {
+  it('posts section ids and normalizes audit results', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          sections: [
+            {
+              section_id: 'sec_1',
+              status: 'PASSED',
+              score: 88.5,
+              mode: 'AUGMENT',
+              review_note: 'Baik.',
+              findings: [],
+              content_hash: 'sha256:abc',
+              checked_at: '2026-12-13T06:00:00Z',
+              fresh: true,
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { auditProjectSections } = await import('../services/projectApi')
+    const result = await auditProjectSections('project_1', ['sec_1'])
+
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe('http://localhost:8000/api/v1/projects/project_1/audit')
+    expect(requestInit.method).toBe('POST')
+    expect(JSON.parse(String(requestInit.body))).toEqual({ section_ids: ['sec_1'] })
+    expect(result[0]).toMatchObject({ section_id: 'sec_1', status: 'PASSED', score: 88.5 })
+  })
+
+  it('rejects malformed audit responses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ sections: [{ section_id: 'sec_1' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+
+    const { auditProjectSections } = await import('../services/projectApi')
+    await expect(auditProjectSections('project_1')).rejects.toThrow()
+  })
+})

@@ -23,6 +23,7 @@ import type {
   ProjectResult,
   ProjectSummary,
   ReadmeDraftResult,
+  SectionAudit,
   SectionDraftResult,
   TemplateType,
 } from '../types'
@@ -325,6 +326,52 @@ function normalizeVersionField(record: Record<string, unknown>, field: string): 
   return value
 }
 
+const AUDIT_STATUSES = new Set(['PASSED', 'FAILED'])
+const AUDIT_MODES = new Set(['AUTOMATE', 'AUGMENT', 'NEEDS_INPUT'])
+const AUDIT_SEVERITIES = new Set(['error', 'warning'])
+
+function normalizeAuditFinding(raw: unknown): SectionAudit['findings'][number] {
+  const record = requireRecord(raw, 'temuan audit')
+  const severity = requireStringField(record, 'severity')
+  if (!AUDIT_SEVERITIES.has(severity)) throw invalidResponse('severity audit')
+  return {
+    code: requireStringField(record, 'code'),
+    severity: severity as SectionAudit['findings'][number]['severity'],
+    message: requireStringField(record, 'message'),
+  }
+}
+
+function normalizeSectionAudit(raw: unknown): SectionAudit {
+  const record = requireRecord(raw, 'audit bagian')
+  const status = requireStringField(record, 'status')
+  if (!AUDIT_STATUSES.has(status)) throw invalidResponse('status audit')
+  const mode = requireStringField(record, 'mode')
+  if (!AUDIT_MODES.has(mode)) throw invalidResponse('mode audit')
+  const findings = record.findings
+  if (!Array.isArray(findings)) throw invalidResponse('findings audit')
+  return {
+    section_id: requireStringField(record, 'section_id'),
+    status: status as SectionAudit['status'],
+    score: requireNumberField(record, 'score'),
+    mode: mode as SectionAudit['mode'],
+    review_note: optionalStringField(record, 'review_note'),
+    findings: findings.map(normalizeAuditFinding),
+    content_hash: requireStringField(record, 'content_hash'),
+    checked_at: requireStringField(record, 'checked_at'),
+    fresh: requireBooleanField(record, 'fresh'),
+  }
+}
+
+function normalizeSectionAuditMap(value: unknown): Record<string, SectionAudit> {
+  if (value === undefined || value === null) return {}
+  if (!isRecord(value)) throw invalidResponse('section_audits')
+  const audits: Record<string, SectionAudit> = {}
+  for (const [sectionId, audit] of Object.entries(value)) {
+    audits[sectionId] = normalizeSectionAudit(audit)
+  }
+  return audits
+}
+
 function normalizeProjectDetail(raw: unknown): ProjectDetail {
   const record = requireRecord(raw, 'detail proyek')
   return {
@@ -332,6 +379,7 @@ function normalizeProjectDetail(raw: unknown): ProjectDetail {
     result: normalizeProjectResult(record.result),
     section_drafts: normalizeDraftMap(record.section_drafts),
     section_versions: normalizeVersionMap(record.section_versions),
+    section_audits: normalizeSectionAuditMap(record.section_audits),
     readme_draft: optionalStringField(record, 'readme_draft'),
     readme_version: normalizeVersionField(record, 'readme_version'),
     metrics: normalizeMetrics(record.metrics),
@@ -412,6 +460,20 @@ export async function listProjects(
 export async function getProject(projectId: string): Promise<ProjectDetail> {
   const raw = await request(`/projects/${encodeURIComponent(projectId)}`, { method: 'GET' })
   return normalizeProjectDetail(raw)
+}
+
+export async function auditProjectSections(
+  projectId: string,
+  sectionIds?: string[],
+): Promise<SectionAudit[]> {
+  const raw = await request(`/projects/${encodeURIComponent(projectId)}/audit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(sectionIds?.length ? { section_ids: sectionIds } : {}),
+  })
+  const record = requireRecord(raw, 'hasil audit')
+  if (!Array.isArray(record.sections)) throw invalidResponse('sections audit')
+  return record.sections.map(normalizeSectionAudit)
 }
 
 export async function saveSectionDraft(

@@ -125,6 +125,7 @@ function makeDetail(
     result: makeResult(),
     section_drafts: { sec_1: 'Isi awal' },
     section_versions: { sec_1: 0 },
+    section_audits: {},
     readme_draft: '# Proyek Server',
     readme_version: 0,
     metrics: null,

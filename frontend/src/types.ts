@@ -85,11 +85,33 @@ export interface ProjectListResponse {
   total: number
 }
 
+export type AuditStatus = 'PASSED' | 'FAILED'
+export type AuditSeverity = 'error' | 'warning'
+
+export interface AuditFinding {
+  code: string
+  severity: AuditSeverity
+  message: string
+}
+
+export interface SectionAudit {
+  section_id: string
+  status: AuditStatus
+  score: number
+  mode: AutonomyMode
+  review_note: string
+  findings: AuditFinding[]
+  content_hash: string
+  checked_at: string
+  fresh: boolean
+}
+
 export interface ProjectDetail {
   summary: ProjectSummary
   result: ProjectResult
   section_drafts: Record<string, string>
   section_versions: Record<string, number>
+  section_audits: Record<string, SectionAudit>
   readme_draft: string
   readme_version: number
   metrics: Record<string, unknown> | null

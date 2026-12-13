@@ -40,6 +40,7 @@ function makeDetail(
     },
     section_drafts: sectionDrafts,
     section_versions: { sec_1: 0 },
+    section_audits: {},
     readme_draft: '# ProyekRapi AI',
     readme_version: 0,
     metrics: { duration_ms: 9000 },

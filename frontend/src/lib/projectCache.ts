@@ -114,6 +114,7 @@ function toDetail(record: ProjectDetail): ProjectDetail {
     },
     section_drafts: { ...record.section_drafts },
     section_versions: { ...(record.section_versions ?? {}) },
+    section_audits: { ...(record.section_audits ?? {}) },
     readme_draft: record.readme_draft,
     readme_version: record.readme_version ?? 0,
     metrics: record.metrics ? { ...record.metrics } : null,
