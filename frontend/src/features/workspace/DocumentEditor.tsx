@@ -16,7 +16,7 @@ import { Alert, AlertDescription } from '../../components/ui/alert'
 import { Button } from '../../components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
 import { cn } from '@/lib/utils'
-import { MarkdownToolbar } from './MarkdownToolbar'
+import { handleMarkdownShortcut, MarkdownToolbar } from './MarkdownToolbar'
 import type { AutonomyMode, BusinessSection, DocumentTab, SectionAudit } from '../../types'
 
 export interface DocumentEditorProps {
@@ -191,6 +191,7 @@ export function DocumentEditor({
               className="max-w-full min-h-[360px] w-full resize-none rounded-md border border-input bg-background p-4 font-mono text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
               value={readmeDraft}
               onChange={(event) => onReadmeChange(event.target.value)}
+              onKeyDown={(event) => handleMarkdownShortcut(event, readmeDraft, onReadmeChange)}
               aria-label="Editor README teknis"
             />
           </div>
@@ -356,6 +357,11 @@ export function DocumentEditor({
                       onChange={(event) =>
                         onSectionDraftChange(currentSection.section_id, event.target.value)
                       }
+                      onKeyDown={(event) =>
+                        handleMarkdownShortcut(event, currentDraft, (value) =>
+                          onSectionDraftChange(currentSection.section_id, value),
+                        )
+                      }
                       aria-label={`Editor ${currentSection.title}`}
                     />
                   </div>
@@ -423,6 +429,11 @@ export function DocumentEditor({
                   readOnly={isAuditing}
                   onChange={(event) =>
                     onSectionDraftChange(currentSection.section_id, event.target.value)
+                  }
+                  onKeyDown={(event) =>
+                    handleMarkdownShortcut(event, currentDraft, (value) =>
+                      onSectionDraftChange(currentSection.section_id, value),
+                    )
                   }
                   aria-label={`Editor ${currentSection.title}`}
                 />

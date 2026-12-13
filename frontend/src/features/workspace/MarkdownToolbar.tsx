@@ -1,6 +1,11 @@
 import { Bold, Italic, List, Strikethrough, Underline } from 'lucide-react'
+import type { KeyboardEvent } from 'react'
 import { Button } from '../../components/ui/button'
-import { applyMarkdownCommand, type MarkdownCommand } from '../../lib/markdownTools'
+import {
+  applyMarkdownCommand,
+  markdownCommandFromKey,
+  type MarkdownCommand,
+} from '../../lib/markdownTools'
 
 export interface MarkdownToolbarProps {
   textareaId: string
@@ -20,6 +25,28 @@ const COMMANDS: Array<{
   { command: 'strikethrough', label: 'Coret', icon: Strikethrough },
   { command: 'bullet', label: 'Daftar butir', icon: List },
 ]
+
+export function handleMarkdownShortcut(
+  event: KeyboardEvent<HTMLTextAreaElement>,
+  value: string,
+  onChange: (value: string) => void,
+): void {
+  const command = markdownCommandFromKey(event)
+  if (!command) return
+  event.preventDefault()
+  const textarea = event.currentTarget
+  const result = applyMarkdownCommand(
+    value,
+    textarea.selectionStart,
+    textarea.selectionEnd,
+    command,
+  )
+  onChange(result.value)
+  requestAnimationFrame(() => {
+    textarea.focus()
+    textarea.setSelectionRange(result.selectionStart, result.selectionEnd)
+  })
+}
 
 export function MarkdownToolbar({
   textareaId,

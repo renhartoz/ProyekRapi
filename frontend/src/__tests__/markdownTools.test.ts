@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyMarkdownCommand } from '../lib/markdownTools'
+import { applyMarkdownCommand, markdownCommandFromKey } from '../lib/markdownTools'
 
 describe('applyMarkdownCommand', () => {
   it('wraps the selection in bold markers', () => {
@@ -31,5 +31,36 @@ describe('applyMarkdownCommand', () => {
   it('does not duplicate an existing bullet', () => {
     const result = applyMarkdownCommand('- satu\ndua', 0, 10, 'bullet')
     expect(result.value).toBe('- satu\n- dua')
+  })
+})
+
+describe('markdownCommandFromKey', () => {
+  const base = { ctrlKey: false, metaKey: false, shiftKey: false, altKey: false }
+
+  it('maps bold, italic, and underline', () => {
+    expect(markdownCommandFromKey({ ...base, key: 'b', ctrlKey: true })).toBe('bold')
+    expect(markdownCommandFromKey({ ...base, key: 'B', metaKey: true })).toBe('bold')
+    expect(markdownCommandFromKey({ ...base, key: 'i', ctrlKey: true })).toBe('italic')
+    expect(markdownCommandFromKey({ ...base, key: 'u', ctrlKey: true })).toBe('underline')
+  })
+
+  it('maps strikethrough and bullet variants', () => {
+    expect(markdownCommandFromKey({ ...base, key: 'x', ctrlKey: true, shiftKey: true })).toBe(
+      'strikethrough',
+    )
+    expect(markdownCommandFromKey({ ...base, key: '8', ctrlKey: true, shiftKey: true })).toBe(
+      'bullet',
+    )
+    expect(markdownCommandFromKey({ ...base, key: '*', ctrlKey: true, shiftKey: true })).toBe(
+      'bullet',
+    )
+    expect(markdownCommandFromKey({ ...base, key: 'l', ctrlKey: true, shiftKey: true })).toBe(
+      'bullet',
+    )
+  })
+
+  it('ignores alt combinations and plain keys', () => {
+    expect(markdownCommandFromKey({ ...base, key: 'b', ctrlKey: true, altKey: true })).toBeNull()
+    expect(markdownCommandFromKey({ ...base, key: 'b' })).toBeNull()
   })
 })

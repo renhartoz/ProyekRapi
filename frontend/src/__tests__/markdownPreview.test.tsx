@@ -180,4 +180,26 @@ describe('DocumentEditor preview toggle', () => {
     clickButton(host, 'Sunting')
     expect(host.querySelector('textarea.normal-editor')).not.toBeNull()
   })
+
+  it('applies Ctrl+B to the selected text', () => {
+    const onSectionDraftChange = vi.fn()
+    const host = mount(
+      <DocumentEditor
+        {...props}
+        sections={[{ ...section, content: 'Halo dunia', mode: 'AUTOMATE' }]}
+        sectionDrafts={{ sec_1: 'Halo dunia' }}
+        onSectionDraftChange={onSectionDraftChange}
+      />,
+    )
+    const textarea = host.querySelector('textarea.normal-editor') as HTMLTextAreaElement
+    textarea.setSelectionRange(5, 10)
+
+    act(() => {
+      textarea.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'b', ctrlKey: true, bubbles: true }),
+      )
+    })
+
+    expect(onSectionDraftChange).toHaveBeenCalledWith('sec_1', 'Halo **dunia**')
+  })
 })

@@ -13,7 +13,29 @@ const WRAPPERS: Record<Exclude<MarkdownCommand, 'bullet'>, [string, string]> = {
   strikethrough: ['~~', '~~'],
 }
 
+export interface MarkdownShortcutEvent {
+  key: string
+  ctrlKey: boolean
+  metaKey: boolean
+  shiftKey: boolean
+  altKey: boolean
+}
+
 const PLACEHOLDER = 'teks'
+
+export function markdownCommandFromKey(event: MarkdownShortcutEvent): MarkdownCommand | null {
+  if (event.altKey || (!event.ctrlKey && !event.metaKey)) return null
+  const key = event.key.toLowerCase()
+  if (!event.shiftKey) {
+    if (key === 'b') return 'bold'
+    if (key === 'i') return 'italic'
+    if (key === 'u') return 'underline'
+    return null
+  }
+  if (key === 'x') return 'strikethrough'
+  if (key === '8' || key === '*' || key === 'l') return 'bullet'
+  return null
+}
 
 export function applyMarkdownCommand(
   value: string,
