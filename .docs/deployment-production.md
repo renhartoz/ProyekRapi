@@ -75,7 +75,11 @@ backend fails fast at startup for `VECTOR_STORE=chroma` or
 fit the 768-dimensional column. The Qwen3-Embedding-8B route uses Vercel AI Gateway
 (`alibaba/qwen3-embedding-8b`, 4096 dimensions, truncated and L2-normalized to the
 existing 768-dimensional schema), authenticates with `AI_GATEWAY_API_KEY` or the Vercel
-`VERCEL_OIDC_TOKEN`, and is covered by the AI Gateway free monthly credits.
+`VERCEL_OIDC_TOKEN`, and is covered by the AI Gateway free monthly credits. The free
+Gateway tier is rate-limited (roughly 10 embedding requests per minute in our smoke
+test); supporting 10 concurrent generations requires purchased AI Gateway credits,
+which unlock the higher paid-tier limits. In a 10-worker × 10-batch smoke test, the paid
+tier completed 100/100 requests in about 15 seconds.
 The vector store also validates every embedding length before insert and fails the job
 with `INTERNAL_SERVER_ERROR` on a dimension mismatch. Chroma remains a development-only
 fallback (`ENVIRONMENT=development`), never a production store. The
