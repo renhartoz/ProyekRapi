@@ -970,6 +970,8 @@ async def test_audit_failure_preserves_prior_passing_audit(tmp_path: Path) -> No
         before = await ProjectRepository(session).get_section(project_id, "sec_1")
         assert before is not None
         prior = dict(before.audit_result or {})
+        before.content = "Isi berubah sehingga audit lama kedaluwarsa."
+        await session.commit()
 
     _mock_audit(app)
     app.state.llm.audit_sections.side_effect = AppError(
@@ -985,3 +987,26 @@ async def test_audit_failure_preserves_prior_passing_audit(tmp_path: Path) -> No
         after = await ProjectRepository(session).get_section(project_id, "sec_1")
         assert after is not None
         assert after.audit_result == prior
+
+
+@pytest.mark.asyncio
+async def test_audit_reuses_fresh_result_without_calling_llm(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    async with app.state.session_factory() as session:
+        section = await ProjectRepository(session).get_section(project_id, "sec_1")
+        assert section is not None
+        section.content = "Kalimat bukti proyek. " * 80
+        await session.commit()
+    mock = _mock_audit(app)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        first = await client.post(f"/api/v1/projects/{project_id}/audit", json={})
+        second = await client.post(f"/api/v1/projects/{project_id}/audit", json={})
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json()["sections"][0]["score"] == 85.0
+    assert second.json()["sections"][0]["score"] == 85.0
+    assert mock.await_count == 1

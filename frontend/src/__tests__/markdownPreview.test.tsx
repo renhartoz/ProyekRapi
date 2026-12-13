@@ -119,6 +119,13 @@ describe('MarkdownPreview', () => {
     expect(host.querySelector('img')).toBeNull()
   })
 
+  it('renders underline HTML while stripping unsafe HTML', () => {
+    const host = mount(<MarkdownPreview content={'<u>bergaris</u><script>alert(1)</script>'} />)
+
+    expect(host.querySelector('u')?.textContent).toBe('bergaris')
+    expect(host.querySelector('script')).toBeNull()
+  })
+
   it('falls back to the source when Mermaid cannot render', async () => {
     mermaidMock.render.mockRejectedValueOnce(new Error('bad diagram'))
     const host = mount(<MarkdownPreview content={'```mermaid\nflowchart LR\n  A --> B\n```'} />)

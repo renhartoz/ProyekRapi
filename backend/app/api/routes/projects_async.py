@@ -444,7 +444,26 @@ async def audit_project_sections(
         part.strip() for part in (result.audio_transcript, notes) if part.strip()
     )
 
-    drafts = {section.section_id: section.content for section in selected}
+    existing_audits: dict[str, SectionAudit] = {}
+    for section in selected:
+        if section.audit_result is None:
+            continue
+        if not is_audit_fresh(section.audit_result, section.content):
+            continue
+        try:
+            existing_audits[section.section_id] = SectionAudit.model_validate(
+                {**section.audit_result, "fresh": True}
+            )
+        except ValidationError:
+            logger.warning("Ignoring malformed audit for project_section=%s", section.section_id)
+
+    pending = [section for section in selected if section.section_id not in existing_audits]
+    if not pending:
+        return ProjectAuditResponse(
+            sections=[existing_audits[section.section_id] for section in selected]
+        )
+
+    drafts = {section.section_id: section.content for section in pending}
     deterministic = {
         section.section_id: deterministic_findings(
             section.section_id,
@@ -453,7 +472,7 @@ async def audit_project_sections(
             metrics,
             facts is not None,
         )
-        for section in selected
+        for section in pending
     }
 
     evaluations = await request.app.state.llm.audit_sections(
@@ -466,9 +485,9 @@ async def audit_project_sections(
     )
 
     now = datetime.now(UTC)
-    audits: list[SectionAudit] = []
+    audits_by_id = dict(existing_audits)
     persisted: dict[str, dict[str, object]] = {}
-    for section in selected:
+    for section in pending:
         evaluation = evaluations.get(section.section_id)
         if evaluation is None:
             raise AppError(
@@ -492,10 +511,10 @@ async def audit_project_sections(
             now,
         )
         persisted[section.section_id] = audit.model_dump(mode="json")
-        audits.append(audit)
+        audits_by_id[section.section_id] = audit
 
     await repo.set_section_audits(project.id, persisted)
-    return ProjectAuditResponse(sections=audits)
+    return ProjectAuditResponse(sections=[audits_by_id[section.section_id] for section in selected])
 
 
 @router.patch("/projects/{project_id}/sections/{section_id}")

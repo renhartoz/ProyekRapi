@@ -1,5 +1,7 @@
 import { isValidElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
+import rehypeRaw from 'rehype-raw'
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkGfm from 'remark-gfm'
 import { normalizeMarkdownNewlines } from '../lib/markdown'
 import { MermaidDiagram } from './MermaidDiagram'
@@ -10,6 +12,10 @@ export interface MarkdownPreviewProps {
 }
 
 const ABSOLUTE_URL_PATTERN = /^(?:https?:\/\/|mailto:)/i
+const SANITIZE_SCHEMA = {
+  ...defaultSchema,
+  tagNames: [...(defaultSchema.tagNames ?? []), 'u'],
+}
 
 function safeHref(href: string | undefined): string | null {
   const value = href?.trim()
@@ -126,7 +132,11 @@ export function MarkdownPreview({ content, className }: MarkdownPreviewProps) {
         .filter(Boolean)
         .join(' ')}
     >
-      <Markdown remarkPlugins={[remarkGfm]} skipHtml components={components}>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA]]}
+        components={components}
+      >
         {normalizeMarkdownNewlines(content)}
       </Markdown>
     </div>
