@@ -37,6 +37,8 @@ def test_settings_vercel_deployment_defaults() -> None:
     assert settings.chroma_mode == "persistent"
     assert settings.vector_store == "postgres"
     assert settings.gemini_embedding_model == "gemini-embedding-001"
+    assert settings.qwen_embedding_model == "alibaba/qwen3-embedding-8b"
+    assert settings.ai_gateway_base_url == "https://ai-gateway.vercel.sh/v1"
     assert settings.export_storage == "local"
     assert settings.blob_read_write_token == ""
     assert settings.blob_store_id == ""
@@ -150,6 +152,43 @@ def test_validate_required_requires_gemini_api_key_when_embedding_provider_is_ge
     assert "gemini_api_key" in str(exc_info.value)
 
 
+def test_validate_required_passes_with_vercel_gateway_embeddings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("VERCEL_OIDC_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL_OIDC_TOKEN_FILE", raising=False)
+    kwargs = _production_settings_kwargs()
+    kwargs["embedding_provider"] = "vercel_gateway"
+    kwargs.pop("gemini_api_key")
+    kwargs["ai_gateway_api_key"] = "ai-gateway-key"
+    Settings(_env_file=None, **kwargs).validate_required()
+
+
+def test_validate_required_requires_ai_gateway_key_without_oidc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("VERCEL_OIDC_TOKEN", raising=False)
+    monkeypatch.delenv("VERCEL_OIDC_TOKEN_FILE", raising=False)
+    kwargs = _production_settings_kwargs()
+    kwargs["embedding_provider"] = "vercel_gateway"
+    kwargs.pop("gemini_api_key")
+    kwargs["ai_gateway_api_key"] = ""
+    with pytest.raises(RuntimeError) as exc_info:
+        Settings(_env_file=None, **kwargs).validate_required()
+    assert "ai_gateway_api_key" in str(exc_info.value)
+
+
+def test_validate_required_allows_vercel_gateway_with_oidc_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("VERCEL_OIDC_TOKEN", "oidc-token")
+    kwargs = _production_settings_kwargs()
+    kwargs["embedding_provider"] = "vercel_gateway"
+    kwargs.pop("gemini_api_key")
+    kwargs["ai_gateway_api_key"] = ""
+    Settings(_env_file=None, **kwargs).validate_required()
+
+
 def test_validate_required_rejects_chroma_vector_store_in_production() -> None:
     kwargs = _production_settings_kwargs()
     kwargs["vector_store"] = "chroma"
@@ -163,7 +202,7 @@ def test_validate_required_rejects_onnx_embeddings_in_production() -> None:
     kwargs["embedding_provider"] = "chroma_onnx"
     with pytest.raises(RuntimeError) as exc_info:
         Settings(_env_file=None, **kwargs).validate_required()
-    assert "embedding_provider (must be 'gemini')" in str(exc_info.value)
+    assert "embedding_provider (must be 'gemini' or 'vercel_gateway')" in str(exc_info.value)
 
 
 def test_validate_required_allows_chroma_in_development_only() -> None:

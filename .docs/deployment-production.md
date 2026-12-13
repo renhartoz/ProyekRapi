@@ -68,9 +68,14 @@ psycopg 3, which accepts `sslmode` directly.
 run the `CREATE EXTENSION IF NOT EXISTS vector;` statement once as an owner before
 `alembic upgrade head`.
 
-Production requires `VECTOR_STORE=postgres` and `EMBEDDING_PROVIDER=gemini`; the backend
-fails fast at startup for `VECTOR_STORE=chroma` or `EMBEDDING_PROVIDER=chroma_onnx`
-because ONNX embeddings are 384 dimensions and do not fit the 768-dimensional column.
+Production requires `VECTOR_STORE=postgres` plus either
+`EMBEDDING_PROVIDER=vercel_gateway` (recommended) or `EMBEDDING_PROVIDER=gemini`; the
+backend fails fast at startup for `VECTOR_STORE=chroma` or
+`EMBEDDING_PROVIDER=chroma_onnx` because ONNX embeddings are 384 dimensions and do not
+fit the 768-dimensional column. The Qwen3-Embedding-8B route uses Vercel AI Gateway
+(`alibaba/qwen3-embedding-8b`, 4096 dimensions, truncated and L2-normalized to the
+existing 768-dimensional schema), authenticates with `AI_GATEWAY_API_KEY` or the Vercel
+`VERCEL_OIDC_TOKEN`, and is covered by the AI Gateway free monthly credits.
 The vector store also validates every embedding length before insert and fails the job
 with `INTERNAL_SERVER_ERROR` on a dimension mismatch. Chroma remains a development-only
 fallback (`ENVIRONMENT=development`), never a production store. The
@@ -190,8 +195,9 @@ positive prices (fail-fast at startup).
 - Configure the Phase 1 environment variables from the matrix below. In particular,
   override the Dockerfile defaults for production:
   - `EXPORT_STORAGE=r2` (production-required; the Dockerfile bakes in `vercel_blob`)
-  - `VECTOR_STORE=postgres` + `EMBEDDING_PROVIDER=gemini` + `GEMINI_API_KEY`
-    (production-required; the Dockerfile bakes in `gemini`)
+  - `VECTOR_STORE=postgres` + `EMBEDDING_PROVIDER=vercel_gateway` +
+    `AI_GATEWAY_API_KEY` (or enable Vercel OIDC). The Dockerfile bakes in
+    `vercel_gateway`; `GEMINI_API_KEY` is only needed for the Gemini fallback.
   - `INNGEST_EVENT_KEY` + `INNGEST_SIGNING_KEY` (production-required)
 - `CORS_ORIGINS` must list the production frontend origin
   (`https://<frontend>.vercel.app`); it is production-required and must not be empty or
@@ -253,9 +259,12 @@ The backend also sends its own `Content-Security-Policy` header via
 | `SENTRY_TRACES_SAMPLE_RATE` | no | `0.1` | Sentry performance sample rate |
 | `GROQ_API_KEY` | yes | `""` | GroqCloud key |
 | `GITHUB_TOKEN` | no | `""` | PAT for private repos / rate limits |
-| `EMBEDDING_PROVIDER` | yes (gemini) | `chroma_onnx` | production requires `gemini`; ONNX is 384-dim |
-| `GEMINI_API_KEY` | yes | `""` | required in production |
-| `GEMINI_EMBEDDING_MODEL` | no | `gemini-embedding-001` | |
+| `EMBEDDING_PROVIDER` | yes (`vercel_gateway`) | `chroma_onnx` | production requires `vercel_gateway` or `gemini`; ONNX is 384-dim |
+| `AI_GATEWAY_API_KEY` | yes unless OIDC | `""` | Vercel AI Gateway API key; `VERCEL_OIDC_TOKEN` also works |
+| `AI_GATEWAY_BASE_URL` | no | `https://ai-gateway.vercel.sh/v1` | OpenAI-compatible gateway endpoint |
+| `QWEN_EMBEDDING_MODEL` | no | `alibaba/qwen3-embedding-8b` | AI Gateway embedding model |
+| `GEMINI_API_KEY` | gemini fallback | `""` | required only when `EMBEDDING_PROVIDER=gemini` |
+| `GEMINI_EMBEDDING_MODEL` | no | `gemini-embedding-001` | Gemini fallback model |
 | `GROQ_SYNTHESIS_MODEL` | no | `qwen/qwen3.8-27b` | |
 | `GROQ_SYNTHESIS_FALLBACK_MODEL` | no | `openai/gpt-oss-120b` | |
 | `GROQ_GUARDRAIL_MODEL` | no | `openai/gpt-oss-20b` | |

@@ -5,8 +5,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     PORT=8000 \
-    EMBEDDING_PROVIDER=gemini \
-    GEMINI_EMBEDDING_MODEL=gemini-embedding-001 \
+    EMBEDDING_PROVIDER=vercel_gateway \
+    QWEN_EMBEDDING_MODEL=alibaba/qwen3-embedding-8b \
     CHROMA_MODE=ephemeral \
     EXPORT_STORAGE=vercel_blob
 

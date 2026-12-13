@@ -1,6 +1,7 @@
 import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 import pytest
 from inngest import Event
@@ -9,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.db.base import Base
 from app.db.models import DocumentChunk, Job, JobEvent, ProjectSection
@@ -35,6 +37,7 @@ from app.services.jobs import (
     JobTimeoutError,
     run_job,
 )
+from app.worker.inngest_functions import build_inngest_bundle
 
 
 @pytest.fixture
@@ -587,3 +590,13 @@ async def test_run_job_marks_unexpected_failure_with_generic_message(session_fac
         assert job.message == "Job failed while generating the project."
         assert job.retryable is True
         assert "secret token" not in (job.message or "")
+
+
+def test_inngest_function_caps_concurrent_project_jobs() -> None:
+    settings = Settings(_env_file=None, job_max_seconds=300)
+    _, functions = build_inngest_bundle(settings, None, MagicMock())
+
+    config = functions[0].get_config("https://api.example.com/api/inngest")
+
+    assert config.main.concurrency is not None
+    assert [(item.limit, item.scope) for item in config.main.concurrency] == [(10, "fn")]

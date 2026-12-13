@@ -38,6 +38,9 @@ class _HashingEmbedder:
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         return [self._vector(value) for value in texts]
 
+    def embed_query(self, text: str) -> list[float]:
+        return self._vector(text)
+
     def _vector(self, value: str) -> list[float]:
         vector = [0.0] * self.dimension
         for token in re.findall(r"[a-z0-9]+", value.lower()):
@@ -46,6 +49,14 @@ class _HashingEmbedder:
         if not any(vector):
             vector[0] = 1.0
         return vector
+
+
+class _QueryOnlyEmbedder:
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        raise AssertionError("queries must use embed_query")
+
+    def embed_query(self, text: str) -> list[float]:
+        return [1.0] + [0.0] * 767
 
 
 class _BrokenSessionFactory:
@@ -70,6 +81,17 @@ def test_build_vector_store_returns_postgres_with_embedder() -> None:
     assert isinstance(store, PostgresVectorStore)
 
 
+def test_build_vector_store_accepts_vercel_gateway_qwen_embeddings() -> None:
+    settings = Settings(
+        _env_file=None,
+        embedding_provider="vercel_gateway",
+        ai_gateway_api_key="ai-gateway-key",
+    )
+    factory = cast(async_sessionmaker[AsyncSession], object())
+    store = build_vector_store(settings, factory)
+    assert isinstance(store, PostgresVectorStore)
+
+
 def test_build_vector_store_rejects_onnx_embeddings_for_postgres() -> None:
     settings = Settings(
         _env_file=None,
@@ -79,7 +101,7 @@ def test_build_vector_store_rejects_onnx_embeddings_for_postgres() -> None:
     with pytest.raises(AppError) as exc_info:
         build_vector_store(settings, cast(async_sessionmaker[AsyncSession], object()))
     assert exc_info.value.status_code == 500
-    assert "EMBEDDING_PROVIDER='gemini'" in exc_info.value.message
+    assert "EMBEDDING_PROVIDER" in exc_info.value.message
 
 
 def test_build_vector_store_requires_database_for_postgres() -> None:
@@ -105,6 +127,18 @@ def test_build_vector_store_rejects_chroma_outside_development() -> None:
 def test_build_vector_store_allows_chroma_in_development() -> None:
     settings = Settings(_env_file=None, environment="development", vector_store="chroma")
     assert isinstance(build_vector_store(settings, None), ChromaVectorStore)
+
+
+def test_build_vector_store_rejects_gateway_embeddings_for_chroma() -> None:
+    settings = Settings(
+        _env_file=None,
+        environment="development",
+        vector_store="chroma",
+        embedding_provider="vercel_gateway",
+    )
+    with pytest.raises(AppError) as exc_info:
+        build_vector_store(settings, None)
+    assert "Chroma" in exc_info.value.message
 
 
 def test_build_chunks_splits_sources_and_skips_blank_text() -> None:
@@ -265,6 +299,20 @@ async def test_postgres_query_overfetches_then_returns_top_k() -> None:
     statement = factory.session.statements[0]
     limits = [value for value in statement.compile().params.values() if isinstance(value, int)]
     assert 16 in limits
+
+
+@pytest.mark.asyncio
+async def test_postgres_query_uses_query_embedding_path() -> None:
+    rows = [("src/file.py", "code", "chunk", 0.1)]
+    factory = _FakeSessionFactory(rows)
+    store = PostgresVectorStore(
+        session_factory=cast(async_sessionmaker[AsyncSession], factory),
+        embedder=_QueryOnlyEmbedder(),
+    )
+
+    hits = await store.query(uuid.uuid4(), uuid.uuid4(), "find auth", top_k=1)
+
+    assert [hit.source for hit in hits] == ["src/file.py"]
 
 
 @pytest.fixture

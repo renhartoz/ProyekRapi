@@ -1,14 +1,17 @@
 import asyncio
 import logging
+import math
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+import httpx
 from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from vercel.oidc import VercelOidcTokenError, get_vercel_oidc_token
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
@@ -28,10 +31,22 @@ UPSERT_BATCH_SIZE: int = 200
 OVERFETCH_MULTIPLIER: int = 8
 OVERFETCH_CAP: int = 200
 VECTOR_STORE_UNAVAILABLE_CODE: str = "VECTOR_STORE_UNAVAILABLE"
+AI_GATEWAY_BASE_URL: str = "https://ai-gateway.vercel.sh/v1"
+DEFAULT_QWEN_EMBEDDING_MODEL: str = "alibaba/qwen3-embedding-8b"
+QWEN_EMBEDDING_BATCH_SIZE: int = 20
+QWEN_EMBEDDING_MAX_ATTEMPTS: int = 4
+QWEN_EMBEDDING_MAX_RETRY_DELAY_SECONDS: float = 30.0
+QWEN_EMBEDDING_DEFAULT_RETRY_DELAY_SECONDS: float = 2.0
+QWEN_QUERY_INSTRUCTION: str = (
+    "Instruct: Given a code repository documentation task, retrieve the most relevant "
+    "code and documentation passages.\nQuery: "
+)
 
 
 class Embedder(Protocol):
     def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
+
+    def embed_query(self, text: str) -> list[float]: ...
 
 
 class GeminiEmbedder:
@@ -42,6 +57,9 @@ class GeminiEmbedder:
         vectors = self._function(list(texts))
         return [list(vector) for vector in vectors]
 
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed([text])[0]
+
 
 class OnnxEmbedder:
     def __init__(self) -> None:
@@ -50,6 +68,201 @@ class OnnxEmbedder:
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         vectors = self._function(list(texts))
         return [list(vector) for vector in vectors]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed([text])[0]
+
+
+class VercelGatewayEmbedder:
+    def __init__(
+        self,
+        api_key: str,
+        model: str = DEFAULT_QWEN_EMBEDDING_MODEL,
+        base_url: str = AI_GATEWAY_BASE_URL,
+    ) -> None:
+        self._api_key = api_key.strip()
+        self._model = model.strip() or DEFAULT_QWEN_EMBEDDING_MODEL
+        self._base_url = (base_url.strip() or AI_GATEWAY_BASE_URL).rstrip("/")
+
+    def _resolve_api_key(self) -> str:
+        if self._api_key:
+            return self._api_key
+        try:
+            return get_vercel_oidc_token()
+        except VercelOidcTokenError as exc:
+            raise AppError(
+                500,
+                ErrorCode.INTERNAL_SERVER_ERROR,
+                "AI Gateway credentials are not configured.",
+            ) from exc
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        items = list(texts)
+        vectors: list[list[float]] = []
+        for start in range(0, len(items), QWEN_EMBEDDING_BATCH_SIZE):
+            batch = items[start : start + QWEN_EMBEDDING_BATCH_SIZE]
+            if not batch:
+                continue
+            data = self._post_batch(batch)
+            vectors.extend(self._parse_embeddings(data, len(batch)))
+        return vectors
+
+    def embed_query(self, text: str) -> list[float]:
+        return self.embed([f"{QWEN_QUERY_INSTRUCTION}{text}"])[0]
+
+    def _post_batch(self, batch: list[str]) -> dict[str, object]:
+        payload = {"model": self._model, "input": batch}
+        headers = {
+            "Authorization": f"Bearer {self._resolve_api_key()}",
+            "Content-Type": "application/json",
+        }
+        url = f"{self._base_url}/embeddings"
+        for attempt in range(QWEN_EMBEDDING_MAX_ATTEMPTS):
+            try:
+                response = httpx.post(url, headers=headers, json=payload, timeout=60.0)
+            except httpx.HTTPError as exc:
+                if attempt == QWEN_EMBEDDING_MAX_ATTEMPTS - 1:
+                    logger.exception("AI Gateway embedding request failed")
+                    raise AppError(
+                        500,
+                        ErrorCode.INTERNAL_SERVER_ERROR,
+                        "Embedding provider request failed.",
+                    ) from exc
+                self._sleep_before_retry(attempt, "request failed")
+                continue
+            if response.status_code == 429 or response.status_code >= 500:
+                if attempt == QWEN_EMBEDDING_MAX_ATTEMPTS - 1:
+                    if response.status_code == 429:
+                        break
+                    logger.error(
+                        "AI Gateway embedding request failed with status %s",
+                        response.status_code,
+                    )
+                    raise AppError(
+                        500,
+                        ErrorCode.INTERNAL_SERVER_ERROR,
+                        "Embedding provider request failed.",
+                    )
+                self._sleep_before_retry(
+                    attempt,
+                    "rate limited" if response.status_code == 429 else "server error",
+                    response,
+                )
+                continue
+            try:
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                logger.exception("AI Gateway embedding request failed")
+                raise AppError(
+                    500,
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Embedding provider request failed.",
+                ) from exc
+            try:
+                data = response.json()
+            except ValueError as exc:
+                raise AppError(
+                    500,
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Embedding provider returned an invalid response.",
+                ) from exc
+            if not isinstance(data, dict):
+                raise AppError(
+                    500,
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Embedding provider returned an invalid response.",
+                )
+            return data
+        raise AppError(
+            503,
+            ErrorCode.INTERNAL_SERVER_ERROR,
+            "Embedding provider is rate limited. Retry later.",
+        )
+
+    def _sleep_before_retry(
+        self,
+        attempt: int,
+        reason: str,
+        response: httpx.Response | None = None,
+    ) -> None:
+        if response is not None:
+            delay = self._retry_delay_seconds(response, attempt)
+        else:
+            delay = min(
+                QWEN_EMBEDDING_DEFAULT_RETRY_DELAY_SECONDS * (2**attempt),
+                QWEN_EMBEDDING_MAX_RETRY_DELAY_SECONDS,
+            )
+        logger.warning("AI Gateway embedding %s; retrying in %.1f seconds", reason, delay)
+        time.sleep(delay)
+
+    @staticmethod
+    def _retry_delay_seconds(response: httpx.Response, attempt: int) -> float:
+        header = response.headers.get("retry-after", "").strip()
+        if header:
+            try:
+                return min(max(float(header), 1.0), QWEN_EMBEDDING_MAX_RETRY_DELAY_SECONDS)
+            except ValueError:
+                pass
+        return min(
+            QWEN_EMBEDDING_DEFAULT_RETRY_DELAY_SECONDS * (2**attempt),
+            QWEN_EMBEDDING_MAX_RETRY_DELAY_SECONDS,
+        )
+
+    @classmethod
+    def _parse_embeddings(cls, data: dict[str, object], expected: int) -> list[list[float]]:
+        raw = data.get("data")
+        if not isinstance(raw, list) or len(raw) != expected:
+            raise AppError(
+                500,
+                ErrorCode.INTERNAL_SERVER_ERROR,
+                "Embedding provider returned an invalid response.",
+            )
+        indexed: list[tuple[int, list[float]]] = []
+        for fallback_index, item in enumerate(raw):
+            if not isinstance(item, dict):
+                raise AppError(
+                    500,
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Embedding provider returned an invalid response.",
+                )
+            raw_vector = item.get("embedding")
+            if not isinstance(raw_vector, list):
+                raise AppError(
+                    500,
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Embedding provider returned an invalid response.",
+                )
+            raw_index = item.get("index", fallback_index)
+            index = raw_index if isinstance(raw_index, int) else fallback_index
+            try:
+                vector = [float(value) for value in raw_vector]
+            except (TypeError, ValueError) as exc:
+                raise AppError(
+                    500,
+                    ErrorCode.INTERNAL_SERVER_ERROR,
+                    "Embedding provider returned an invalid response.",
+                ) from exc
+            indexed.append((index, vector))
+        indexed.sort(key=lambda pair: pair[0])
+        return [cls._normalize(vector) for _, vector in indexed]
+
+    @staticmethod
+    def _normalize(vector: list[float]) -> list[float]:
+        if len(vector) < EMBEDDING_DIMENSION:
+            raise AppError(
+                500,
+                ErrorCode.INTERNAL_SERVER_ERROR,
+                "Embedding dimension does not match the vector store schema.",
+            )
+        truncated = vector[:EMBEDDING_DIMENSION]
+        norm = math.sqrt(sum(value * value for value in truncated))
+        if norm == 0.0:
+            raise AppError(
+                500,
+                ErrorCode.INTERNAL_SERVER_ERROR,
+                "Embedding provider returned a zero vector.",
+            )
+        return [value / norm for value in truncated]
 
 
 @dataclass(frozen=True)
@@ -202,8 +415,9 @@ class PostgresVectorStore:
             return []
         if kinds is not None and len(kinds) == 0:
             return []
-        vectors = await self._embed([query_text])
-        distance = DocumentChunk.embedding.cosine_distance(vectors[0]).label("distance")
+        vector = await asyncio.to_thread(self._embedder.embed_query, query_text)
+        self._validate([vector])
+        distance = DocumentChunk.embedding.cosine_distance(vector).label("distance")
         statement = select(
             DocumentChunk.source,
             DocumentChunk.kind,
@@ -330,6 +544,12 @@ def _build_embedder(settings: Settings) -> Embedder:
             api_key=settings.gemini_api_key,
             model=settings.gemini_embedding_model,
         )
+    if settings.embedding_provider == "vercel_gateway":
+        return VercelGatewayEmbedder(
+            api_key=settings.ai_gateway_api_key,
+            model=settings.qwen_embedding_model,
+            base_url=settings.ai_gateway_base_url,
+        )
     return OnnxEmbedder()
 
 
@@ -338,12 +558,12 @@ def build_vector_store(
     session_factory: async_sessionmaker[AsyncSession] | None,
 ) -> VectorStore:
     if settings.vector_store == "postgres":
-        if settings.embedding_provider != "gemini":
+        if settings.embedding_provider not in {"gemini", "vercel_gateway"}:
             raise AppError(
                 500,
                 ErrorCode.INTERNAL_SERVER_ERROR,
-                "Postgres vector store requires EMBEDDING_PROVIDER='gemini' "
-                "so embeddings match the vector(768) column.",
+                "Postgres vector store requires EMBEDDING_PROVIDER='gemini' or "
+                "'vercel_gateway' so embeddings match the vector(768) column.",
             )
         if session_factory is None:
             raise AppError(
@@ -360,5 +580,11 @@ def build_vector_store(
             500,
             ErrorCode.INTERNAL_SERVER_ERROR,
             "Chroma vector store is only available in development.",
+        )
+    if settings.embedding_provider == "vercel_gateway":
+        raise AppError(
+            500,
+            ErrorCode.INTERNAL_SERVER_ERROR,
+            "Chroma vector store does not support vercel_gateway embeddings; use Postgres.",
         )
     return ChromaVectorStore(settings)

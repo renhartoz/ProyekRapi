@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlsplit
@@ -63,9 +64,12 @@ class Settings(BaseSettings):
 
     groq_api_key: str = ""
     github_token: str = ""
-    embedding_provider: Literal["chroma_onnx", "gemini"] = "chroma_onnx"
+    embedding_provider: Literal["chroma_onnx", "gemini", "vercel_gateway"] = "chroma_onnx"
     gemini_api_key: str = ""
     gemini_embedding_model: str = "gemini-embedding-001"
+    ai_gateway_api_key: str = ""
+    ai_gateway_base_url: str = "https://ai-gateway.vercel.sh/v1"
+    qwen_embedding_model: str = "alibaba/qwen3-embedding-8b"
     groq_synthesis_model: str = "qwen/qwen3.8-27b"
     groq_synthesis_fallback_model: str = "openai/gpt-oss-120b"
     groq_guardrail_model: str = "openai/gpt-oss-20b"
@@ -121,6 +125,13 @@ class Settings(BaseSettings):
         }
         if self.embedding_provider == "gemini":
             fields["gemini_api_key"] = self.gemini_api_key
+        elif self.embedding_provider == "vercel_gateway":
+            has_oidc_token = bool(
+                os.environ.get("VERCEL_OIDC_TOKEN", "").strip()
+                or os.environ.get("VERCEL_OIDC_TOKEN_FILE", "").strip()
+            )
+            if not self.ai_gateway_api_key.strip() and not has_oidc_token:
+                fields["ai_gateway_api_key"] = self.ai_gateway_api_key
         return fields
 
     def missing_config_fields(self) -> list[str]:
@@ -134,8 +145,8 @@ class Settings(BaseSettings):
             problems.append("export_storage (must be 'r2')")
         if self.vector_store != "postgres":
             problems.append("vector_store (must be 'postgres')")
-        if self.embedding_provider != "gemini":
-            problems.append("embedding_provider (must be 'gemini')")
+        if self.embedding_provider not in {"gemini", "vercel_gateway"}:
+            problems.append("embedding_provider (must be 'gemini' or 'vercel_gateway')")
         if self.billing_enabled:
             if not self.xendit_secret_key:
                 problems.append("xendit_secret_key (required when billing is enabled)")

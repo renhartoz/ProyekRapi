@@ -2,7 +2,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from inngest import Context, Function, Inngest, Timeouts, TriggerEvent
+from inngest import Concurrency, Context, Function, Inngest, Timeouts, TriggerEvent
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
@@ -28,6 +28,7 @@ def build_inngest_bundle(
         fn_id="project-job-requested",
         name="Project job requested",
         trigger=TriggerEvent(event=JOB_REQUESTED_EVENT),
+        concurrency=[Concurrency(limit=10, scope="fn")],
         retries=3,
         timeouts=Timeouts(finish=timedelta(seconds=settings.job_max_seconds + 30)),
     )
