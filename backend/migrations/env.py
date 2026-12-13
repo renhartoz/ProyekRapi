@@ -1,4 +1,5 @@
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -18,7 +19,7 @@ def _resolve_url() -> str:
     explicit = (config.get_main_option("sqlalchemy.url") or "").strip()
     if explicit:
         return to_sync_migration_url(explicit)
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=Path(__file__).resolve().parents[1] / ".env")
     return to_sync_migration_url(settings.database_direct_url or settings.database_url)
 
 
