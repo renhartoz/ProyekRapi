@@ -775,6 +775,28 @@ describe('projectApi async flow', () => {
     expect(requestUrl).toBe('http://localhost:8000/api/v1/projects/project-1/exports')
     expect(requestInit.method).toBe('POST')
   })
+
+  it('adds the acknowledgement flag when exporting unverified sections', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          download_urls: {
+            pdf_url: 'http://localhost:8000/api/v1/downloads/job-1_proposal.pdf',
+            readme_url: 'http://localhost:8000/api/v1/downloads/job-1_README.md',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await createExport('project-1', { acknowledgeUnverified: true })
+
+    const [requestUrl] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(requestUrl).toBe(
+      'http://localhost:8000/api/v1/projects/project-1/exports?acknowledge_unverified=true',
+    )
+  })
 })
 
 describe('auditProjectSections', () => {

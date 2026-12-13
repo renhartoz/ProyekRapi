@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   appendClarificationBlock,
   buildClarificationNotes,
+  formatSectionRef,
   deriveProjectTitle,
   downloadExportArtifacts,
   downloadFile,
@@ -484,5 +485,13 @@ describe('appendClarificationBlock', () => {
 
   it('returns the draft unchanged for an empty clarification', () => {
     expect(appendClarificationBlock('Isi.', '   ')).toBe('Isi.')
+  })
+})
+
+describe('formatSectionRef', () => {
+  it('formats sec ids as Bab labels', () => {
+    expect(formatSectionRef('sec_1')).toBe('Bab 1')
+    expect(formatSectionRef('sec_12')).toBe('Bab 12')
+    expect(formatSectionRef('custom')).toBe('custom')
   })
 })

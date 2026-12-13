@@ -540,8 +540,12 @@ export async function saveReadmeDraft(
   return normalizeReadmeDraftResult(raw)
 }
 
-export async function createExport(projectId: string): Promise<DownloadUrls> {
-  const raw = await request(`/projects/${encodeURIComponent(projectId)}/exports`, {
+export async function createExport(
+  projectId: string,
+  options: { acknowledgeUnverified?: boolean } = {},
+): Promise<DownloadUrls> {
+  const query = options.acknowledgeUnverified ? '?acknowledge_unverified=true' : ''
+  const raw = await request(`/projects/${encodeURIComponent(projectId)}/exports${query}`, {
     method: 'POST',
   })
   return normalizeExportResult(raw).download_urls

@@ -208,6 +208,13 @@ export function buildClarificationNotes(
   return trimmedBase ? `${trimmedBase}\n\n${entry}` : entry
 }
 
+const SECTION_REF_PATTERN = /^sec_(\d+)$/
+
+export function formatSectionRef(sectionId: string): string {
+  const match = SECTION_REF_PATTERN.exec(sectionId.trim())
+  return match ? `Bab ${match[1]}` : sectionId
+}
+
 const CLARIFICATION_HEADING = '### Klarifikasi'
 
 export function appendClarificationBlock(draft: string, clarification: string): string {

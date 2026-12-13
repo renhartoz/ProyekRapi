@@ -341,7 +341,15 @@ describe('App end-to-end state coordination', () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(host.querySelector('.toast')?.textContent).toContain('Audit belum lulus')
+    expect(document.querySelector('.export-warning-dialog')?.textContent).toContain(
+      'Ekspor dokumen belum terverifikasi?',
+    )
+    const cancelExport = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Batal',
+    )
+    act(() => {
+      cancelExport?.click()
+    })
 
     const needsInputEditor = host.querySelector('textarea.augment-editor') as HTMLTextAreaElement
     act(() => {
@@ -726,6 +734,119 @@ describe('App end-to-end state coordination', () => {
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).endsWith('/projects/project_mutual_1/audit'),
+      ),
+    ).toBe(true)
+  })
+
+  it('exports unverified sections after confirmation', async () => {
+    const initialResponse = createSampleProjectResult({
+      job_id: 'job_unverified_1',
+      outputs: {
+        technical_readme: '# Unverified Repo',
+        business_sections: [
+          {
+            section_id: 'sec_1',
+            title: 'Bab 1: Ringkasan',
+            content: 'Butuh verifikasi.',
+            confidence_score: 55,
+            mode: 'NEEDS_INPUT',
+            review_note: 'Tambahkan bukti.',
+          },
+        ],
+      },
+    })
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/projects') && init?.method === 'POST') {
+        return Promise.resolve(asyncCreateResponse('job_unverified_1', 'project_unverified_1'))
+      }
+      if (url.endsWith('/jobs/job_unverified_1')) {
+        return Promise.resolve(asyncJobResponse('job_unverified_1', 'project_unverified_1'))
+      }
+      if (
+        url.endsWith('/projects/project_unverified_1/sections/sec_1') &&
+        init?.method === 'PATCH'
+      ) {
+        return Promise.resolve(jsonResponse({ section_id: 'sec_1', content: 'Isi', version: 1 }))
+      }
+      if (url.endsWith('/projects/project_unverified_1/readme') && init?.method === 'PATCH') {
+        return Promise.resolve(jsonResponse({ content: '# Unverified Repo', version: 1 }))
+      }
+      if (url.endsWith('/projects/project_unverified_1/audit') && init?.method === 'POST') {
+        return Promise.resolve(auditResponse('sec_1', 'FAILED', 55))
+      }
+      if (url.includes('/projects/project_unverified_1/exports')) {
+        return Promise.resolve(
+          jsonResponse({
+            download_urls: {
+              pdf_url: 'http://localhost:8000/api/v1/downloads/job_unverified_1_proposal.pdf',
+              readme_url: 'http://localhost:8000/api/v1/downloads/job_unverified_1_README.md',
+            },
+          }),
+        )
+      }
+      if (url.endsWith('/projects/project_unverified_1')) {
+        return Promise.resolve(
+          asyncDetailResponse(initialResponse, {
+            projectId: 'project_unverified_1',
+            title: 'unverified',
+            repoUrl: 'https://github.com/org/unverified',
+          }),
+        )
+      }
+      return Promise.resolve(new Response(new Blob(['artifact']), { status: 200 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn().mockReturnValue('blob:unverified'),
+      configurable: true,
+      writable: true,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: vi.fn(),
+      configurable: true,
+      writable: true,
+    })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    const host = mount(<App />)
+    act(() => {
+      findSidebarItem(host, 'Buat Dokumen').click()
+    })
+    act(() => {
+      setInputValue(
+        host.querySelector('#repo') as HTMLInputElement,
+        'https://github.com/org/unverified',
+      )
+      setInputValue(host.querySelector('#notes') as HTMLTextAreaElement, 'Catatan')
+    })
+
+    await submitGeneration(host)
+
+    await act(async () => {
+      ;(host.querySelector('.export-button') as HTMLButtonElement).click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const confirmButton = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Tetap ekspor',
+    ) as HTMLButtonElement | undefined
+    expect(confirmButton).toBeDefined()
+
+    await act(async () => {
+      confirmButton?.click()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).includes(
+          '/projects/project_unverified_1/exports?acknowledge_unverified=true',
+        ),
       ),
     ).toBe(true)
   })

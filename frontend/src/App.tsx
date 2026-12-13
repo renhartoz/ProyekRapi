@@ -1,4 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { Button } from './components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from './components/ui/dialog'
 import { CreateProjectView } from './features/generator/CreateProjectView'
 import { GeneratingView } from './features/generator/GeneratingView'
 import { OverviewView } from './features/overview/OverviewView'
@@ -10,6 +19,7 @@ import {
   appendClarificationBlock,
   deriveProjectTitle,
   downloadExportArtifacts,
+  formatSectionRef,
 } from './lib/projectHelpers'
 import {
   buildHistoryItem,
@@ -220,6 +230,7 @@ function App() {
   const [isSubmittingClarification, setIsSubmittingClarification] = useState(false)
   const [isAuditing, setIsAuditing] = useState(false)
   const [sectionAudits, setSectionAudits] = useState<Record<string, SectionAudit>>({})
+  const [pendingExportWarning, setPendingExportWarning] = useState<string[] | null>(null)
   const [downloadUrls, setDownloadUrls] = useState<ExportProjectResult['download_urls'] | null>(
     null,
   )
@@ -1146,44 +1157,17 @@ function App() {
     void handleAuditSections([sectionId], { [sectionId]: nextDraft })
   }
 
-  const handleExport = async () => {
-    if (isExporting || isSubmittingClarification || isAuditing) return
-    if (isMockApi) {
-      setNotice('Mode demo: ekspor tersedia setelah API backend diaktifkan.')
-      return
-    }
-    const projectId = activeProjectIdRef.current
-    if (!projectId) {
-      setNotice('Simpan proyek ke server sebelum mengekspor dokumen.')
-      return
-    }
-
-    const flushed = await flushAllDrafts(projectId)
-    if (!flushed) return
-    const sectionIds = projectResult.outputs.business_sections.map((section) => section.section_id)
-    let audits = sectionAudits
-    if (sectionIds.some((sectionId) => !isSectionAuditPassed(audits[sectionId]))) {
-      const audited = await handleAuditSections()
-      if (!audited) return
-      audits = audited
-    }
-    const failingSections = sectionIds.filter(
-      (sectionId) => !isSectionAuditPassed(audits[sectionId]),
-    )
-    if (failingSections.length > 0) {
-      setActiveSection(failingSections[0])
-      setNotice(
-        `Audit belum lulus untuk bagian: ${failingSections.join(', ')}. Perbaiki lalu jalankan audit ulang.`,
-      )
-      return
-    }
-
+  const performExport = async (
+    projectId: string,
+    audits: Record<string, SectionAudit>,
+    acknowledgeUnverified: boolean,
+  ) => {
     const requestToken = workspaceSessionRef.current
     setNotice('')
     setDownloadUrls(null)
     setIsExporting(true)
     try {
-      const downloadUrls = await createExport(projectId)
+      const downloadUrls = await createExport(projectId, { acknowledgeUnverified })
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
 
       setDownloadUrls(downloadUrls)
@@ -1230,6 +1214,46 @@ function App() {
         setIsExporting(false)
       }
     }
+  }
+
+  const handleExport = async () => {
+    if (isExporting || isSubmittingClarification || isAuditing) return
+    if (isMockApi) {
+      setNotice('Mode demo: ekspor tersedia setelah API backend diaktifkan.')
+      return
+    }
+    const projectId = activeProjectIdRef.current
+    if (!projectId) {
+      setNotice('Simpan proyek ke server sebelum mengekspor dokumen.')
+      return
+    }
+
+    const flushed = await flushAllDrafts(projectId)
+    if (!flushed) return
+    const sectionIds = projectResult.outputs.business_sections.map((section) => section.section_id)
+    let audits = sectionAudits
+    if (sectionIds.some((sectionId) => !isSectionAuditPassed(audits[sectionId]))) {
+      const audited = await handleAuditSections()
+      if (!audited) return
+      audits = audited
+    }
+    const failingSections = sectionIds.filter(
+      (sectionId) => !isSectionAuditPassed(audits[sectionId]),
+    )
+    if (failingSections.length > 0) {
+      setActiveSection(failingSections[0])
+      setPendingExportWarning(failingSections)
+      return
+    }
+    await performExport(projectId, audits, false)
+  }
+
+  const confirmUnverifiedExport = () => {
+    const projectId = activeProjectIdRef.current
+    const sections = pendingExportWarning
+    setPendingExportWarning(null)
+    if (!projectId || !sections) return
+    void performExport(projectId, sectionAudits, true)
   }
 
   const openHistoryItemLocally = (item: HistoryItem) => {
@@ -1512,7 +1536,40 @@ function App() {
     />
   )
 
-  return activeView
+  return (
+    <>
+      {activeView}
+      <Dialog
+        open={pendingExportWarning !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingExportWarning(null)
+        }}
+      >
+        <DialogContent className="export-warning-dialog sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Ekspor dokumen belum terverifikasi?</DialogTitle>
+            <DialogDescription>
+              Bagian berikut belum lulus audit. Dokumen tetap dapat diekspor, tetapi klaim di bagian
+              tersebut belum terverifikasi.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="ml-5 list-disc space-y-1 text-sm text-muted-foreground">
+            {(pendingExportWarning ?? []).map((sectionId) => (
+              <li key={sectionId}>{formatSectionRef(sectionId)}</li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingExportWarning(null)}>
+              Batal
+            </Button>
+            <Button className="export-anyway-button" onClick={confirmUnverifiedExport}>
+              Tetap ekspor
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
 }
 
 export default App
