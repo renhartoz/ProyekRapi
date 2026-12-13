@@ -12,6 +12,7 @@ from app.api.deps import (
     enforce_audit_rate_limit,
     enforce_export_rate_limit,
     enforce_generate_rate_limit,
+    enforce_rewrite_rate_limit,
     get_entitlements,
     get_session,
     require_export_quota,
@@ -40,8 +41,11 @@ from app.schemas.projects import (
     ProjectListResponse,
     ProjectSummary,
     ReadmeDraftResponse,
+    RewriteSectionResponse,
+    SectionContextResponse,
     SectionDraftResponse,
     UpdateReadmeDraftRequest,
+    UpdateSectionContextRequest,
     UpdateSectionDraftRequest,
 )
 from app.services.entitlements import EntitlementService
@@ -363,6 +367,11 @@ async def get_project(
         section_drafts={section.section_id: section.content for section in sections},
         section_versions={section.section_id: section.version for section in sections},
         section_audits=_section_audit_map(sections),
+        section_contexts={
+            section.section_id: section.extra_context or ""
+            for section in sections
+            if section.extra_context
+        },
         readme_draft=(
             project.readme_draft
             if project.readme_draft is not None
@@ -483,6 +492,7 @@ async def audit_project_sections(
         metrics_markdown=metrics_to_markdown(metrics),
         drafts=drafts,
         deterministic=deterministic,
+        contexts={section.section_id: section.extra_context or "" for section in pending},
     )
 
     now = datetime.now(UTC)
@@ -552,6 +562,89 @@ async def update_section_draft(
         content=saved.content,
         version=saved.version,
     )
+
+
+@router.patch("/projects/{project_id}/sections/{section_id}/context")
+async def update_section_context(
+    project_id: uuid.UUID,
+    section_id: str,
+    payload: UpdateSectionContextRequest,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> SectionContextResponse:
+    repo = ProjectRepository(session)
+    user_id = _user_id(current_user)
+    project = await repo.get_for_user(project_id, user_id)
+    if project is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
+    saved = await repo.update_section_context(
+        project_id,
+        user_id,
+        section_id,
+        payload.context,
+    )
+    if saved is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Section not found.")
+    return SectionContextResponse(
+        section_id=saved.section_id,
+        context=saved.extra_context or "",
+    )
+
+
+@router.post("/projects/{project_id}/sections/{section_id}/rewrite")
+async def rewrite_section(
+    project_id: uuid.UUID,
+    section_id: str,
+    request: Request,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    _rate_limit: Annotated[None, Depends(enforce_rewrite_rate_limit)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> RewriteSectionResponse:
+    repo = ProjectRepository(session)
+    user_id = _user_id(current_user)
+    project = await repo.get_for_user(project_id, user_id)
+    if project is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
+    section = await repo.get_section(project_id, section_id)
+    if section is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Section not found.")
+    if not section.content.strip():
+        raise AppError(400, ErrorCode.INVALID_INPUT, "Bagian masih kosong.")
+    if project.result is None:
+        raise AppError(409, ErrorCode.CONFLICT, "Project result is not available yet.")
+
+    spec = get_template_spec(_template_type(project.template_type))
+    section_spec = next(
+        (item for item in spec.sections if item.section_id == section_id),
+        None,
+    )
+    if section_spec is None:
+        raise AppError(404, ErrorCode.NOT_FOUND, "Section not found.")
+
+    facts: RepoFacts | None = None
+    if project.facts is not None:
+        try:
+            facts = RepoFacts.model_validate(project.facts)
+        except ValidationError:
+            logger.warning("Ignoring malformed facts for project_id=%s", project.id)
+    metrics = _stored_business_metrics(project)
+    review_note = section.review_note or ""
+    if not review_note and section.audit_result is not None:
+        audit_note = section.audit_result.get("review_note")
+        if isinstance(audit_note, str):
+            review_note = audit_note
+
+    content = await request.app.state.llm.rewrite_section(
+        section_title=section_spec.title,
+        guidance=section_spec.guidance,
+        draft=section.content,
+        context=section.extra_context or "",
+        facts_markdown=facts_to_markdown(facts) if facts is not None else "",
+        metrics_markdown=metrics_to_markdown(metrics),
+        review_note=review_note,
+        language=spec.language,
+    )
+    return RewriteSectionResponse(section_id=section_id, content=content)
 
 
 @router.patch("/projects/{project_id}/readme")

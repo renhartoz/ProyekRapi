@@ -1038,3 +1038,86 @@ async def test_export_allows_acknowledged_unverified_sections(tmp_path: Path) ->
     assert "Bab 1" in blocked.json()["message"]
     assert allowed.status_code == 200
     assert publish.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_section_context_is_saved_and_used_by_audit(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    mock = _mock_audit(app)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        saved = await client.patch(
+            f"/api/v1/projects/{project_id}/sections/sec_1/context",
+            json={"context": "Referensi: laporan internal 2026."},
+        )
+        detail = await client.get(f"/api/v1/projects/{project_id}")
+        audited = await client.post(f"/api/v1/projects/{project_id}/audit", json={})
+
+    assert saved.status_code == 200
+    assert saved.json()["context"] == "Referensi: laporan internal 2026."
+    assert detail.json()["section_contexts"]["sec_1"] == "Referensi: laporan internal 2026."
+    assert audited.status_code == 200
+    assert mock.await_args.kwargs["contexts"]["sec_1"] == "Referensi: laporan internal 2026."
+
+
+@pytest.mark.asyncio
+async def test_rewrite_section_returns_new_markdown(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    app.state.llm = type(
+        "LLM",
+        (),
+        {"rewrite_section": AsyncMock(return_value="Teks yang lebih runtut.")},
+    )()
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/sections/sec_1/rewrite")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"section_id": "sec_1", "content": "Teks yang lebih runtut."}
+
+
+@pytest.mark.asyncio
+async def test_rewrite_section_rejects_empty_draft(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    async with app.state.session_factory() as session:
+        section = await ProjectRepository(session).get_section(project_id, "sec_1")
+        assert section is not None
+        section.content = "   "
+        await session.commit()
+    app.state.llm = type("LLM", (), {"rewrite_section": AsyncMock()})()
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/sections/sec_1/rewrite")
+
+    assert resp.status_code == 400
+    assert resp.json()["error_code"] == "INVALID_INPUT"
+
+
+@pytest.mark.asyncio
+async def test_rewrite_section_maps_llm_failure_to_502(tmp_path: Path) -> None:
+    from app.core.exceptions import AppError, ErrorCode
+
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    app.state.llm = type(
+        "LLM",
+        (),
+        {
+            "rewrite_section": AsyncMock(
+                side_effect=AppError(502, ErrorCode.REWRITE_UNAVAILABLE, "Rewrite unavailable.")
+            )
+        },
+    )()
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.post(f"/api/v1/projects/{project_id}/sections/sec_1/rewrite")
+
+    assert resp.status_code == 502
+    assert resp.json()["error_code"] == "REWRITE_UNAVAILABLE"

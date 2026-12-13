@@ -275,6 +275,28 @@ class ProjectRepository:
         await self.session.commit()
         return section
 
+    async def update_section_context(
+        self,
+        project_id: uuid.UUID,
+        user_id: uuid.UUID,
+        section_id: str,
+        context: str,
+    ) -> ProjectSection | None:
+        owned = exists().where(Project.id == project_id, Project.user_id == user_id)
+        result = await self.session.execute(
+            update(ProjectSection)
+            .where(
+                ProjectSection.project_id == project_id,
+                ProjectSection.section_id == section_id,
+                owned,
+            )
+            .values(extra_context=context, updated_at=func.now())
+        )
+        await self.session.commit()
+        if result.rowcount != 1:
+            return None
+        return await self.get_section(project_id, section_id)
+
     async def update_section_draft(
         self,
         project_id: uuid.UUID,

@@ -87,6 +87,7 @@ class ProjectDetail(BaseModel):
     metrics: dict[str, object] | None = None
     business_metrics: ProjectMetrics | None = None
     section_audits: dict[str, SectionAudit] = Field(default_factory=dict)
+    section_contexts: dict[str, str] = Field(default_factory=dict)
 
 
 class UpdateSectionDraftRequest(BaseModel):
@@ -102,3 +103,17 @@ class UpdateReadmeDraftRequest(BaseModel):
 class ReadmeDraftResponse(BaseModel):
     content: str
     version: int = Field(ge=0)
+
+
+class UpdateSectionContextRequest(BaseModel):
+    context: str
+
+
+class SectionContextResponse(BaseModel):
+    section_id: str
+    context: str
+
+
+class RewriteSectionResponse(BaseModel):
+    section_id: str
+    content: str
