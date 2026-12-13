@@ -15,6 +15,7 @@ import { MarkdownPreview } from '../../components/MarkdownPreview'
 import { Alert, AlertDescription } from '../../components/ui/alert'
 import { Button } from '../../components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs'
+import { isSectionNeedsInputResolved } from '../../lib/projectHelpers'
 import { cn } from '@/lib/utils'
 import type { AutonomyMode, BusinessSection, DocumentTab } from '../../types'
 
@@ -37,15 +38,19 @@ export interface DocumentEditorProps {
   onRegenerateWithClarification: (sectionId: string, clarification: string) => void
 }
 
-function resolveModeBadgeText(section: BusinessSection): string {
+function resolveModeBadgeText(section: BusinessSection, resolved: boolean): string {
   if (section.mode === 'AUTOMATE') {
     return `${section.confidence_score}% · AUTOMATE · Terverifikasi otomatis`
+  }
+  if (section.mode === 'NEEDS_INPUT' && resolved) {
+    return `${section.confidence_score}% · Dilengkapi manual`
   }
   return `${section.confidence_score}% · ${section.mode}`
 }
 
-function ModeBadgeIcon({ mode }: { mode: AutonomyMode }) {
+function ModeBadgeIcon({ mode, resolved }: { mode: AutonomyMode; resolved: boolean }) {
   if (mode === 'AUTOMATE') return <ShieldCheck size={14} aria-hidden="true" />
+  if (mode === 'NEEDS_INPUT' && resolved) return <Check size={14} aria-hidden="true" />
   if (mode === 'AUGMENT') return <Info size={14} aria-hidden="true" />
   return <CircleAlert size={14} aria-hidden="true" />
 }
@@ -81,6 +86,10 @@ export function DocumentEditor({
   const currentClarification = currentSection
     ? (clarificationDrafts[currentSection.section_id] ?? '')
     : ''
+  const needsInputResolved = currentSection
+    ? isSectionNeedsInputResolved(currentSection, currentDraft)
+    : true
+  const showClarification = currentSection?.mode === 'NEEDS_INPUT' && !needsInputResolved
 
   return (
     <Tabs
@@ -190,11 +199,13 @@ export function DocumentEditor({
                       ? 'automate border-success/30 bg-success-muted text-success-muted-foreground'
                       : currentSection.mode === 'AUGMENT'
                         ? 'augment border-warning/30 bg-warning-muted text-warning-muted-foreground'
-                        : 'needs-input border-destructive/30 bg-destructive-muted text-destructive-muted-foreground',
+                        : needsInputResolved
+                          ? 'needs-input-resolved border-success/30 bg-success-muted text-success-muted-foreground'
+                          : 'needs-input border-destructive/30 bg-destructive-muted text-destructive-muted-foreground',
                   )}
                 >
-                  <ModeBadgeIcon mode={currentSection.mode} />
-                  {resolveModeBadgeText(currentSection)}
+                  <ModeBadgeIcon mode={currentSection.mode} resolved={needsInputResolved} />
+                  {resolveModeBadgeText(currentSection, needsInputResolved)}
                 </span>
               </div>
             </div>
@@ -213,21 +224,39 @@ export function DocumentEditor({
 
             {currentSection.mode === 'NEEDS_INPUT' ? (
               <>
-                <div className="clarification-banner flex items-start gap-2.5 rounded-md border border-dashed border-destructive bg-destructive-muted/40 p-3 text-sm">
-                  <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <strong className="font-semibold">Klarifikasi diperlukan</strong>
-                    <p className="mt-0.5 text-muted-foreground">
-                      {currentSection.review_note ||
-                        'Sistem membutuhkan informasi tambahan untuk menyelesaikan bagian ini.'}
-                    </p>
+                {showClarification ? (
+                  <div className="clarification-banner flex items-start gap-2.5 rounded-md border border-dashed border-destructive bg-destructive-muted/40 p-3 text-sm">
+                    <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <strong className="font-semibold">Klarifikasi diperlukan</strong>
+                      <p className="mt-0.5 text-muted-foreground">
+                        {currentSection.review_note ||
+                          'Sistem membutuhkan informasi tambahan untuk menyelesaikan bagian ini.'}
+                      </p>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="clarification-resolved flex items-start gap-2.5 rounded-md border border-border border-l-2 border-l-success bg-success-muted/40 p-3 text-sm">
+                    <Check className="size-4 shrink-0 text-success" aria-hidden="true" />
+                    <div className="min-w-0">
+                      <strong className="font-semibold">Bagian sudah dilengkapi manual</strong>
+                      <p className="mt-0.5 text-muted-foreground">
+                        Klarifikasi sudah diterapkan pada draf. Anda bisa langsung mengekspor
+                        dokumen.
+                      </p>
+                    </div>
+                  </div>
+                )}
                 {viewMode === 'preview' ? (
                   <MarkdownPreview content={currentDraft} className="p-1" />
                 ) : (
                   <textarea
-                    className="augment-editor needs-input max-w-full min-h-[240px] w-full resize-y rounded-md border border-input border-l-2 border-l-destructive bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className={cn(
+                      'augment-editor max-w-full min-h-[240px] w-full resize-y rounded-md border border-input bg-background p-4 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      showClarification
+                        ? 'needs-input border-l-2 border-l-destructive'
+                        : 'needs-input-resolved border-b-2 border-b-success',
+                    )}
                     value={currentDraft}
                     onChange={(event) =>
                       onSectionDraftChange(currentSection.section_id, event.target.value)
@@ -235,59 +264,65 @@ export function DocumentEditor({
                     aria-label={`Editor ${currentSection.title}`}
                   />
                 )}
-                <div className="clarification-form flex min-w-0 flex-col gap-2.5 rounded-md border border-border p-4">
-                  <label
-                    htmlFor={`clarification-${currentSection.section_id}`}
-                    className="text-sm font-semibold"
-                  >
-                    Jawaban klarifikasi untuk generate ulang
-                  </label>
-                  <textarea
-                    id={`clarification-${currentSection.section_id}`}
-                    className="max-w-full min-h-[108px] w-full resize-y rounded-md border border-input bg-background p-3 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    value={currentClarification}
-                    onChange={(event) =>
-                      onClarificationDraftChange(currentSection.section_id, event.target.value)
-                    }
-                    placeholder="Tambahkan konteks yang dibutuhkan..."
-                  />
-                  {isMockApi && (
-                    <Alert>
-                      <Info className="size-4" aria-hidden="true" />
-                      <AlertDescription>
-                        Mode demo: Anda dapat menyunting draf di atas secara langsung atau aktifkan
-                        API backend untuk menyusun ulang otomatis.
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                  {isApiMode && (
-                    <Alert className="clarification-async-notice">
-                      <Info className="size-4" aria-hidden="true" />
-                      <AlertDescription>
-                        Generate ulang dari klarifikasi akan tersedia sebagai pekerjaan asinkron
-                        pada fase berikutnya. Untuk saat ini, sunting draf di atas secara langsung.
-                      </AlertDescription>
-                    </Alert>
-                  )}
-                  <Button
-                    className="clarification-submit self-start"
-                    type="button"
-                    onClick={() =>
-                      onRegenerateWithClarification(currentSection.section_id, currentClarification)
-                    }
-                    disabled={
-                      isExporting ||
-                      isSubmittingClarification ||
-                      !currentClarification.trim() ||
-                      isMockApi ||
-                      isApiMode
-                    }
-                  >
-                    {isSubmittingClarification
-                      ? 'Mengirim & menyusun ulang...'
-                      : 'Kirim klarifikasi & generate ulang'}
-                  </Button>
-                </div>
+                {showClarification && (
+                  <div className="clarification-form flex min-w-0 flex-col gap-2.5 rounded-md border border-border p-4">
+                    <label
+                      htmlFor={`clarification-${currentSection.section_id}`}
+                      className="text-sm font-semibold"
+                    >
+                      Jawaban klarifikasi untuk generate ulang
+                    </label>
+                    <textarea
+                      id={`clarification-${currentSection.section_id}`}
+                      className="max-w-full min-h-[108px] w-full resize-y rounded-md border border-input bg-background p-3 leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      value={currentClarification}
+                      onChange={(event) =>
+                        onClarificationDraftChange(currentSection.section_id, event.target.value)
+                      }
+                      placeholder="Tambahkan konteks yang dibutuhkan..."
+                    />
+                    {isMockApi && (
+                      <Alert>
+                        <Info className="size-4" aria-hidden="true" />
+                        <AlertDescription>
+                          Mode demo: Anda dapat menyunting draf di atas secara langsung atau
+                          aktifkan API backend untuk menyusun ulang otomatis.
+                        </AlertDescription>
+                      </Alert>
+                    )}
+                    {isApiMode && (
+                      <Alert className="clarification-async-notice">
+                        <Info className="size-4" aria-hidden="true" />
+                        <AlertDescription>
+                          Generate ulang dari klarifikasi akan tersedia sebagai pekerjaan asinkron
+                          pada fase berikutnya. Untuk saat ini, sunting draf di atas secara
+                          langsung.
+                        </AlertDescription>
+                      </Alert>
+                    )}
+                    <Button
+                      className="clarification-submit self-start"
+                      type="button"
+                      onClick={() =>
+                        onRegenerateWithClarification(
+                          currentSection.section_id,
+                          currentClarification,
+                        )
+                      }
+                      disabled={
+                        isExporting ||
+                        isSubmittingClarification ||
+                        !currentClarification.trim() ||
+                        isMockApi ||
+                        isApiMode
+                      }
+                    >
+                      {isSubmittingClarification
+                        ? 'Mengirim & menyusun ulang...'
+                        : 'Kirim klarifikasi & generate ulang'}
+                    </Button>
+                  </div>
+                )}
               </>
             ) : viewMode === 'preview' ? (
               <MarkdownPreview content={currentDraft} className="p-1" />

@@ -359,7 +359,7 @@ describe('WorkspaceView editor', () => {
         <WorkspaceView
           {...workspaceProps(result)}
           activeSection="sec_3"
-          sectionDrafts={{ sec_3: 'Target utama adalah mahasiswa informatika.' }}
+          sectionDrafts={{ sec_3: 'Informasi target pengguna masih kurang.' }}
           clarificationDrafts={{ sec_3: 'Pengguna utama adalah mahasiswa informatika.' }}
           onSectionDraftChange={onSectionDraftChange}
           onClarificationDraftChange={onClarificationDraftChange}
@@ -376,6 +376,25 @@ describe('WorkspaceView editor', () => {
       'sec_3',
       'Pengguna utama adalah mahasiswa informatika.',
     )
+  })
+
+  it('hides the clarification form and shows a resolved banner after manual completion', () => {
+    const result = createSampleProjectResult()
+    const host = mount(
+      <WorkspaceView
+        {...workspaceProps(result)}
+        activeSection="sec_3"
+        sectionDrafts={{ sec_3: 'Target utama adalah mahasiswa informatika.' }}
+      />,
+    )
+
+    expect(host.querySelector('.clarification-form')).toBeNull()
+    expect(host.querySelector('.clarification-banner')).toBeNull()
+    expect(host.querySelector('.clarification-resolved')?.textContent).toContain(
+      'Bagian sudah dilengkapi manual',
+    )
+    expect(host.querySelector('.needs-input-resolved')).not.toBeNull()
+    expect(host.querySelector('.needs-input-resolved')?.textContent).toContain('Dilengkapi manual')
   })
 
   it('disables clarification regeneration in API mode and explains the async follow-up', () => {

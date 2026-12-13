@@ -616,8 +616,10 @@ describe('App end-to-end state coordination', () => {
       )
     })
 
-    const clarificationSubmit = host.querySelector('.clarification-submit') as HTMLButtonElement
-    expect(clarificationSubmit.disabled).toBe(true)
+    expect(host.querySelector('.clarification-form')).toBeNull()
+    expect(host.querySelector('.clarification-resolved')?.textContent).toContain(
+      'Bagian sudah dilengkapi manual',
+    )
     expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
 
     vi.useFakeTimers()
