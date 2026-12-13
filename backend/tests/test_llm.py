@@ -740,3 +740,34 @@ async def test_audit_sections_maps_provider_failure_to_502(monkeypatch: pytest.M
 
     assert exc_info.value.status_code == 502
     assert exc_info.value.error_code == ErrorCode.AUDIT_UNAVAILABLE
+
+
+@pytest.mark.asyncio
+async def test_rewrite_section_cleans_markdown_and_rejects_empty_output() -> None:
+    orchestrator = _audit_orchestrator("```markdown\n# Judul\n\nIsi yang runtut.\n```")
+    content = await orchestrator.rewrite_section(
+        section_title="Bab 1",
+        guidance="Ringkas.",
+        draft="Isi lama.",
+        context="Referensi.",
+        facts_markdown="",
+        metrics_markdown="",
+        review_note="",
+        language="Indonesian",
+    )
+    assert content == "# Judul\n\nIsi yang runtut."
+
+    empty = _audit_orchestrator("   ")
+    with pytest.raises(AppError) as exc_info:
+        await empty.rewrite_section(
+            section_title="Bab 1",
+            guidance="",
+            draft="Isi.",
+            context="",
+            facts_markdown="",
+            metrics_markdown="",
+            review_note="",
+            language="Indonesian",
+        )
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.error_code == ErrorCode.REWRITE_UNAVAILABLE
