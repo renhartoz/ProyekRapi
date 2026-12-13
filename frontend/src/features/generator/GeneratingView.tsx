@@ -144,11 +144,11 @@ export function GeneratingView({
       onNavigate={onNavigate}
       onProfileImageError={onProfileImageError}
     >
-      <div className="generating-page flex flex-col gap-6">
+      <div className="generating-page flex flex-col gap-6" aria-busy={isGenerating}>
         <Card className="generating-card mx-auto w-full max-w-xl">
           <CardContent className="flex flex-col items-center gap-5 text-center">
             <svg
-              className="generating-ring generating-spinner"
+              className="generating-ring generating-spinner animate-spin motion-reduce:animate-none"
               width="44"
               height="44"
               viewBox="0 0 44 44"
@@ -203,7 +203,11 @@ export function GeneratingView({
                           {isComplete ? (
                             <Check size={13} aria-hidden="true" />
                           ) : isActive ? (
-                            <LoaderCircle size={13} aria-hidden="true" />
+                            <LoaderCircle
+                              size={13}
+                              className="animate-spin motion-reduce:animate-none"
+                              aria-hidden="true"
+                            />
                           ) : (
                             String(index + 1).padStart(2, '0')
                           )}

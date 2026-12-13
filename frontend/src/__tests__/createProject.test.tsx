@@ -308,4 +308,14 @@ describe('GeneratingView', () => {
     expect(active).not.toBeNull()
     expect(active?.textContent).toContain('Scanning Repo')
   })
+
+  it('animates the processing spinner and marks the page busy', () => {
+    const { host } = renderGenerating({ hasAudio: false })
+
+    expect(host.querySelector('.generating-page')?.getAttribute('aria-busy')).toBe('true')
+    expect(host.querySelector('.generating-spinner')?.classList.contains('animate-spin')).toBe(true)
+
+    const active = host.querySelector('.generation-step[aria-current="step"]')
+    expect(active?.querySelector('svg')?.classList.contains('animate-spin')).toBe(true)
+  })
 })
