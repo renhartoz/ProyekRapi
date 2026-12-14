@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     monthly_project_limit: int = 20
     monthly_export_limit: int = 100
+    beta_unlimited: bool = False
 
     billing_enabled: bool = False
     xendit_secret_key: str = ""

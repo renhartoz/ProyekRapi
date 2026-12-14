@@ -85,6 +85,8 @@ class EntitlementService:
             return Plan.FREE
 
     def limits_for_plan(self, plan: Plan) -> PlanLimits:
+        if self.settings.beta_unlimited:
+            return PlanLimits(projects=0, exports=0, resets_monthly=False, unlimited=True)
         if plan is Plan.PRO:
             return PlanLimits(
                 projects=self.settings.monthly_project_limit,

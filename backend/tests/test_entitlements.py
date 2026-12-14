@@ -341,3 +341,17 @@ async def test_usage_requires_auth_in_clerk_mode(tmp_path) -> None:
 
     assert resp.status_code == 401
     assert resp.json()["error_code"] == "UNAUTHORIZED"
+
+
+@pytest.mark.asyncio
+async def test_beta_unlimited_bypasses_free_quota(session_factory) -> None:
+    settings = Settings(_env_file=None, beta_unlimited=True)
+    user = _user(await _create_user(session_factory), "free")
+    service = EntitlementService(settings, session_factory)
+
+    for _ in range(5):
+        await service.consume_project(user)
+        await service.consume_export(user)
+
+    assert await service.can_create_project(user) is True
+    assert await service.can_export(user) is True
