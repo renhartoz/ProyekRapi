@@ -387,10 +387,11 @@ describe('App end-to-end state coordination', () => {
     try {
       await act(async () => {
         ;(host.querySelector('.export-button') as HTMLButtonElement).click()
-        await Promise.resolve()
+        for (let index = 0; index < 6; index += 1) await Promise.resolve()
       })
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1_300)
+        for (let index = 0; index < 6; index += 1) await Promise.resolve()
       })
     } finally {
       vi.useRealTimers()
