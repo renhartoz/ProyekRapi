@@ -216,12 +216,6 @@ async def create_project(
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> CreateProjectResponse:
     coordinates = parse_github_url(payload.repo_url)
-    if not payload.text_notes.strip():
-        raise AppError(
-            400,
-            ErrorCode.MISSING_CONTEXT,
-            "Minimal satu sumber konteks (catatan teks) harus diisi.",
-        )
     user_id = _user_id(current_user)
     repo_url = payload.repo_url.strip()
     template_type = payload.template_type.value

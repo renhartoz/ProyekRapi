@@ -301,12 +301,6 @@ class ProjectPipeline:
         coords = parse_github_url(repo_url)
         has_audio = bool(audio_bytes)
         cleaned_notes = text_notes.strip() if text_notes else ""
-        if not has_audio and not cleaned_notes:
-            raise AppError(
-                400,
-                ErrorCode.MISSING_CONTEXT,
-                "Minimal satu sumber konteks (file audio atau catatan teks) harus diisi.",
-            )
 
         job_ref = f"job_{uuid4().hex[:8]}"
         parsed_folders = self._security.parse_allowed_folders(allowed_folders)

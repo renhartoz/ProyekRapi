@@ -9,7 +9,6 @@ import { MAX_AUDIO_MB } from '../../lib/audio'
 import { isMockApi } from '../../services/projectApi'
 import type { Page, Plan, ProjectMetrics, TemplateType, Theme } from '../../types'
 import { ContextComposer } from './ContextComposer'
-import { MetricsStep } from './MetricsStep'
 import { SetupRail } from './SetupRail'
 import { TemplatePicker } from './TemplatePicker'
 
@@ -71,7 +70,6 @@ export function CreateProjectView({
   template,
   audioFile,
   notes,
-  metrics,
   notice,
   isRecording,
   isPreparingRecording,
@@ -87,7 +85,6 @@ export function CreateProjectView({
   onTemplateChange,
   onAudioFileSelect,
   onNotesChange,
-  onMetricsChange,
   onStartRecording,
   onStopRecording,
   onGenerate,
@@ -204,7 +201,7 @@ export function CreateProjectView({
                 <SectionHeading
                   number="03"
                   title="Konteks proyek"
-                  description="Unggah audio atau tuliskan penjelasan singkat"
+                  description="Opsional — unggah audio atau tuliskan penjelasan singkat"
                 />
                 <ContextComposer
                   audioFile={audioFile}
@@ -216,17 +213,6 @@ export function CreateProjectView({
                   onStartRecording={onStartRecording}
                   onStopRecording={onStopRecording}
                 />
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardContent className="flex flex-col gap-4">
-                <SectionHeading
-                  number="04"
-                  title="Fakta & metrik"
-                  description="Lengkapi metrik bisnis sebagai klaim pengguna, bukan fakta terverifikasi"
-                />
-                <MetricsStep metrics={metrics} onChange={onMetricsChange} />
               </CardContent>
             </Card>
           </div>

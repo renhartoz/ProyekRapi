@@ -256,17 +256,15 @@ describe('MetricsStep', () => {
   })
 })
 
-describe('CreateProjectView metrics step', () => {
-  it('renders the Fakta & metrik card as step 04', () => {
+describe('CreateProjectView optional context', () => {
+  it('marks Konteks proyek as optional and removes the metrics card', () => {
     const host = mount(<CreateProjectView {...createProjectProps()} />)
     const text = host.textContent ?? ''
 
-    expect(text).toContain('04')
-    expect(text).toContain('Fakta & metrik')
-    expect(text).toContain('Target pengguna')
-    expect(text).toContain('Metrik dampak')
-    expect(text).toContain('Kompetitor')
-    expect(text).toContain('Asumsi')
+    expect(text).toContain('Konteks proyek')
+    expect(text).toContain('Opsional')
+    expect(text).not.toContain('Fakta & metrik')
+    expect(text).not.toContain('Target pengguna')
   })
 })
 

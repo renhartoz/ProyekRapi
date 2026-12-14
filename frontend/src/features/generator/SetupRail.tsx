@@ -1,4 +1,4 @@
-import { Check, FileText, FolderLock, LockKeyhole, Mic, X, type LucideIcon } from 'lucide-react'
+import { Check, FileText, FolderLock, LockKeyhole, Mic, type LucideIcon } from 'lucide-react'
 import { Badge } from '../../components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
 import type { TemplateType } from '../../types'
@@ -27,12 +27,8 @@ function RailRow({
         {label}
       </span>
       <Badge variant={present ? 'secondary' : 'outline'}>
-        {present ? (
-          <Check className="size-3" aria-hidden="true" />
-        ) : (
-          <X className="size-3" aria-hidden="true" />
-        )}
-        {present ? 'Siap' : 'Kosong'}
+        {present && <Check className="size-3" aria-hidden="true" />}
+        {present ? 'Siap' : 'Opsional'}
       </Badge>
     </div>
   )
@@ -64,7 +60,7 @@ export function SetupRail({ template, hasAudio, hasNotes, isMockApi }: SetupRail
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Konteks proyek</CardTitle>
+          <CardTitle className="text-base">Konteks proyek (opsional)</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <RailRow present={hasAudio} label="Memo suara" icon={Mic} />

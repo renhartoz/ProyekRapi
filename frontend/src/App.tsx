@@ -830,10 +830,6 @@ function App() {
       setNotice('Masukkan URL repositori GitHub terlebih dahulu.')
       return
     }
-    if (!audioFile && !trimmedNotes) {
-      setNotice('Tambahkan catatan teks atau unggah memo suara.')
-      return
-    }
     if (audioFile) {
       const audioValidationError = validateAudioFile(audioFile)
       if (audioValidationError) {

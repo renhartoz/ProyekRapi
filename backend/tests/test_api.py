@@ -135,29 +135,6 @@ async def test_cors_and_docs_and_generate_contract(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_generate_rejects_missing_context_with_standard_error(tmp_path: Path) -> None:
-    settings = Settings(
-        _env_file=None,
-        export_dir=str(tmp_path / "exports"),
-        chroma_dir=str(tmp_path / "chroma"),
-    )
-    app = create_app(settings=settings)
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
-        resp = await client.post(
-            "/api/v1/projects/generate",
-            data={
-                "repo_url": "https://github.com/octocat/Hello-World",
-                "template_type": "GEMASTIK",
-                "text_notes": "   ",
-            },
-        )
-        assert resp.status_code == 400
-        assert resp.json()["error_code"] == "MISSING_CONTEXT"
-        assert "message" in resp.json()
-
-
-@pytest.mark.asyncio
 async def test_download_rejects_path_traversal_and_missing_file(tmp_path: Path) -> None:
     settings = Settings(
         _env_file=None,

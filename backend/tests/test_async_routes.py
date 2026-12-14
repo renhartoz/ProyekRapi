@@ -232,9 +232,7 @@ async def test_idempotent_create_replays_existing_job_without_extra_quota(
 
 
 @pytest.mark.asyncio
-async def test_empty_notes_returns_missing_context_before_quota_or_dispatch(
-    tmp_path: Path,
-) -> None:
+async def test_empty_notes_is_allowed_and_dispatched(tmp_path: Path) -> None:
     app, engine = await _make_app(tmp_path)
     dispatcher = _Dispatcher()
     app.state.job_dispatcher = dispatcher
@@ -250,13 +248,8 @@ async def test_empty_notes_returns_missing_context_before_quota_or_dispatch(
             },
         )
 
-    assert resp.status_code == 400
-    assert resp.json()["error_code"] == "MISSING_CONTEXT"
-    assert dispatcher.jobs == []
-    usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
-        _dev_user()
-    )
-    assert usage.projects_used == 0
+    assert resp.status_code == 202
+    assert len(dispatcher.jobs) == 1
     await engine.dispose()
 
 
