@@ -194,6 +194,8 @@ async def run_job(
         project_repo = ProjectRepository(session)
         if facts is not None:
             await project_repo.set_facts(project_id, facts)
+        if result.outputs.work_title.strip():
+            await project_repo.set_title(project_id, result.outputs.work_title.strip())
         await project_repo.set_result(project_id, result_payload, metrics, "COMPLETED")
         await project_repo.replace_generated_sections(
             project_id,

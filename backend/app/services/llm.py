@@ -418,6 +418,8 @@ def _build_business_messages(
         "and retrieved evidence. Do not fabricate metrics, libraries, or infrastructure. "
         "Treat USER-PROVIDED METRICS as unverified user claims: label each metric as "
         "user-provided or assumption and never present it as a verified fact. "
+        "Also generate a short work_title (judul karya) in "
+        f"{spec.language}, grounded in the context. "
         "Do not repeat the chapter title as a heading inside content; "
         "start directly with body text. "
         "Respond with a single valid JSON object only."
@@ -445,9 +447,8 @@ def _build_business_messages(
         f"Required Chapters:\n{chapters_block}\n\n"
         f"Shared Retrieved Evidence:\n{shared_evidence}\n\n"
         f"{_ARTIFACT_INSTRUCTIONS}"
-        "Return a single JSON object with key 'sections' containing one entry per section_id:\n"
-        '{"sections": [{"section_id": "sec_1", "content": "..."}]}\n'
-        "Include every section_id listed above without renaming or omitting any."
+        "Return JSON with 'work_title' and 'sections' (all section_ids):\n"
+        '{"work_title": "Judul", "sections": [{"section_id": "sec_1", "content": "..."}]}\n'
     )
     return [
         {"role": "system", "content": system_prompt},
@@ -821,7 +822,7 @@ class LLMOrchestrator:
         section_chunks: dict[str, list[RetrievedChunk]],
         facts_markdown: str = "",
         metrics_markdown: str = "",
-    ) -> dict[str, str]:
+    ) -> tuple[str, dict[str, str]]:
         messages = _build_business_messages(
             spec=spec,
             repo_summary=repo_summary,
@@ -862,7 +863,12 @@ class LLMOrchestrator:
                 if cleaned_content:
                     content_by_id[section_id] = cleaned_content
 
-        return {
+        raw_title = payload.get("work_title")
+        work_title = ""
+        if isinstance(raw_title, str):
+            work_title = _normalize_markdown_newlines(_strip_think_tags(raw_title)).strip()
+            work_title = work_title.strip("\"“”'‘’").strip()
+        return work_title, {
             section.section_id: content_by_id.get(section.section_id, "")
             for section in spec.sections
         }
@@ -1107,7 +1113,7 @@ class LLMOrchestrator:
             raise (rate_limit_error or eg.exceptions[0]) from None
 
         technical_readme = readme_task.result()
-        drafted_contents = business_task.result()
+        work_title, drafted_contents = business_task.result()
 
         merged_sections = await self._evaluate_confidence(
             spec=spec,
@@ -1126,6 +1132,7 @@ class LLMOrchestrator:
             ProjectOutputs(
                 technical_readme=technical_readme,
                 business_sections=business_sections,
+                work_title=work_title,
             ),
             overall_confidence,
             autonomy_mode,

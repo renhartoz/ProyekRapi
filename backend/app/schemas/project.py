@@ -35,6 +35,7 @@ class BusinessSectionOutput(BaseModel):
 class ProjectOutputs(BaseModel):
     technical_readme: str
     business_sections: list[BusinessSectionOutput]
+    work_title: str = ""
 
 
 class ProjectResult(BaseModel):

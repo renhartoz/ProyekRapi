@@ -771,3 +771,27 @@ async def test_rewrite_section_cleans_markdown_and_rejects_empty_output() -> Non
         )
     assert exc_info.value.status_code == 502
     assert exc_info.value.error_code == ErrorCode.REWRITE_UNAVAILABLE
+
+
+@pytest.mark.asyncio
+async def test_business_generation_returns_work_title() -> None:
+    from app.core.template_specs import get_template_spec
+
+    payload = json.dumps(
+        {
+            "work_title": "KupasKontrak: MCP AI Audit Hukum untuk Pekerja Informal",
+            "sections": [{"section_id": "sec_1", "content": "Isi bab satu."}],
+        }
+    )
+    orchestrator = _audit_orchestrator(payload)
+    spec = get_template_spec(TemplateType.GEMASTIK)
+
+    title, sections = await orchestrator._generate_business_sections(
+        spec=spec,
+        repo_summary="repo",
+        business_context="konteks",
+        section_chunks={},
+    )
+
+    assert title == "KupasKontrak: MCP AI Audit Hukum untuk Pekerja Informal"
+    assert sections["sec_1"] == "Isi bab satu."

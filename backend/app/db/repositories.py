@@ -151,6 +151,13 @@ class ProjectRepository:
                 latest.setdefault(project_id, job_id)
         return latest
 
+    async def set_title(self, project_id: uuid.UUID, title: str) -> None:
+        project = await self.session.get(Project, project_id)
+        if project is None:
+            return
+        project.title = title
+        await self.session.commit()
+
     async def set_status(self, project_id: uuid.UUID, status: str) -> None:
         project = await self.session.get(Project, project_id)
         if project is None:
