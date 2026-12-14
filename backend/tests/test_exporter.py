@@ -525,3 +525,42 @@ def test_render_clean_html_preserves_underline_and_normalizes_br() -> None:
     assert "<br" in rendered
     assert "<script>" not in rendered
     assert "&lt;script&gt;" in rendered
+
+
+def test_derive_work_title_prefers_judul_karya_and_falls_back_to_repo() -> None:
+    from app.schemas.project import ExportBusinessSection
+    from app.services.exporter import derive_work_title, safe_download_filename
+
+    sections = [
+        ExportBusinessSection(
+            section_id="sec_1",
+            title="Bab 1",
+            content="NewsBit: Platform Ringkas Berita Harian Berbasis AI\n\nRingkasan isi.",
+        )
+    ]
+    title = derive_work_title("org/repo", sections)
+    assert title == "NewsBit: Platform Ringkas Berita Harian Berbasis AI"
+    assert safe_download_filename(title, "GEMASTIK.pdf") == (
+        "NewsBit: Platform Ringkas Berita Harian Berbasis AI_GEMASTIK.pdf"
+    )
+
+    prefixed = [
+        ExportBusinessSection(
+            section_id="sec_1",
+            title="Bab 1",
+            content="Judul: KupasKontrak – AI Legal Assistant\n\nIsi.",
+        )
+    ]
+    assert derive_work_title("org/repo", prefixed) == "KupasKontrak – AI Legal Assistant"
+
+    fallback = [
+        ExportBusinessSection(
+            section_id="sec_1",
+            title="Bab 1",
+            content=(
+                "AyokMatch addresses the challenge of student isolation by creating a structured "
+                "platform for university students to find study partners and social events."
+            ),
+        )
+    ]
+    assert derive_work_title("org/repo", fallback) == "org/repo"

@@ -3,9 +3,11 @@ import re
 import uuid
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
+import httpx
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from app.api.deps import (
     enforce_export_rate_limit,
@@ -174,6 +176,57 @@ async def export_project(
     except Exception:
         logger.exception("Failed to record export usage for user_id=%s", current_user.id)
     return ExportProjectResponse(download_urls=download_urls)
+
+
+async def _fetch_remote_export(url: str) -> httpx.Response:
+    async with httpx.AsyncClient(follow_redirects=False, timeout=60.0) as client:
+        return await client.get(url)
+
+
+@router.get("/exports/download")
+async def download_export_artifact(
+    request: Request,
+    url: str,
+    filename: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> Response:
+    del current_user
+    settings: Settings = request.app.state.settings
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or not host:
+        raise AppError(400, ErrorCode.INVALID_INPUT, "URL unduhan tidak valid.")
+    allowed = (
+        host == "public.blob.vercel-storage.com"
+        or host.endswith(".public.blob.vercel-storage.com")
+        or host.endswith(".r2.cloudflarestorage.com")
+    )
+    if settings.r2_endpoint:
+        r2_host = (urlsplit(settings.r2_endpoint).hostname or "").lower()
+        allowed = allowed or (bool(r2_host) and host == r2_host)
+    if not allowed:
+        raise AppError(400, ErrorCode.INVALID_INPUT, "Host unduhan tidak diizinkan.")
+
+    safe_name = filename.strip()
+    if (
+        not safe_name
+        or len(safe_name) > 180
+        or any(value in safe_name for value in ('"', "\r", "\n", "/", "\\"))
+        or Path(safe_name).name != safe_name
+    ):
+        raise AppError(400, ErrorCode.INVALID_INPUT, "Nama berkas tidak valid.")
+
+    try:
+        remote = await _fetch_remote_export(url)
+    except httpx.HTTPError as exc:
+        raise AppError(502, ErrorCode.INTERNAL_SERVER_ERROR, "Berkas gagal diambil.") from exc
+    if remote.status_code != 200:
+        raise AppError(502, ErrorCode.INTERNAL_SERVER_ERROR, "Berkas gagal diambil.")
+    return Response(
+        content=remote.content,
+        media_type=remote.headers.get("content-type", "application/octet-stream"),
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+    )
 
 
 @router.get("/downloads/{filename}")

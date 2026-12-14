@@ -3,6 +3,7 @@ import html
 import logging
 import re
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -17,7 +18,7 @@ from weasyprint.urls import URLFetcher, URLFetcherResponse
 from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.core.template_specs import get_template_spec
-from app.schemas.project import ExportProjectRequest
+from app.schemas.project import ExportBusinessSection, ExportProjectRequest
 from app.services.artifacts import iter_mermaid_blocks
 from app.services.mermaid_renderer import MermaidRenderer
 
@@ -44,6 +45,71 @@ RESIDUAL_UNDER_PATTERN = re.compile(r"(?<!\w)_{2,}|_{2,}(?!\w)")
 RESIDUAL_HASH_PATTERN = re.compile(r"^#{2,}\s*|^#\s+", re.MULTILINE)
 MERMAID_TOKEN_TEMPLATE = "MERMAIDDIAGRAM{}END{}"
 MAX_DATA_IMAGE_BYTES = 8 * 1024 * 1024
+TITLE_PREFIX_PATTERN = re.compile(
+    r"^\s*(?:#+\s*)?(?:\*\*)?(?:Judul(?:\s+Karya)?|Title)(?:\*\*)?\s*[:\-–—]\s*(.+)$",
+    re.IGNORECASE,
+)
+QUOTED_TITLE_PATTERN = re.compile(
+    r"\bberjudul\s+[\"“'‘]([^\"”'’]+)[\"”'’]",
+    re.IGNORECASE,
+)
+MARKDOWN_EMPHASIS_PATTERN = re.compile(r"[*_`]+")
+UNSAFE_FILENAME_PATTERN = re.compile(r'[\\/?*"<>|%\x00-\x1f]')
+SECTION_HEADING_PATTERN = re.compile(r"^(?:Bab\s+\d+|SECTION\s+\d+)\b", re.IGNORECASE)
+
+
+def _clean_title_candidate(value: str) -> str:
+    cleaned = MARKDOWN_EMPHASIS_PATTERN.sub("", value).strip()
+    cleaned = cleaned.strip("\"“'‘”’").strip()
+    return cleaned
+
+
+def _title_from_content(content: str) -> str | None:
+    normalized = content.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\r\n", "\n")
+    lines = [line.strip() for line in normalized.splitlines() if line.strip()]
+    for index, raw_line in enumerate(lines[:8]):
+        line = re.sub(r"^#+\s*", "", raw_line).strip()
+        prefix_match = TITLE_PREFIX_PATTERN.match(line)
+        if prefix_match:
+            candidate = _clean_title_candidate(prefix_match.group(1))
+            if candidate:
+                return candidate
+        quoted_match = QUOTED_TITLE_PATTERN.search(line)
+        if quoted_match:
+            candidate = _clean_title_candidate(quoted_match.group(1))
+            if candidate:
+                return candidate
+        if index == 0:
+            if SECTION_HEADING_PATTERN.match(line):
+                continue
+            candidate = _clean_title_candidate(line)
+            if (
+                candidate
+                and len(candidate) <= 140
+                and not candidate.endswith(".")
+                and " " in candidate
+            ):
+                return candidate
+    return None
+
+
+def derive_work_title(
+    project_title: str,
+    sections: Sequence[ExportBusinessSection],
+) -> str:
+    section = next((item for item in sections if item.section_id == "sec_1"), None)
+    if section is not None:
+        derived = _title_from_content(section.content)
+        if derived:
+            return derived
+    return project_title.strip() or "ProyekRapi AI"
+
+
+def safe_download_filename(title: str, suffix: str) -> str:
+    cleaned = UNSAFE_FILENAME_PATTERN.sub("", " ".join(title.split())).strip(" .")
+    if not cleaned:
+        cleaned = "ProyekRapi"
+    return f"{cleaned[:120]}_{suffix}"
 
 
 @dataclass(frozen=True)
@@ -52,6 +118,8 @@ class CompiledExport:
     readme_bytes: bytes
     pdf_filename: str
     readme_filename: str
+    pdf_download_name: str = ""
+    readme_download_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -390,6 +458,10 @@ class DocumentExporter:
             else f"{request.technical_readme}\n"
         )
 
+        export_title = derive_work_title(request.project_title, request.business_sections)
+        template_code = request.template_type.value
+        pdf_download_name = safe_download_filename(export_title, f"{template_code}.pdf")
+        readme_download_name = safe_download_filename(export_title, f"{template_code}_README.md")
         spec = get_template_spec(request.template_type)
         rendered_sections = [
             RenderedSection(
@@ -411,7 +483,7 @@ class DocumentExporter:
             stylesheet = self._load_stylesheet()
             rendered_html = template.render(
                 job_id=request.job_id,
-                project_title=request.project_title,
+                project_title=export_title,
                 sections=rendered_sections,
                 stylesheet=stylesheet,
             )
@@ -441,6 +513,8 @@ class DocumentExporter:
             readme_bytes=readme_text.encode("utf-8"),
             pdf_filename=pdf_filename,
             readme_filename=readme_filename,
+            pdf_download_name=pdf_download_name,
+            readme_download_name=readme_download_name,
         )
 
     def export(self, request: ExportProjectRequest) -> ExportArtifacts:

@@ -1,3 +1,4 @@
+import { getAuthToken } from './auth'
 import type {
   AutonomyMode,
   BusinessSection,
@@ -182,10 +183,16 @@ export function normalizeExportResult(raw: unknown): ExportProjectResult {
   const pdfUrl = requireSafeDownloadUrl(raw.download_urls.pdf_url, 'download_urls.pdf_url')
   const readmeUrl = requireSafeDownloadUrl(raw.download_urls.readme_url, 'download_urls.readme_url')
 
+  const pdfFilename =
+    typeof raw.download_urls.pdf_filename === 'string' ? raw.download_urls.pdf_filename : ''
+  const readmeFilename =
+    typeof raw.download_urls.readme_filename === 'string' ? raw.download_urls.readme_filename : ''
   return {
     download_urls: {
       pdf_url: pdfUrl,
       readme_url: readmeUrl,
+      ...(pdfFilename ? { pdf_filename: pdfFilename } : {}),
+      ...(readmeFilename ? { readme_filename: readmeFilename } : {}),
     },
   }
 }
@@ -244,34 +251,34 @@ export function isSectionNeedsInputResolved(section: BusinessSection, draft: str
   return trimmedDraft !== section.content.trim()
 }
 
-function isCrossOriginUrl(url: string): boolean {
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api/v1').replace(
+  /\/+$/,
+  '',
+)
+
+function isApiOrigin(url: string): boolean {
   try {
-    return new URL(url, globalThis.location.href).origin !== globalThis.location.origin
+    return new URL(url, globalThis.location.href).origin === new URL(API_BASE_URL).origin
   } catch {
     return false
   }
 }
 
-function triggerDirectDownload(url: string, filename: string): void {
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.rel = 'noreferrer noopener'
-  link.target = '_blank'
-  document.body.append(link)
-  link.click()
-  link.remove()
+function buildExportProxyUrl(url: string, filename: string): string {
+  return `${API_BASE_URL}/exports/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename)}`
 }
 
 export async function downloadFile(url: string, filename: string): Promise<void> {
+  const fetchUrl = isApiOrigin(url) ? url : buildExportProxyUrl(url, filename)
+  const authToken = await getAuthToken()
+  const headers: HeadersInit | undefined = authToken
+    ? { Authorization: `Bearer ${authToken}` }
+    : undefined
+
   let response: Response
   try {
-    response = await fetch(url)
+    response = await fetch(fetchUrl, { headers })
   } catch {
-    if (isCrossOriginUrl(url)) {
-      triggerDirectDownload(url, filename)
-      return
-    }
     throw new Error(`Berkas ${filename} tidak dapat diunduh. Periksa koneksi ke backend.`)
   }
   if (!response.ok) {
@@ -299,11 +306,11 @@ export async function downloadExportArtifacts(
   urls: ExportProjectResult['download_urls'],
   delayMs = DEFAULT_EXPORT_DOWNLOAD_DELAY_MS,
 ): Promise<void> {
-  await downloadFile(urls.pdf_url, 'Proposal.pdf')
+  await downloadFile(urls.pdf_url, urls.pdf_filename || 'Proposal.pdf')
   if (delayMs > 0) {
     await new Promise<void>((resolve) => {
       globalThis.setTimeout(resolve, delayMs)
     })
   }
-  await downloadFile(urls.readme_url, 'README.md')
+  await downloadFile(urls.readme_url, urls.readme_filename || 'README.md')
 }

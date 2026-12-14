@@ -370,7 +370,7 @@ describe('downloadFile and downloadExportArtifacts', () => {
 
     await downloadFile('http://localhost:8000/api/v1/downloads/job_1_proposal.pdf', 'Proposal.pdf')
 
-    expect(fetchMock).toHaveBeenCalledWith(
+    expect(fetchMock.mock.calls[0][0]).toBe(
       'http://localhost:8000/api/v1/downloads/job_1_proposal.pdf',
     )
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(1)
@@ -388,25 +388,30 @@ describe('downloadFile and downloadExportArtifacts', () => {
     ).rejects.toThrow('Proposal.pdf')
   })
 
-  it('falls back to the direct storage URL when a cross-origin fetch is blocked', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
-    const openedUrls: string[] = []
+  it('routes cross-origin storage downloads through the API proxy', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('pdf', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const downloadedNames: string[] = []
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
       this: HTMLAnchorElement,
     ) {
-      openedUrls.push(this.href)
+      downloadedNames.push(this.download)
+    })
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn().mockReturnValue('blob:proxy'),
+      configurable: true,
+      writable: true,
     })
 
-    await expect(
-      downloadFile(
-        'https://bucket.r2.cloudflarestorage.com/exports/job_1_proposal.pdf',
-        'Proposal.pdf',
-      ),
-    ).resolves.toBeUndefined()
-
-    expect(openedUrls).toEqual([
+    await downloadFile(
       'https://bucket.r2.cloudflarestorage.com/exports/job_1_proposal.pdf',
-    ])
+      'NewsBit_GEMASTIK.pdf',
+    )
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'http://localhost:8000/api/v1/exports/download?url=https%3A%2F%2Fbucket.r2.cloudflarestorage.com%2Fexports%2Fjob_1_proposal.pdf&filename=NewsBit_GEMASTIK.pdf',
+    )
+    expect(downloadedNames).toEqual(['NewsBit_GEMASTIK.pdf'])
   })
 
   it('throws clear localized error when response.blob() rejects mid-stream', async () => {

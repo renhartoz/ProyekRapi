@@ -637,6 +637,8 @@ async def test_export_returns_signed_urls_and_consumes_quota(tmp_path: Path) -> 
         "download_urls": {
             "pdf_url": "https://storage.example.com/proposal.pdf?sig=1",
             "readme_url": "https://storage.example.com/README.md?sig=2",
+            "pdf_filename": "",
+            "readme_filename": "",
         }
     }
     request = publish.await_args.args[0]
@@ -1114,3 +1116,49 @@ async def test_rewrite_section_maps_llm_failure_to_502(tmp_path: Path) -> None:
 
     assert resp.status_code == 502
     assert resp.json()["error_code"] == "REWRITE_UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_export_proxy_rejects_untrusted_host(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get(
+            "/api/v1/exports/download",
+            params={"url": "https://evil.example/file.pdf", "filename": "x.pdf"},
+        )
+
+    assert resp.status_code == 400
+    assert resp.json()["error_code"] == "INVALID_INPUT"
+
+
+@pytest.mark.asyncio
+async def test_export_proxy_streams_with_attachment_filename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, engine = await _make_app(tmp_path)
+
+    class _FakeResponse:
+        status_code = 200
+        content = b"%PDF-1.4"
+        headers = {"content-type": "application/pdf"}
+
+    async def _fake_fetch(url: str) -> _FakeResponse:
+        del url
+        return _FakeResponse()
+
+    monkeypatch.setattr("app.api.routes.projects._fetch_remote_export", _fake_fetch)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get(
+            "/api/v1/exports/download",
+            params={
+                "url": "https://store.public.blob.vercel-storage.com/exports/file.pdf",
+                "filename": "NewsBit_GEMASTIK.pdf",
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.headers["content-disposition"] == 'attachment; filename="NewsBit_GEMASTIK.pdf"'
+    assert resp.content == b"%PDF-1.4"

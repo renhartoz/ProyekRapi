@@ -115,6 +115,8 @@ class ExportStorage:
         return DownloadUrls(
             pdf_url=pdf_result.url,
             readme_url=readme_result.url,
+            pdf_filename=compiled.pdf_download_name or compiled.pdf_filename,
+            readme_filename=compiled.readme_download_name or compiled.readme_filename,
         )
 
     async def _publish_local(
@@ -132,6 +134,8 @@ class ExportStorage:
         return DownloadUrls(
             pdf_url=f"{base_url}/api/v1/downloads/{compiled.pdf_filename}",
             readme_url=f"{base_url}/api/v1/downloads/{compiled.readme_filename}",
+            pdf_filename=compiled.pdf_download_name or compiled.pdf_filename,
+            readme_filename=compiled.readme_download_name or compiled.readme_filename,
         )
 
     async def _publish_r2(self, request: ExportProjectRequest, user: CurrentUser) -> DownloadUrls:
@@ -162,7 +166,12 @@ class ExportStorage:
                 error_code=ErrorCode.INTERNAL_SERVER_ERROR,
                 message="Failed to upload exported documents to storage.",
             ) from exc
-        return DownloadUrls(pdf_url=pdf_url, readme_url=readme_url)
+        return DownloadUrls(
+            pdf_url=pdf_url,
+            readme_url=readme_url,
+            pdf_filename=compiled.pdf_download_name or compiled.pdf_filename,
+            readme_filename=compiled.readme_download_name or compiled.readme_filename,
+        )
 
     async def publish(self, request: ExportProjectRequest, user: CurrentUser) -> DownloadUrls:
         if self._settings.export_storage == "local":

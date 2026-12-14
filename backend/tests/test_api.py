@@ -786,6 +786,8 @@ async def test_export_storage_vercel_blob_uploads_and_returns_blob_urls(
         "download_urls": {
             "pdf_url": "https://store123.public.blob.vercel-storage.com/exports/job_blob123_proposal-abc.pdf",
             "readme_url": "https://store123.public.blob.vercel-storage.com/exports/job_blob123_README-xyz.md",
+            "pdf_filename": "ProyekRapi AI_GEMASTIK.pdf",
+            "readme_filename": "ProyekRapi AI_GEMASTIK_README.md",
         }
     }
     assert not export_dir.exists()

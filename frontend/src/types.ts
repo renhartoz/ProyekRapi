@@ -147,6 +147,8 @@ export interface ReadmeDraftResult {
 export interface DownloadUrls {
   pdf_url: string
   readme_url: string
+  pdf_filename?: string
+  readme_filename?: string
 }
 
 export interface ProjectResult {

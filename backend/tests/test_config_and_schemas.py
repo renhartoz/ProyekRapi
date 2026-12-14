@@ -310,7 +310,12 @@ def test_export_request_and_response_contract() -> None:
             readme_url="http://localhost:8000/api/v1/downloads/job_98765abc_README.md",
         )
     )
-    assert set(resp.model_dump(mode="json")["download_urls"].keys()) == {"pdf_url", "readme_url"}
+    assert set(resp.model_dump(mode="json")["download_urls"].keys()) == {
+        "pdf_url",
+        "readme_url",
+        "pdf_filename",
+        "readme_filename",
+    }
 
 
 def test_error_response_and_template_specs() -> None:

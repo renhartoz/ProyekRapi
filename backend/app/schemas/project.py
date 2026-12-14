@@ -68,6 +68,8 @@ class ExportProjectRequest(BaseModel):
 class DownloadUrls(BaseModel):
     pdf_url: str
     readme_url: str
+    pdf_filename: str = ""
+    readme_filename: str = ""
 
 
 class ExportProjectResponse(BaseModel):
