@@ -383,19 +383,15 @@ describe('App end-to-end state coordination', () => {
       row.click()
     })
 
-    vi.useFakeTimers()
-    try {
-      await act(async () => {
-        ;(host.querySelector('.export-button') as HTMLButtonElement).click()
-        for (let index = 0; index < 6; index += 1) await Promise.resolve()
-      })
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_300)
-        for (let index = 0; index < 6; index += 1) await Promise.resolve()
-      })
-    } finally {
-      vi.useRealTimers()
-    }
+    act(() => {
+      ;(host.querySelector('.export-button') as HTMLButtonElement).click()
+    })
+    await vi.waitFor(
+      () => {
+        expect(clickedDownloads).toEqual(['Proposal.pdf', 'README.md'])
+      },
+      { timeout: 3_000 },
+    )
 
     const auditCalls = fetchMock.mock.calls.filter(([url]) =>
       String(url).endsWith('/projects/project_live_42/audit'),
