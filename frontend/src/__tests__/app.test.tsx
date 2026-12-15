@@ -388,10 +388,11 @@ describe('App end-to-end state coordination', () => {
     })
     await vi.waitFor(
       () => {
-        expect(clickedDownloads).toEqual(['Proposal.pdf', 'README.md'])
+        expect(host.querySelector('.toast')?.textContent).toContain('Dokumen final siap diunduh.')
       },
       { timeout: 3_000 },
     )
+    expect(clickedDownloads).toEqual([])
 
     const auditCalls = fetchMock.mock.calls.filter(([url]) =>
       String(url).endsWith('/projects/project_live_42/audit'),
@@ -401,8 +402,34 @@ describe('App end-to-end state coordination', () => {
       String(url).endsWith('/projects/project_live_42/exports'),
     )
     expect(exportCall).toBeDefined()
-    expect(clickedDownloads).toEqual(['Proposal.pdf', 'README.md'])
-    expect(host.querySelector('.toast')?.textContent).toContain('Dokumen final siap diunduh.')
+    const exportHeaders = (exportCall?.[1] as RequestInit | undefined)?.headers as
+      Record<string, string> | undefined
+    expect(exportHeaders?.['Idempotency-Key']).toBeTruthy()
+
+    const pdfDownloadLink = Array.from(host.querySelectorAll('.toast-downloads a')).find(
+      (link) => link.textContent === 'PDF',
+    ) as HTMLAnchorElement | undefined
+    const readmeDownloadLink = Array.from(host.querySelectorAll('.toast-downloads a')).find(
+      (link) => link.textContent === 'README.md',
+    ) as HTMLAnchorElement | undefined
+    expect(pdfDownloadLink).toBeDefined()
+    expect(readmeDownloadLink).toBeDefined()
+
+    act(() => {
+      pdfDownloadLink?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+    await vi.waitFor(() => {
+      expect(clickedDownloads).toEqual(['Proposal.pdf'])
+    })
+
+    act(() => {
+      readmeDownloadLink?.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true }),
+      )
+    })
+    await vi.waitFor(() => {
+      expect(clickedDownloads).toEqual(['Proposal.pdf', 'README.md'])
+    })
 
     act(() => {
       const editor = host.querySelector('textarea.augment-editor') as HTMLTextAreaElement | null
@@ -696,14 +723,20 @@ describe('App end-to-end state coordination', () => {
     expect(host.querySelector('.clarification-form')).not.toBeNull()
     expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
 
+    const exportButton = host.querySelector('.export-button') as HTMLButtonElement
     await act(async () => {
-      ;(host.querySelector('.export-button') as HTMLButtonElement).click()
+      exportButton.click()
+      exportButton.click()
+      exportButton.click()
       await Promise.resolve()
       await Promise.resolve()
       await Promise.resolve()
     })
 
-    expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(true)
+    expect(exportButton.disabled).toBe(true)
+    expect(exportButton.getAttribute('aria-busy')).toBe('true')
+    expect(exportButton.querySelector('.export-spinner')).not.toBeNull()
+    expect(exportButton.textContent).toContain('Menyiapkan ekspor...')
 
     await act(async () => {
       resolveExport(
@@ -728,11 +761,21 @@ describe('App end-to-end state coordination', () => {
     await vi.waitFor(() => {
       expect((host.querySelector('.export-button') as HTMLButtonElement).disabled).toBe(false)
     })
+    expect(host.querySelector('.export-spinner')).toBeNull()
     expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).endsWith('/projects/project_mutual_1/audit'),
       ),
     ).toBe(true)
+    const exportCalls = fetchMock.mock.calls.filter(
+      ([input, init]) =>
+        String(input).endsWith('/projects/project_mutual_1/exports') &&
+        (init as RequestInit | undefined)?.method === 'POST',
+    )
+    expect(exportCalls).toHaveLength(1)
+    const exportHeaders = (exportCalls[0]?.[1] as RequestInit | undefined)?.headers as
+      Record<string, string> | undefined
+    expect(exportHeaders?.['Idempotency-Key']).toMatch(/^[0-9a-f-]{36}$/)
   })
 
   it('exports unverified sections after confirmation', async () => {

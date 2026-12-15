@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
     BillingInvoice,
+    ExportRecord,
     Job,
     JobEvent,
     PaymentEvent,
@@ -559,6 +560,46 @@ class BillingRepository:
         self.session.add(event)
         await self.session.flush()
         return event
+
+
+class ExportRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def get_by_idempotency_key(
+        self,
+        user_id: uuid.UUID,
+        idempotency_key: str,
+    ) -> ExportRecord | None:
+        result = await self.session.execute(
+            select(ExportRecord)
+            .where(
+                ExportRecord.user_id == user_id,
+                ExportRecord.idempotency_key == idempotency_key,
+            )
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def create(
+        self,
+        *,
+        user_id: uuid.UUID,
+        project_id: uuid.UUID,
+        template_type: str | None,
+        idempotency_key: str | None,
+        download_urls: dict[str, object] | None,
+    ) -> ExportRecord:
+        record = ExportRecord(
+            user_id=user_id,
+            project_id=project_id,
+            template_type=template_type,
+            idempotency_key=idempotency_key,
+            download_urls=download_urls,
+        )
+        self.session.add(record)
+        await self.session.commit()
+        return record
 
 
 class JobRepository:

@@ -766,14 +766,27 @@ describe('projectApi async flow', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await expect(createExport('project-1')).resolves.toEqual({
-      pdf_url: 'http://localhost:8000/api/v1/downloads/job-1_proposal.pdf',
-      readme_url: 'http://localhost:8000/api/v1/downloads/job-1_README.md',
-    })
+    await expect(createExport('project-1', { idempotencyKey: ' idem-export-1 ' })).resolves.toEqual(
+      {
+        pdf_url: 'http://localhost:8000/api/v1/downloads/job-1_proposal.pdf',
+        readme_url: 'http://localhost:8000/api/v1/downloads/job-1_README.md',
+      },
+    )
 
     const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(requestUrl).toBe('http://localhost:8000/api/v1/projects/project-1/exports')
     expect(requestInit.method).toBe('POST')
+    expect(requestInit.headers).toMatchObject({ 'Idempotency-Key': 'idem-export-1' })
+  })
+
+  it('rejects createExport without an idempotency key before calling the backend', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(createExport('project-1', { idempotencyKey: '   ' })).rejects.toThrow(
+      'Kunci idempotensi wajib diisi sebelum mengekspor dokumen.',
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('adds the acknowledgement flag when exporting unverified sections', async () => {
@@ -790,12 +803,16 @@ describe('projectApi async flow', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    await createExport('project-1', { acknowledgeUnverified: true })
+    await createExport('project-1', {
+      acknowledgeUnverified: true,
+      idempotencyKey: 'idem-export-2',
+    })
 
-    const [requestUrl] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const [requestUrl, requestInit] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(requestUrl).toBe(
       'http://localhost:8000/api/v1/projects/project-1/exports?acknowledge_unverified=true',
     )
+    expect(requestInit.headers).toMatchObject({ 'Idempotency-Key': 'idem-export-2' })
   })
 })
 

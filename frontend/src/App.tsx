@@ -19,7 +19,6 @@ import { convertRecordingToWav, validateAudioFile } from './lib/audio'
 import {
   appendClarificationBlock,
   deriveProjectTitle,
-  downloadExportArtifacts,
   formatSectionRef,
 } from './lib/projectHelpers'
 import {
@@ -354,6 +353,8 @@ function App() {
   const draftSaveTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
   const readmeSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const openingHistoryRef = useRef(false)
+  const exportLockRef = useRef<symbol | null>(null)
+  const exportIdempotencyKeyRef = useRef<{ projectId: string; key: string } | null>(null)
 
   const unreadNotifications = notifications.filter((notification) => notification.unread).length
   useEffect(() => {
@@ -853,6 +854,8 @@ function App() {
     generationAbortRef.current = controller
 
     const requestToken = ++workspaceSessionRef.current
+    exportLockRef.current = null
+    exportIdempotencyKeyRef.current = null
     setIsExporting(false)
     setIsSubmittingClarification(false)
     setNotice('')
@@ -1278,12 +1281,19 @@ function App() {
     acknowledgeUnverified: boolean,
   ) => {
     const requestToken = workspaceSessionRef.current
+    const existingKey = exportIdempotencyKeyRef.current
+    const idempotencyKey =
+      existingKey?.projectId === projectId ? existingKey.key : createIdempotencyKey()
+    exportIdempotencyKeyRef.current = { projectId, key: idempotencyKey }
     setNotice('')
     setDownloadUrls(null)
-    setIsExporting(true)
     try {
-      const downloadUrls = await createExport(projectId, { acknowledgeUnverified })
+      const downloadUrls = await createExport(projectId, {
+        acknowledgeUnverified,
+        idempotencyKey,
+      })
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
+      exportIdempotencyKeyRef.current = null
 
       setDownloadUrls(downloadUrls)
       const timestamp = formatSessionTimestamp()
@@ -1318,21 +1328,15 @@ function App() {
         ...items,
       ])
 
-      await downloadExportArtifacts(downloadUrls)
-      if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
       setNotice('Dokumen final siap diunduh.')
     } catch (error) {
       if (!mountedRef.current || workspaceSessionRef.current !== requestToken) return
       setNotice(error instanceof Error ? error.message : 'Dokumen gagal diekspor.')
-    } finally {
-      if (mountedRef.current && workspaceSessionRef.current === requestToken) {
-        setIsExporting(false)
-      }
     }
   }
 
   const handleExport = async () => {
-    if (isExporting || isSubmittingClarification || isAuditing) return
+    if (exportLockRef.current || isExporting || isSubmittingClarification || isAuditing) return
     if (isMockApi) {
       setNotice('Mode demo: ekspor tersedia setelah API backend diaktifkan.')
       return
@@ -1343,36 +1347,59 @@ function App() {
       return
     }
 
-    const flushed = await flushAllDrafts(projectId)
-    if (!flushed) return
-    const sectionIds = projectResult.outputs.business_sections.map((section) => section.section_id)
-    let audits = sectionAudits
-    if (sectionIds.some((sectionId) => !isSectionAuditPassed(audits[sectionId]))) {
-      const audited = await handleAuditSections()
-      if (!audited) return
-      audits = audited
+    const lock = Symbol('export')
+    exportLockRef.current = lock
+    setIsExporting(true)
+    try {
+      const flushed = await flushAllDrafts(projectId)
+      if (!flushed) return
+      const sectionIds = projectResult.outputs.business_sections.map(
+        (section) => section.section_id,
+      )
+      let audits = sectionAudits
+      if (sectionIds.some((sectionId) => !isSectionAuditPassed(audits[sectionId]))) {
+        const audited = await handleAuditSections()
+        if (!audited) return
+        audits = audited
+      }
+      const failingSections = sectionIds.filter(
+        (sectionId) => !isSectionAuditPassed(audits[sectionId]),
+      )
+      if (failingSections.length > 0) {
+        setActiveSection(failingSections[0])
+        setPendingExportWarning(failingSections)
+        return
+      }
+      await performExport(projectId, audits, false)
+    } finally {
+      if (exportLockRef.current === lock) {
+        exportLockRef.current = null
+        if (mountedRef.current) setIsExporting(false)
+      }
     }
-    const failingSections = sectionIds.filter(
-      (sectionId) => !isSectionAuditPassed(audits[sectionId]),
-    )
-    if (failingSections.length > 0) {
-      setActiveSection(failingSections[0])
-      setPendingExportWarning(failingSections)
-      return
-    }
-    await performExport(projectId, audits, false)
   }
 
   const confirmUnverifiedExport = () => {
+    if (exportLockRef.current) return
     const projectId = activeProjectIdRef.current
     const sections = pendingExportWarning
     setPendingExportWarning(null)
     if (!projectId || !sections) return
-    void performExport(projectId, sectionAudits, true)
+    const lock = Symbol('export')
+    exportLockRef.current = lock
+    setIsExporting(true)
+    void performExport(projectId, sectionAudits, true).finally(() => {
+      if (exportLockRef.current === lock) {
+        exportLockRef.current = null
+        if (mountedRef.current) setIsExporting(false)
+      }
+    })
   }
 
   const openHistoryItemLocally = (item: HistoryItem) => {
     workspaceSessionRef.current += 1
+    exportLockRef.current = null
+    exportIdempotencyKeyRef.current = null
     setIsExporting(false)
     setIsSubmittingClarification(false)
     setProjectResult(item.result)
@@ -1413,6 +1440,8 @@ function App() {
     const isPendingJob =
       (item.jobStatus === 'QUEUED' || item.jobStatus === 'RUNNING') && Boolean(item.jobId)
     let controller: AbortController | null = null
+    exportLockRef.current = null
+    exportIdempotencyKeyRef.current = null
     setIsExporting(false)
     setIsSubmittingClarification(false)
     setNotice('')
@@ -1504,6 +1533,8 @@ function App() {
         return
       }
       workspaceSessionRef.current += 1
+      exportLockRef.current = null
+      exportIdempotencyKeyRef.current = null
       setIsExporting(false)
       setIsSubmittingClarification(false)
       setNotice('')

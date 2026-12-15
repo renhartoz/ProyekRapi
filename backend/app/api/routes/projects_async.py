@@ -21,12 +21,13 @@ from app.core.auth import CurrentUser, get_current_user
 from app.core.exceptions import AppError, ErrorCode
 from app.core.template_specs import get_template_spec
 from app.db.models import Job, Project, ProjectSection
-from app.db.repositories import JobRepository, ProjectRepository
+from app.db.repositories import ExportRepository, JobRepository, ProjectRepository
 from app.mcp_server.github_api import parse_github_url
 from app.schemas.audit import ProjectAuditRequest, ProjectAuditResponse, SectionAudit
 from app.schemas.facts import RepoFacts
 from app.schemas.metrics import ProjectMetrics, metrics_to_markdown
 from app.schemas.project import (
+    DownloadUrls,
     ExportBusinessSection,
     ExportProjectRequest,
     ExportProjectResponse,
@@ -682,13 +683,32 @@ async def export_project(
     entitlements: Annotated[EntitlementService, Depends(get_entitlements)],
     session: Annotated[AsyncSession, Depends(get_session)],
     acknowledge_unverified: bool = False,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> ExportProjectResponse:
+    user_id = _user_id(current_user)
+    normalized_key = idempotency_key.strip() if idempotency_key else None
+    if normalized_key is not None and len(normalized_key) > 255:
+        raise AppError(400, ErrorCode.INVALID_INPUT, "Idempotency-Key terlalu panjang.")
     repo = ProjectRepository(session)
-    project = await repo.get_for_user(project_id, _user_id(current_user))
+    project = await repo.get_for_user(project_id, user_id)
     if project is None:
         raise AppError(404, ErrorCode.NOT_FOUND, "Project not found.")
     if project.result is None:
         raise AppError(409, ErrorCode.CONFLICT, "Project result is not available yet.")
+    export_repo = ExportRepository(session)
+    if normalized_key:
+        existing_export = await export_repo.get_by_idempotency_key(user_id, normalized_key)
+        if existing_export is not None:
+            if existing_export.project_id is not None and existing_export.project_id != project.id:
+                raise AppError(
+                    409,
+                    ErrorCode.CONFLICT,
+                    "Idempotency-Key sudah dipakai untuk ekspor proyek lain.",
+                )
+            if existing_export.download_urls is not None:
+                return ExportProjectResponse(
+                    download_urls=DownloadUrls.model_validate(existing_export.download_urls)
+                )
 
     result = ProjectResult.model_validate(project.result)
     await repo.ensure_section_rows(
@@ -734,6 +754,23 @@ async def export_project(
 
     export_storage: ExportStorage = request.app.state.export_storage
     download_urls = await export_storage.publish(export_request, current_user)
+    if normalized_key:
+        try:
+            await export_repo.create(
+                user_id=user_id,
+                project_id=project.id,
+                template_type=project.template_type,
+                idempotency_key=normalized_key,
+                download_urls=download_urls.model_dump(mode="json"),
+            )
+        except IntegrityError:
+            await session.rollback()
+            existing_export = await export_repo.get_by_idempotency_key(user_id, normalized_key)
+            if existing_export is None or existing_export.download_urls is None:
+                raise
+            return ExportProjectResponse(
+                download_urls=DownloadUrls.model_validate(existing_export.download_urls)
+            )
     try:
         await entitlements.consume_export(current_user)
     except Exception:

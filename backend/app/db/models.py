@@ -177,6 +177,16 @@ class DocumentChunk(CreatedAtMixin, Base):
 
 class ExportRecord(TimestampMixin, Base):
     __tablename__ = "export_records"
+    __table_args__ = (
+        Index(
+            "uq_export_records_user_idempotency",
+            "user_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+            sqlite_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
@@ -185,6 +195,8 @@ class ExportRecord(TimestampMixin, Base):
     template_type: Mapped[str | None] = mapped_column(String(32))
     pdf_key: Mapped[str | None] = mapped_column(String(1024))
     readme_key: Mapped[str | None] = mapped_column(String(1024))
+    idempotency_key: Mapped[str | None] = mapped_column(String(255))
+    download_urls: Mapped[dict[str, object] | None] = mapped_column(JSON)
 
 
 class Subscription(TimestampMixin, Base):

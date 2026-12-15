@@ -1,4 +1,4 @@
-import { Download, FolderGit, Info, ListOrdered, X } from 'lucide-react'
+import { Download, FolderGit, Info, ListOrdered, LoaderCircle, X } from 'lucide-react'
 import { AppShell } from '../../components/layout/AppShell'
 import { Button } from '../../components/ui/button'
 import {
@@ -119,9 +119,17 @@ export function WorkspaceView({
         <Button
           className="export-button"
           onClick={onExport}
-          disabled={isExporting || isSubmittingClarification}
+          disabled={isExporting || isSubmittingClarification || isAuditing}
+          aria-busy={isExporting}
         >
-          <Download className="size-4" aria-hidden="true" />
+          {isExporting ? (
+            <LoaderCircle
+              className="export-spinner size-4 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          ) : (
+            <Download className="size-4" aria-hidden="true" />
+          )}
           <span className="sm:hidden">{isExporting ? 'Proses...' : 'Ekspor'}</span>
           <span className="hidden sm:inline">
             {isExporting ? 'Menyiapkan ekspor...' : 'Export PDF & Markdown'}

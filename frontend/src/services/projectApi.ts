@@ -575,11 +575,20 @@ export async function saveReadmeDraft(
 
 export async function createExport(
   projectId: string,
-  options: { acknowledgeUnverified?: boolean } = {},
+  options: { acknowledgeUnverified?: boolean; idempotencyKey: string },
 ): Promise<DownloadUrls> {
+  const key = options.idempotencyKey.trim()
+  if (!key) {
+    throw new ApiClientError(
+      'Kunci idempotensi wajib diisi sebelum mengekspor dokumen.',
+      0,
+      'INVALID_INPUT',
+    )
+  }
   const query = options.acknowledgeUnverified ? '?acknowledge_unverified=true' : ''
   const raw = await request(`/projects/${encodeURIComponent(projectId)}/exports${query}`, {
     method: 'POST',
+    headers: { 'Idempotency-Key': key },
   })
   return normalizeExportResult(raw).download_urls
 }

@@ -653,6 +653,39 @@ async def test_export_returns_signed_urls_and_consumes_quota(tmp_path: Path) -> 
 
 
 @pytest.mark.asyncio
+async def test_export_idempotency_key_replays_single_export(tmp_path: Path) -> None:
+    app, engine = await _make_app(tmp_path)
+    project_id, _ = await _seed_project(app, with_result=True)
+    await _seed_passing_audit(app, project_id)
+    publish = AsyncMock(
+        return_value=DownloadUrls(
+            pdf_url="https://storage.example.com/proposal.pdf?sig=1",
+            readme_url="https://storage.example.com/README.md?sig=2",
+            pdf_filename="Demo_GEMASTIK.pdf",
+            readme_filename="Demo_GEMASTIK_README.md",
+        )
+    )
+    app.state.export_storage.publish = publish
+    headers = {"Idempotency-Key": "export-idem-1"}
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        first = await client.post(f"/api/v1/projects/{project_id}/exports", headers=headers)
+        second = await client.post(f"/api/v1/projects/{project_id}/exports", headers=headers)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert first.json() == second.json()
+    assert first.json()["download_urls"]["pdf_filename"] == "Demo_GEMASTIK.pdf"
+    assert publish.await_count == 1
+    usage = await EntitlementService(app.state.settings, app.state.session_factory).usage(
+        _dev_user()
+    )
+    assert usage.exports_used == 1
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_inngest_serve_endpoint_responds(tmp_path: Path) -> None:
     app, engine = await _make_app(tmp_path)
     transport = httpx.ASGITransport(app=app)
