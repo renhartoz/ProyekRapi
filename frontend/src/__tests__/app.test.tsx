@@ -289,7 +289,7 @@ describe('App end-to-end state coordination', () => {
           sectionDrafts: { sec_3: liveDraft },
         })
       }
-      return new Response(new Blob(['file-bytes']), { status: 200 })
+      return new Response('file-bytes', { status: 200 })
     })
 
     vi.stubGlobal('fetch', fetchMock)
