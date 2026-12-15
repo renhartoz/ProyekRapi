@@ -397,7 +397,9 @@ _ARTIFACT_INSTRUCTIONS: str = (
     "    Client --> API\n"
     "    API --> Database\n"
     "```\n"
-    "Use valid GFM and Mermaid syntax only. Do not emit raw HTML. Use plain ASCII "
+    "Use valid GFM and Mermaid syntax only. Quote Mermaid node labels that contain "
+    'parentheses, brackets, or braces, for example Browser["Browser (React)"]. '
+    "Do not emit raw HTML. Use plain ASCII "
     "labels inside tables and diagrams, and do not put Markdown formatting inside "
     "diagrams.\n\n"
 )

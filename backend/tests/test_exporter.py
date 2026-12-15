@@ -148,6 +148,18 @@ def test_render_clean_html_embeds_mermaid_images() -> None:
     assert renderer.sources == ["flowchart LR\n  A --> B"]
 
 
+def test_render_clean_html_normalizes_mermaid_labels_before_render() -> None:
+    renderer = _FakeMermaidRenderer(b"PNGDATA")
+
+    rendered = render_clean_html(
+        "```mermaid\nflowchart LR\n  Browser[Browser (React)] --> API[FastAPI]\n```",
+        renderer,
+    )
+
+    assert renderer.sources == ['flowchart LR\n  Browser["Browser (React)"] --> API[FastAPI]']
+    assert "data:image/png;base64," in rendered
+
+
 def test_render_clean_html_falls_back_when_mermaid_fails() -> None:
     renderer = _FakeMermaidRenderer(None)
 
@@ -542,6 +554,10 @@ def test_derive_work_title_prefers_judul_karya_and_falls_back_to_repo() -> None:
     assert title == "NewsBit: Platform Ringkas Berita Harian Berbasis AI"
     assert safe_download_filename(title, "GEMASTIK.pdf") == (
         "NewsBit: Platform Ringkas Berita Harian Berbasis AI_GEMASTIK.pdf"
+    )
+    assert (
+        safe_download_filename("Zero\u2011Hallucination\u00a0Engine", "GEMASTIK.pdf")
+        == "Zero-Hallucination Engine_GEMASTIK.pdf"
     )
 
     prefixed = [

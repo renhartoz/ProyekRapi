@@ -1162,3 +1162,40 @@ async def test_export_proxy_streams_with_attachment_filename(
     assert resp.status_code == 200
     assert resp.headers["content-disposition"] == 'attachment; filename="NewsBit_GEMASTIK.pdf"'
     assert resp.content == b"%PDF-1.4"
+
+
+@pytest.mark.asyncio
+async def test_export_proxy_encodes_unicode_attachment_filename(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app, engine = await _make_app(tmp_path)
+
+    class _FakeResponse:
+        status_code = 200
+        content = b"%PDF-1.4"
+        headers = {"content-type": "application/pdf"}
+
+    async def _fake_fetch(url: str) -> _FakeResponse:
+        del url
+        return _FakeResponse()
+
+    monkeypatch.setattr("app.api.routes.projects._fetch_remote_export", _fake_fetch)
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        resp = await client.get(
+            "/api/v1/exports/download",
+            params={
+                "url": "https://store.public.blob.vercel-storage.com/exports/file.pdf",
+                "filename": "KupasKontrak – AI Legal Assistant_GEMASTIK.pdf",
+            },
+        )
+
+    assert resp.status_code == 200
+    disposition = resp.headers["content-disposition"]
+    assert disposition.startswith('attachment; filename="')
+    assert "filename*=UTF-8''KupasKontrak%20%E2%80%93%20AI%20Legal%20Assistant_GEMASTIK.pdf" in (
+        disposition
+    )
+    disposition.encode("latin-1")
+    assert resp.content == b"%PDF-1.4"

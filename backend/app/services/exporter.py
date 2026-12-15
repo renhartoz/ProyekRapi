@@ -19,7 +19,7 @@ from app.core.config import Settings
 from app.core.exceptions import AppError, ErrorCode
 from app.core.template_specs import get_template_spec
 from app.schemas.project import ExportBusinessSection, ExportProjectRequest
-from app.services.artifacts import iter_mermaid_blocks
+from app.services.artifacts import iter_mermaid_blocks, normalize_mermaid_source
 from app.services.mermaid_renderer import MermaidRenderer
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,7 @@ QUOTED_TITLE_PATTERN = re.compile(
 )
 MARKDOWN_EMPHASIS_PATTERN = re.compile(r"[*_`]+")
 UNSAFE_FILENAME_PATTERN = re.compile(r'[\\/?*"<>|%\x00-\x1f]')
+FILENAME_DASH_PATTERN = re.compile(r"[\u2010-\u2015\u2212]")
 SECTION_HEADING_PATTERN = re.compile(r"^(?:Bab\s+\d+|SECTION\s+\d+)\b", re.IGNORECASE)
 
 
@@ -106,7 +107,8 @@ def derive_work_title(
 
 
 def safe_download_filename(title: str, suffix: str) -> str:
-    cleaned = UNSAFE_FILENAME_PATTERN.sub("", " ".join(title.split())).strip(" .")
+    normalized = FILENAME_DASH_PATTERN.sub("-", title.replace("\u00a0", " "))
+    cleaned = UNSAFE_FILENAME_PATTERN.sub("", " ".join(normalized.split())).strip(" .")
     if not cleaned:
         cleaned = "ProyekRapi"
     return f"{cleaned[:120]}_{suffix}"
@@ -335,12 +337,13 @@ def _inject_mermaid_figures(
     token_prefix: str,
 ) -> str:
     for index, source in enumerate(sources):
+        normalized_source = normalize_mermaid_source(source)
         try:
-            image = renderer.render(source) if renderer is not None else None
+            image = renderer.render(normalized_source) if renderer is not None else None
         except Exception:
             logger.warning("Mermaid rendering failed; using the code fallback", exc_info=True)
             image = None
-        figure = _mermaid_figure(source, image, language)
+        figure = _mermaid_figure(normalized_source, image, language)
         rendered = rendered.replace(
             f"<p>{MERMAID_TOKEN_TEMPLATE.format(token_prefix, index)}</p>",
             figure,

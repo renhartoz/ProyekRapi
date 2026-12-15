@@ -18,6 +18,7 @@ __all__ = [
     "is_valid_mermaid",
     "iter_mermaid_blocks",
     "MermaidBlock",
+    "normalize_mermaid_source",
     "validate_artifacts",
     "validate_numeric_claims",
 ]
@@ -28,6 +29,10 @@ _MERMAID_HEADER_PATTERN: re.Pattern[str] = re.compile(
     r"^[ \t]*(?:graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(?:-v2)?"
     r"|erDiagram|journey|gantt|pie|mindmap|timeline|gitGraph)\b"
 )
+_MERMAID_SQUARE_LABEL_PATTERN: re.Pattern[str] = re.compile(
+    r"(?P<node>\b[A-Za-z_][\w-]*)\[(?P<label>[^\[\]\n\"]+)\]"
+)
+_MERMAID_LABEL_QUOTE_CHARS: frozenset[str] = frozenset("(){}")
 _PERCENTAGE_PATTERN: re.Pattern[str] = re.compile(r"\d+(?:[.,]\d+)?\s*%")
 _CURRENCY_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"Rp\s?\d[\d.,]*", re.IGNORECASE),
@@ -192,6 +197,22 @@ def is_valid_mermaid(block: str) -> bool:
     if stripped.count('"') % 2 != 0:
         return False
     return _has_balanced_brackets(stripped)
+
+
+def normalize_mermaid_source(source: str) -> str:
+    def _quote_label(match: re.Match[str]) -> str:
+        label = match.group("label")
+        if not any(char in _MERMAID_LABEL_QUOTE_CHARS for char in label):
+            return match.group(0)
+        if (
+            (label.startswith("(") and label.endswith(")"))
+            or (label.startswith("/") and label.endswith("/"))
+            or (label.startswith("\\") and label.endswith("\\"))
+        ):
+            return match.group(0)
+        return f'{match.group("node")}["{label}"]'
+
+    return _MERMAID_SQUARE_LABEL_PATTERN.sub(_quote_label, source)
 
 
 def validate_artifacts(

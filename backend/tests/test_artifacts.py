@@ -21,6 +21,7 @@ from app.services.artifacts import (
     count_gfm_tables,
     extract_mermaid_blocks,
     is_valid_mermaid,
+    normalize_mermaid_source,
     validate_artifacts,
 )
 from app.services.llm import _build_business_messages
@@ -78,6 +79,24 @@ def test_extract_mermaid_blocks_and_structural_validation() -> None:
     assert not is_valid_mermaid("flowchart LR")
     assert not is_valid_mermaid("")
     assert not is_valid_mermaid('flowchart LR\n    A["unterminated --> B')
+
+
+def test_normalize_mermaid_quotes_labels_with_parentheses_or_braces() -> None:
+    source = (
+        "flowchart LR\n"
+        "    Browser[Browser (React)] --> Nginx[Nginx]\n"
+        "    Nginx --> Config[Config {mode}]\n"
+        '    API["Already (quoted)"] --> DB\n'
+        "    DB[(Database)] --> API"
+    )
+
+    normalized = normalize_mermaid_source(source)
+
+    assert 'Browser["Browser (React)"]' in normalized
+    assert 'Config["Config {mode}"]' in normalized
+    assert 'API["Already (quoted)"]' in normalized
+    assert "DB[(Database)]" in normalized
+    assert "Nginx[Nginx]" in normalized
 
 
 def test_mermaid_extraction_handles_nesting_crlf_and_tilde_fences() -> None:
@@ -284,6 +303,8 @@ def test_business_prompt_lists_required_artifacts_and_syntax_examples() -> None:
     assert "```mermaid" in user_prompt
     assert "flowchart LR" in user_prompt
     assert "Do not emit raw HTML" in user_prompt
+    assert "Quote Mermaid node labels" in user_prompt
+    assert 'Browser["Browser (React)"]' in user_prompt
     assert "plain ASCII" in user_prompt
     assert "do not put Markdown formatting inside" in user_prompt
     assert "Treat USER-PROVIDED METRICS as unverified user claims" in system_prompt

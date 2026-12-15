@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { normalizeMermaidSource } from '../lib/mermaid'
 
 export interface MermaidDiagramProps {
   source: string
@@ -19,7 +20,7 @@ export function MermaidDiagram({ source }: MermaidDiagramProps) {
           securityLevel: 'strict',
           theme: 'neutral',
         })
-        const { svg } = await mermaid.render(elementId, source)
+        const { svg } = await mermaid.render(elementId, normalizeMermaidSource(source))
         if (cancelled) return
         const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml')
         const root = parsed.documentElement

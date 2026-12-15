@@ -152,11 +152,11 @@ export function WorkspaceView({
                   href={downloadUrls.pdf_url}
                   onClick={(event) => {
                     event.preventDefault()
-                    void downloadFile(downloadUrls.pdf_url, 'Proposal.pdf').catch(
-                      (error: unknown) =>
-                        onNoticeChange(
-                          error instanceof Error ? error.message : 'PDF gagal diunduh.',
-                        ),
+                    void downloadFile(
+                      downloadUrls.pdf_url,
+                      downloadUrls.pdf_filename || 'Proposal.pdf',
+                    ).catch((error: unknown) =>
+                      onNoticeChange(error instanceof Error ? error.message : 'PDF gagal diunduh.'),
                     )
                   }}
                 >
@@ -167,11 +167,13 @@ export function WorkspaceView({
                   href={downloadUrls.readme_url}
                   onClick={(event) => {
                     event.preventDefault()
-                    void downloadFile(downloadUrls.readme_url, 'README.md').catch(
-                      (error: unknown) =>
-                        onNoticeChange(
-                          error instanceof Error ? error.message : 'README gagal diunduh.',
-                        ),
+                    void downloadFile(
+                      downloadUrls.readme_url,
+                      downloadUrls.readme_filename || 'README.md',
+                    ).catch((error: unknown) =>
+                      onNoticeChange(
+                        error instanceof Error ? error.message : 'README gagal diunduh.',
+                      ),
                     )
                   }}
                 >

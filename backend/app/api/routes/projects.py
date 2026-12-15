@@ -1,9 +1,10 @@
 import logging
 import re
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
@@ -183,6 +184,19 @@ async def _fetch_remote_export(url: str) -> httpx.Response:
         return await client.get(url)
 
 
+def _attachment_content_disposition(filename: str) -> str:
+    try:
+        filename.encode("ascii")
+    except UnicodeEncodeError:
+        ascii_name = (
+            unicodedata.normalize("NFKD", filename).encode("ascii", "ignore").decode("ascii")
+        )
+        ascii_name = re.sub(r"[^A-Za-z0-9._ -]", "_", ascii_name).strip() or "download"
+        encoded = quote(filename, safe="")
+        return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded}"
+    return f'attachment; filename="{filename}"'
+
+
 @router.get("/exports/download")
 async def download_export_artifact(
     request: Request,
@@ -225,7 +239,7 @@ async def download_export_artifact(
     return Response(
         content=remote.content,
         media_type=remote.headers.get("content-type", "application/octet-stream"),
-        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+        headers={"Content-Disposition": _attachment_content_disposition(safe_name)},
     )
 
 

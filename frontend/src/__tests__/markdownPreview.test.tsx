@@ -154,6 +154,23 @@ describe('MarkdownPreview', () => {
 
     expect(host.querySelector('figure svg')).not.toBeNull()
   })
+
+  it('normalizes labels with parentheses before rendering Mermaid', async () => {
+    mermaidMock.render.mockResolvedValueOnce({
+      svg: '<svg xmlns="http://www.w3.org/2000/svg"><g id="diagram"></g></svg>',
+    })
+    mount(
+      <MarkdownPreview
+        content={'```mermaid\nflowchart LR\n  Browser[Browser (React)] --> API[FastAPI]\n```'}
+      />,
+    )
+
+    await settle()
+
+    expect(mermaidMock.render.mock.calls[0]?.[1]).toBe(
+      'flowchart LR\n  Browser["Browser (React)"] --> API[FastAPI]',
+    )
+  })
 })
 
 describe('DocumentEditor preview toggle', () => {
